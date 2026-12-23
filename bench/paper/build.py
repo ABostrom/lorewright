@@ -120,8 +120,7 @@ def build(res: Path, author: str):
     t["ratios"] = table(["method", "median ratio (95% CI)", "ratio of totals", "families where Lorewright's median is lower",
                          "median tokens Lorewright saves per question", "Wilcoxon p"], body)
     tok = score.Tokens()
-    skill = Path(__file__).resolve().parents[2] / "skills" / "lorewright" / "SKILL.md"
-    v["tok_helper"], v["tok_skill"] = map(num, tok.count([arms.SavedScript.setup_text(), skill.read_text(encoding="utf-8")]))
+    v["tok_helper"], v["tok_skill"] = num(tok.count([arms.SavedScript.setup_text()])[0]), num(meta["skill_tokens"])
     v["helper_lines"] = str(len(arms.SavedScript.setup_text().splitlines()))
     v["machine"] = meta.get("machine", "")
     v["lw_version"] = meta.get("lorewright", "").replace("lorewright ", "")
@@ -289,6 +288,40 @@ def build(res: Path, author: str):
     asked = num(len(srows) // len(REVISED))
     v["rev_std"] = f"All three are still exact on all {asked} questions of the standard set." if not any(bad.values()) else \
         f"On the {asked} questions of the standard set they are wrong on " + ", ".join(f"{n} ({a})" for a, n in bad.items()) + "."
+
+    # Lorewright after the repairs, beside its first scores.
+    fix = res.parent / f"{res.name}-repair"
+    fmeta = json.loads((fix / "meta.json").read_text())
+    v["fix_version"], v["fix_skill"] = fmeta["lorewright"].replace("lorewright ", ""), num(fmeta["skill_tokens"])
+    fhard, ffresh, fstd = (load(fix / f"{x}.jsonl") for x in ("hard", "fresh", "standard"))
+    said = lambda rs, m: [x for x in rs if x["method"] == m]
+    NAMES = "lorewright-names"
+    std_old = lambda a: [{**x, "method": a} for x in arm(a)]
+    score_of = lambda rs: f"{share(rs):.0%}" if rs else ""
+    med = lambda rs: num(stats.median([x["tokens"] for x in rs]))
+    body = []
+    for label, first, fresh, std in [
+            ("Lorewright (text), first build", of(LW), said(ffresh, "lorewright-text-before"), std_old(LW)),
+            ("Lorewright (text), repaired", said(fhard, LW), said(ffresh, LW), said(fstd, LW)),
+            ("Lorewright (names only), repaired", said(fhard, NAMES), said(ffresh, NAMES), said(fstd, NAMES)),
+            ("saved script, first version", of("saved-script"), said(ffresh, "saved-script"), std_old("saved-script")),
+            ("saved script, links, fields and phrases fixed", of("saved-script-full"), said(ffresh, "saved-script-full"), said(srows, "saved-script-full")),
+            ("one-off script, first version", of("one-off"), said(ffresh, "one-off"), std_old("one-off"))]:
+        body.append([label, score_of(first), score_of(fresh), score_of(std), med(std), num(sum(x["tokens"] for x in std))])
+    t["repair"] = table(["method", "hard set", "30 fresh vaults", "standard set", "median tokens, standard set", "total tokens, standard set"], body)
+    v["ref_before"], v["ref_after"] = num(meta["reference_tokens"]), num(fmeta["reference_tokens"])
+    for rs, k in ((said(fhard, NAMES), "names"), (of("saved-script-full"), "full")):
+        v[f"hard_{k}_med"], v[f"hard_{k}_tot"] = med(rs), num(sum(x["tokens"] for x in rs))
+    v["n_fresh"] = str(len({x["dataset"] for x in ffresh}))
+    mids = lambda rs, f: stats.median([x["tokens"] for x in rs if x["family"] == f])
+    for a, k in (("one-off", "one"), ("saved-script", "saved")):
+        v[f"names_fam_{k}"] = str(sum(mids(said(fstd, NAMES), f) < mids(arm(a), f) for f in FAMILIES))
+    v["lw_med"] = med(arm(LW))
+    v["names_med"], v["saved_med"] = med(said(fstd, NAMES)), med(arm("saved-script"))
+    v["fix_hard"], v["fix_fresh"] = score_of(said(fhard, LW)), score_of(said(ffresh, LW))
+    big = max(x["size"] for x in perf)
+    slow = lambda rs: num(1000 * stats.median([x["median"] for x in rs if x["command"] == "find" and x["size"] == big]))
+    v["find_before"], v["find_after"] = slow(perf), slow(load(fix / "perf.jsonl"))
 
     # Search, then links (from the search-by-meaning results).
     md = (res.parent / "2026-12-22-meaning" / "MEANING.md").read_text(encoding="utf-8")
