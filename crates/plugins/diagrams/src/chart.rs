@@ -160,10 +160,7 @@ fn draw_box(n: &Node, size: &Sized, m: Point, out: &mut Vec<Shape>) {
     let tip = if web {
         n.opens.clone()
     } else {
-        format!(
-            "Double click to open {}",
-            &n.opens[lorewright_drawing::NOTE.len()..]
-        )
+        format!("Open {}", &n.opens[lorewright_drawing::NOTE.len()..])
     };
     let lead = |s: Shape| {
         if link {

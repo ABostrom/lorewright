@@ -397,7 +397,9 @@ impl Reader {
             style.over(&node.style);
             node.style = style;
             if node.classes.iter().any(|c| c == INTERNAL) && node.opens.is_empty() {
-                node.opens = format!("{}{}", lorewright_drawing::NOTE, node.text.replace('\n', " "));
+                // Any line after the first says something about it. A long name wraps by itself.
+                let name = node.text.lines().next().unwrap_or_default();
+                node.opens = format!("{}{name}", lorewright_drawing::NOTE);
             }
         }
         for g in &mut self.flow.groups {
@@ -858,6 +860,16 @@ mod tests {
         assert_eq!(f.nodes[2].style.text.as_deref(), Some("#ffffff"));
         assert!(f.nodes[2].style.dashed && f.nodes[3].opens.is_empty());
         assert_eq!(f.ties[1].colour.as_deref(), Some("#ff0000"));
+    }
+
+    #[test]
+    fn a_linked_box_may_say_more_under_its_name() {
+        let f = flow(
+            "graph LR\nA[\"Old Millford<br>grinds flour\"]:::internal-link --> B[\"Toll house\\nasks who may pass\"]:::internal-link",
+        );
+        assert_eq!(f.nodes[0].text, "Old Millford\ngrinds flour");
+        assert_eq!(f.nodes[0].opens, "note:Old Millford");
+        assert_eq!(f.nodes[1].opens, "note:Toll house");
     }
 
     #[test]
