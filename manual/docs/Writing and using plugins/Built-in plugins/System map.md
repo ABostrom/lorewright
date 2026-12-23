@@ -34,6 +34,9 @@ These fields put a note on the map:
 | `part_of` | the frame it is in: a link to a bigger system or another page, or a plain word |
 | `covers`, `verified_at` | whether its code has changed since the page was checked, with [[Code wiki]] on |
 
+A list under the heading "Talks to" says what a page uses as well, and why. This line is an arrow with
+words on it: `- [[Tides]]: asks how high the water is`.
+
 A system is a note with the trait `system`. In a vault that has none, it is every page with `covers`, so
 a code wiki has a map before anything is done for it. A setting takes a query instead ([[Queries]]).
 
@@ -41,7 +44,7 @@ a code wiki has a map before anything is done for it. A setting takes a query in
 - Click one to see, beside the map, the files that changed, its open tasks (with [[Task board]] on) and
   its pages. Double-click to open its page.
 - **Needs work** leaves only what is behind its code or has open tasks.
-- **Mentions** adds a dashed arrow for a link that is only in a page's text.
+- **Mentions** adds a dashed arrow for any other link in a page's text.
 - **Mark as checked** says the page was read against its code as it is now.
 
 With more than twenty systems there is one arrow between two frames; pointing at a system shows its own.
@@ -61,4 +64,6 @@ lorewright plugins --on system-map
 lorewright systems
 ```
 
-Its rule can go quiet in the [[Rules file]] (`systems-inside-each-other = "off"`).
+Three rules come with it: systems inside each other, a system with no links, and groups that use each other,
+which is off to begin with. Switch them in the [[Rules file]] (`system-with-no-links = "off"`,
+`groups-that-use-each-other = "warning"`).

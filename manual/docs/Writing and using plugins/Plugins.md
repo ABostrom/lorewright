@@ -59,7 +59,7 @@ And these switched off, for you to try:
 | [[RPG world pack]] | world | 34 traits for a tabletop world |
 | [[Code wiki]] | world | for a wiki about a codebase: which code a page covers, and whether it has moved on |
 | [[Task board]] | view | experimental: tasks as cards on a board; Tasks and Page tasks panels; `tasks`, `task`; two rules; the `task` trait |
-| [[System map]] | view | experimental: a project's systems and what each uses, drawn from its notes; System map panel; `systems`; one rule; the `system` trait |
+| [[System map]] | view | experimental: a project's systems and what each uses, drawn from its notes; System map panel; `systems`; three rules; the `system` trait |
 | [[Conversations]] | view | experimental: branching conversations, who hears each line and what they learn; Conversation panel; `conversations`, `conversation`; five rules; the `conversation` trait |
 | [[History plugin\|Note history]] | tool | experimental: every saved version of a note, from git |
 | `claim-tools` | tool | experimental: right-click selected words to make them a claim, a secret or an open question |
