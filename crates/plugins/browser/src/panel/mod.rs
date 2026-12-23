@@ -286,7 +286,7 @@ impl Browser {
 
     // ---- saved views ----
 
-    /// A name for the current view, read off the sentence: "Deceased characters of the Firebrand
+    /// A name for the current view, read off the sentence: "Deceased characters of the Fernbrook
     /// Empire".
     fn suggested_name(&self) -> String {
         // The order isn't part of the name: "…, by importance, highest first" is left off.

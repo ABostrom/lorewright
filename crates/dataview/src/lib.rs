@@ -1,6 +1,10 @@
 //! [Dataview](https://blacksmithgu.github.io/obsidian-dataview/) queries in a note, for vaults that
 //! come from Obsidian with some: ` ```dataview ` blocks and `` `= this.field` ``.
 //!
+//! The other blocks that are views of the vault, which plugins draw (a table of notes:
+//! [`lorewright_core::render::LiveBlock`]), and the views a kind of note carries
+//! ([`lorewright_core::types::TypeView`]) are written out here too, by the same rules.
+//!
 //! A query is answered with Markdown (a table, a list, tasks) and never HTML, so the preview, the
 //! website and exports all draw it as they draw the note. Nothing is ever written to the note. One
 //! that can't be answered here says why, above the query as it was written.
@@ -16,8 +20,11 @@ use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::sync::atomic::{AtomicI32, Ordering};
 
+use lorewright_core::crash;
 use lorewright_core::note::code_pieces;
-use lorewright_core::vault::Vault;
+use lorewright_core::render::{LiveBlock, live_blocks};
+use lorewright_core::types::{Schema, TypeView};
+use lorewright_core::vault::{Target, Vault};
 use lorewright_core::visibility::{Trust, for_reader};
 
 use pages::World;
@@ -38,7 +45,10 @@ fn here(unix: i64) -> Date {
 
 /// Whether a text may have a query in it. Quick, and never wrongly no.
 pub fn draws(md: &str) -> bool {
-    md.contains("dataview") || md.contains("`=") || md.contains("`$=")
+    md.contains("dataview") || md.contains("`=") || md.contains("`$=") || {
+        let fenced = md.contains("```") || md.contains("~~~");
+        fenced && live_blocks().iter().any(|b| md.contains(b.lang))
+    }
 }
 
 /// The Markdown with every query replaced by its answer, for the vault's keeper: the whole vault
@@ -54,6 +64,8 @@ pub struct Reader<'a> {
     trust: Trust,
     /// What they may read, worked out for the first query.
     readable: OnceCell<Cow<'a, Vault>>,
+    /// Whether the blocks plugins draw are left as they are written.
+    leaves_live: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -62,7 +74,42 @@ impl<'a> Reader<'a> {
             whole: vault,
             trust,
             readable: OnceCell::new(),
+            leaves_live: false,
         }
+    }
+
+    /// Leave the blocks that plugins draw as they are written: the app puts their panels there.
+    pub fn leaves_live(mut self) -> Self {
+        self.leaves_live = true;
+        self
+    }
+
+    /// What the note's kinds show under its text ([`Schema::views`]), each under its title; nothing
+    /// for one with nothing to show, and for one that no plugin that is on can draw.
+    pub fn views(&self, schema: &Schema, this: usize) -> String {
+        let mut out = String::new();
+        for (_, view) in schema.views(&self.whole.notes[this].traits) {
+            let live = live_blocks();
+            let known = |lang: &String| {
+                lang.eq_ignore_ascii_case("dataview")
+                    || live.iter().any(|b| b.lang.eq_ignore_ascii_case(lang))
+            };
+            if !view.blocks.keys().all(known) {
+                continue;
+            }
+            if self.leaves_live
+                && let Some(titled) = titled(view)
+            {
+                out.push_str(&format!("\n\n{titled}"));
+                continue;
+            }
+            let drawn = self.draw(&view.markdown(), Some(this));
+            let drawn = drawn.trim();
+            if !drawn.is_empty() && drawn != run::NOTHING {
+                out.push_str(&format!("\n\n## {}\n\n{drawn}\n", view.title));
+            }
+        }
+        out
     }
 
     /// [`draw`] for them; `this` is the note's place in the whole vault. The Markdown itself is
@@ -78,27 +125,83 @@ impl<'a> Reader<'a> {
         let this = this.and_then(|i| vault.index_of(&self.whole.notes[i].rel));
         let mut world = World::new(vault, this, here(now));
         world.whole = (self.trust != Trust::Full).then_some(self.whole);
-        draw_at(md, &world)
+        let live = if self.leaves_live {
+            Vec::new()
+        } else {
+            live_blocks()
+        };
+        draw_at(md, &world, &live, self.trust)
     }
 }
 
-fn draw_at(md: &str, world: &World) -> String {
+/// A view that is one block with a panel of its own, which shows the title itself.
+fn titled(view: &TypeView) -> Option<String> {
+    let mut view = view.clone();
+    let mut blocks = view.blocks.iter_mut();
+    let (Some((lang, text)), None) = (blocks.next(), blocks.next()) else {
+        return None;
+    };
+    if lang.eq_ignore_ascii_case("dataview") {
+        return None;
+    }
+    let says = |l: &str| l.trim_start().to_lowercase().starts_with("title:");
+    if !text.lines().any(says) {
+        *text = format!("title: {}\n{}", view.title, text.trim_start_matches('\n'));
+    }
+    Some(view.markdown())
+}
+
+/// `md`, which a plugin wrote from what this reader may see, without the names of the notes kept
+/// from them: a field of a note they may read can still link to one.
+fn without_kept(md: &str, world: &World) -> String {
+    let Some(whole) = world.whole else {
+        return md.to_string();
+    };
     let mut out = String::with_capacity(md.len());
-    for piece in blocks(md) {
+    let mut rest = md;
+    while let Some((before, after)) = rest.split_once("[[") {
+        let Some((inner, tail)) = after.split_once("]]") else {
+            break;
+        };
+        out.push_str(before);
+        let target = inner.split(['|', '#', '^']).next().unwrap_or("");
+        let target = target.trim().trim_end_matches('\\').trim();
+        let known = |v: &Vault| matches!(v.resolve(target), Some(Target::Note(_)));
+        if known(world.vault) || !known(whole) {
+            out.push_str(&format!("[[{inner}]]"));
+        }
+        rest = tail;
+    }
+    out + rest
+}
+
+fn draw_at(md: &str, world: &World, live: &[LiveBlock], reader: Trust) -> String {
+    let mut out = String::with_capacity(md.len());
+    for piece in blocks(md, live) {
         match piece {
             Piece::Text(t) => out.push_str(&inline(t, world)),
             Piece::Query {
                 whole,
                 before,
                 code,
-                js,
+                lang,
             } => {
-                let answer = if js {
-                    Err("it is DataviewJS, which runs JavaScript, and only Obsidian can do that".into())
-                } else {
-                    lang::query(&code).and_then(|q| run::run(&q, world))
+                let shown = match live.iter().find(|b| b.lang.eq_ignore_ascii_case(&lang)) {
+                    Some(b) => crash::catch(|| (b.draw)(world.vault, reader, world.this, &code))
+                        .unwrap_or_else(|_| Err("the plugin that draws it crashed".into()))
+                        .map(|md| match md.trim().is_empty() {
+                            true => run::NOTHING.to_string(),
+                            false => without_kept(&md, world),
+                        })
+                        .unwrap_or_else(|why| trouble(&format!("This {lang}"), &why, whole, before)),
+                    None => match lang.as_str() {
+                        "dataviewjs" => Err(
+                            "it is DataviewJS, which runs JavaScript, and only Obsidian can do that".into(),
+                        ),
+                        _ => lang::query(&code).and_then(|q| run::run(&q, world)),
+                    }
+                    .unwrap_or_else(|why| trouble("This Dataview query", &why, whole, before)),
                 };
-                let shown = answer.unwrap_or_else(|why| trouble(&why, whole, before));
                 // Blank lines around, so that a table straight after a paragraph is a table.
                 let shown = format!("\n{shown}\n");
                 for line in shown.split('\n') {
@@ -115,15 +218,15 @@ fn draw_at(md: &str, world: &World) -> String {
     out
 }
 
-/// Why a query has no answer, and the query.
-fn trouble(why: &str, whole: &str, before: &str) -> String {
+/// Why a block (`what`) has no answer, and the block.
+fn trouble(what: &str, why: &str, whole: &str, before: &str) -> String {
     let query: Vec<&str> = whole
         .trim_end_matches('\n')
         .split('\n')
         .map(|l| l.strip_prefix(before).unwrap_or(l))
         .collect();
     format!(
-        "> [!warning] This Dataview query can't be shown\n> {}.\n\n{}",
+        "> [!warning] {what} can't be shown\n> {}.\n\n{}",
         capital(why),
         query.join("\n")
     )
@@ -143,12 +246,14 @@ enum Piece<'a> {
         /// The quote marks or spaces each of its lines starts with.
         before: &'a str,
         code: String,
-        js: bool,
+        /// Its language, in small letters.
+        lang: String,
     },
 }
 
-/// The text cut at its query blocks. Blocks of other languages stay in the text around them.
-fn blocks(md: &str) -> Vec<Piece<'_>> {
+/// The text cut at its query blocks and those in `live`. Blocks of other languages stay in the text
+/// around them.
+fn blocks<'a>(md: &'a str, live: &[LiveBlock]) -> Vec<Piece<'a>> {
     let lines: Vec<&str> = md.split_inclusive('\n').collect();
     let mut out = Vec::new();
     let (mut start, mut at, mut i) = (0, 0, 0);
@@ -175,7 +280,10 @@ fn blocks(md: &str) -> Vec<Piece<'_>> {
             .unwrap_or("")
             .to_lowercase();
         // One still being typed, with no end yet, is left alone.
-        if end.is_some() && (lang == "dataview" || lang == "dataviewjs") {
+        let asks = lang == "dataview"
+            || lang == "dataviewjs"
+            || live.iter().any(|b| b.lang.eq_ignore_ascii_case(&lang));
+        if end.is_some() && asks {
             if start < at {
                 out.push(Piece::Text(&md[start..at]));
             }
@@ -190,7 +298,7 @@ fn blocks(md: &str) -> Vec<Piece<'_>> {
                 whole: &md[at..at + len],
                 before,
                 code,
-                js: lang == "dataviewjs",
+                lang,
             });
             start = at + len;
         }

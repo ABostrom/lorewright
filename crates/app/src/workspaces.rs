@@ -350,7 +350,7 @@ mod tests {
         }
         assert_eq!(
             dock("Everything", Center),
-            [(vec!["Note", "MapView", "TimelineView"], None)]
+            [(vec!["Note", "MapView", "TimelineView", "tasks.board"], None)]
         );
         assert_eq!(
             dock("Everything", Left),
@@ -359,7 +359,7 @@ mod tests {
         assert_eq!(
             dock("Everything", Right),
             [
-                (vec!["Details"], None),
+                (vec!["Details", "tasks.here"], None),
                 (vec!["GenView", "ClaimsView", "SyncView"], Some(300.))
             ]
         );

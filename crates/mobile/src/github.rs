@@ -87,7 +87,10 @@ impl GitHub {
     }
 
     fn get(&self, url: &str, accept: &str) -> Result<Vec<u8>, String> {
-        let offline = |_| "Can't reach GitHub. What's already on the phone still works.".to_string();
+        let offline = |e: ureq::Error| {
+            eprintln!("{url}: {e}"); // Why, for the phone's own log.
+            "Can't reach GitHub. What's already on the phone still works.".to_string()
+        };
         let mut res = self
             .agent
             .get(url)

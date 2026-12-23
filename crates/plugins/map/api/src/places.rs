@@ -141,7 +141,7 @@ pub struct Change {
 /// A file of the vault, as it would be.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct File {
-    /// From the vault's folder (`maps/renascita.json`).
+    /// From the vault's folder (`maps/world.json`).
     pub path: String,
     pub text: String,
 }

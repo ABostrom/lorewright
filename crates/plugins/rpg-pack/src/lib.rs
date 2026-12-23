@@ -5,7 +5,7 @@
 //!
 //! It is off until a vault switches it on (`lorewright plugins --on rpg`). Then a vault with no
 //! `.types` folder of its own is typed by the pack alone, and a vault that has one keeps its own
-//! file for any trait both define. The traits started as Renascitur's, with its own names taken out.
+//! file for any trait both define. The traits started in a real campaign's vault.
 
 use lorewright_plugin::{Info, Kind, Plugin};
 

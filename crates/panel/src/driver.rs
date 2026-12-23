@@ -30,7 +30,7 @@ use crate::canvas::{Point, Shape};
 use crate::event::{Answer, Click, Drag, Drop, Event, Mods, Request};
 use crate::node::Node;
 use crate::panel::{Around, Cx, Found, Panel, Saved, Taker};
-use crate::value::Value;
+use crate::value::{Props, Value};
 
 /// How many rows of a list the driver asks for: a screenful.
 const ROWS: usize = 50;
@@ -56,6 +56,7 @@ struct List {
     count: usize,
     one: bool,
     many: bool,
+    cells: bool,
     selected: Vec<String>,
 }
 
@@ -317,6 +318,71 @@ impl Driver {
         self.choose_keys(list, all);
     }
 
+    /// Choose cells of a table with `select`: cells, by their rows' keys and columns' values: drag from
+    /// one corner to the other.
+    pub fn choose_cells(&mut self, table: &str, from: (&str, &str), to: (&str, &str)) {
+        let keys = [from, to].map(|(row, column)| self.cell(table, row, column));
+        self.choose_keys(table, keys.to_vec());
+    }
+
+    fn cell(&mut self, table: &str, row: &str, column: &str) -> String {
+        let l = self.list(table);
+        assert!(l.cells, "the cells of '{table}' can't be chosen");
+        assert!(
+            self.keys_of(&l).iter().any(|k| k == row),
+            "'{table}' has no row '{row}'"
+        );
+        let heads = self.node(table).children.iter();
+        let mut heads = heads.filter(|h| h.kind == "column-head" && !h.props.flag("label"));
+        assert!(
+            heads.any(|h| h.props.text("value") == Some(column)),
+            "'{table}' has no column '{column}' to choose in"
+        );
+        format!("{row}\t{column}")
+    }
+
+    /// Type over the first of the chosen cells, and press Enter. The panel must open a box in it.
+    pub fn type_over(&mut self, table: &str, text: &str) {
+        let key = self.typing_over(table, text);
+        self.set(&key, text);
+    }
+
+    /// [`Driver::type_over`], still going on: the key of the box.
+    pub fn typing_over(&mut self, table: &str, text: &str) -> String {
+        let first: String = text.chars().take(1).collect();
+        self.in_table(table, "typed", &[("text", &first)]);
+        let is = |n: &&Node| n.kind == "input" && n.props.flag("focus");
+        let rows = self.rows.iter().flat_map(|(_, rows)| rows);
+        let opened = rows.flat_map(Node::walk).find(is).map(|n| n.key.clone());
+        let key = opened.expect("a box opens in the cell");
+        self.typing(&key, text);
+        key
+    }
+
+    /// Paste on the chosen cells.
+    pub fn paste(&mut self, table: &str, text: &str) {
+        self.in_table(table, "pasted", &[("text", text)]);
+    }
+
+    /// Drag the corner of the chosen cells to another row.
+    pub fn fill_to(&mut self, table: &str, row: &str) {
+        let last = self.list(table).selected.last().cloned().unwrap_or_default();
+        let column = last.rsplit('\t').next().unwrap_or_default().to_string();
+        let cell = self.cell(table, row, &column);
+        self.in_table(table, "filled", &[("cell", &cell)]);
+    }
+
+    fn in_table(&mut self, table: &str, what: &str, says: &[(&str, &str)]) {
+        let l = self.list(table);
+        let first = l.selected.first().cloned();
+        let first = first.unwrap_or_else(|| panic!("no cell of '{table}' is chosen"));
+        let mut props = Props::new().with("key", table).with("cell", first);
+        for (k, v) in says {
+            props = props.with(*k, *v);
+        }
+        self.send(Event::other(what, props));
+    }
+
     fn choose_keys(&mut self, list: &str, keys: Vec<String>) {
         self.send(Event::selected(list, keys));
     }
@@ -480,6 +546,11 @@ impl Driver {
         self.send(Event::VaultChanged);
     }
 
+    /// The vault as the panel sees it, with the changes made so far.
+    pub fn vault(&self) -> &Vault {
+        &self.vault
+    }
+
     /// Answer a request the panel is waiting on.
     pub fn done(&mut self, key: &str, result: Result<&str, &str>) {
         self.send(Event::done(key, result.map(Answer::new).map_err(str::to_string)));
@@ -498,6 +569,7 @@ impl Driver {
             count: n.props.number("count").unwrap_or(0.) as usize,
             one: select == "one",
             many: select == "many",
+            cells: select == "cells",
             selected: n.props.texts("selected").to_vec(),
         }
     }

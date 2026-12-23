@@ -8,7 +8,7 @@ colour = { dark = "#86CF86", light = "#2A692A" }
 part_of = { type = "link", to = ["region"], place = true }
 parts = { type = "list<link>", to = ["region"] }
 settlements = { type = "list<link>", to = ["settlement"] }
-controlled_by = { type = "link", to = ["faction"] }
+controlled_by = { type = "link", to = ["faction", "house"] }
 
 [relations]
 part_of = { inverse = "region.parts" }

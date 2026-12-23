@@ -14,7 +14,7 @@ use crate::action::Action;
 use crate::check::Rule;
 use crate::complete::Completer;
 use crate::hook::{self, Point};
-use crate::render::Renderer;
+use crate::render::{LiveBlock, Renderer};
 use crate::visibility::Hider;
 
 /// Everything the switched-on plugins add, each list in plugin order.
@@ -33,7 +33,11 @@ pub struct Snapshot {
     pub points: Vec<(&'static str, Point)>,
     pub hooks: Vec<hook::Installed>,
     pub renderers: Vec<(&'static str, Renderer)>,
+    /// Code blocks that are views of the vault, with whose they are.
+    pub live_blocks: Vec<(&'static str, LiveBlock)>,
     pub completers: Vec<(&'static str, Completer)>,
+    /// Reads a running plugin's setting, by its id and the setting's key.
+    pub setting: Option<fn(&str, &str) -> Option<String>>,
     /// The plugin host's own part (exporters, contracts, settings...). The core only carries it,
     /// so that it is swapped together with the rest.
     pub host: Option<Arc<dyn Any + Send + Sync>>,
@@ -49,13 +53,18 @@ thread_local! {
 impl Snapshot {
     /// Ready for use: what can't stand is dropped and reported (`lorewright hooks`). That is a
     /// hook point whose name is taken, a hook at no point or of another kind than its point, and
-    /// a second renderer for a language.
+    /// a second renderer or live block for a language.
     pub fn settled(mut self) -> Arc<Self> {
         hook::settle(&mut self.points, &mut self.hooks);
         let mut langs: Vec<&'static str> = Vec::new();
         self.renderers.retain(|(_, r)| {
             let new = !langs.iter().any(|l| l.eq_ignore_ascii_case(r.lang));
             langs.push(r.lang);
+            new
+        });
+        self.live_blocks.retain(|(_, b)| {
+            let new = !langs.iter().any(|l| l.eq_ignore_ascii_case(b.lang));
+            langs.push(b.lang);
             new
         });
         Arc::new(self)

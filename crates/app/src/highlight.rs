@@ -256,8 +256,8 @@ mod tests {
 
     fn targets() -> HashMap<String, Vec<String>> {
         HashMap::from([
-            ("ember peaks".to_string(), vec!["region".to_string()]),
-            ("magnus".to_string(), vec!["character".to_string()]),
+            ("elder peaks".to_string(), vec!["region".to_string()]),
+            ("marcus".to_string(), vec!["character".to_string()]),
         ])
     }
 
@@ -270,10 +270,10 @@ mod tests {
 
     #[test]
     fn frontmatter_is_checked_against_the_traits() {
-        let text = "---\ncomponents: [settlement]\nprovince: \"[[Magnus]]\"\nsize: village\nfoo: 1\n---\nSee [[Ember Peaks|the peaks]] and [[Nowhere]].\n";
+        let text = "---\ncomponents: [settlement]\nprovince: \"[[Marcus]]\"\nsize: village\nfoo: 1\n---\nSee [[Elder Peaks|the peaks]] and [[Nowhere]].\n";
         let s = schema();
         let ms = marks(text, Some(&s), &targets());
-        assert_eq!(at(text, &ms, &Mark::WrongKind), vec!["[[Magnus]]"]);
+        assert_eq!(at(text, &ms, &Mark::WrongKind), vec!["[[Marcus]]"]);
         assert_eq!(at(text, &ms, &Mark::BadValue), vec!["village"]);
         assert_eq!(at(text, &ms, &Mark::UnknownKey), vec!["foo"]);
         assert_eq!(
@@ -282,18 +282,18 @@ mod tests {
         );
         assert_eq!(
             at(text, &ms, &Mark::Link("region".into())),
-            vec!["[[Ember Peaks|the peaks]]"]
+            vec!["[[Elder Peaks|the peaks]]"]
         );
         assert_eq!(at(text, &ms, &Mark::Missing), vec!["[[Nowhere]]"]);
     }
 
     #[test]
     fn a_link_with_shown_text_is_one_colour() {
-        let text = "[[Magnus|him]], [[Ember Peaks#Top|the top]], [[Nowhere|there]]\n";
+        let text = "[[Marcus|him]], [[Elder Peaks#Top|the top]], [[Nowhere|there]]\n";
         let ms = marks(text, None, &targets());
         let want = [
-            ("[[Magnus|him]]", Mark::Link("character".into())),
-            ("[[Ember Peaks#Top|the top]]", Mark::Link("region".into())),
+            ("[[Marcus|him]]", Mark::Link("character".into())),
+            ("[[Elder Peaks#Top|the top]]", Mark::Link("region".into())),
             ("[[Nowhere|there]]", Mark::Missing),
         ];
         let got: Vec<_> = ms.iter().map(|(r, m)| (&text[r.clone()], m.clone())).collect();

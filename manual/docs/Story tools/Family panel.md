@@ -34,5 +34,5 @@ Tabs for the open note:
 - Click anyone to open them.
 - On the Kin tab, **Add a parent / child / spouse / friend** writes both notes in one undoable
   change.
-- **Copy as Mermaid** gives the tree as a chart Obsidian draws (the same as `lorewright family`).
+- **Copy as Mermaid** gives the tree as a chart Obsidian draws, and Lorewright with [[Diagrams]] on (the same as `lorewright family`).
 - Ties written inside a `[!truth]` callout are marked "(secret)".

@@ -1,5 +1,6 @@
 //! Trait schemas from the vault's `.types/` folder, plus any that switched-on plugins bring.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -14,6 +15,10 @@ pub struct Field {
     pub to: Vec<String>,
     #[serde(default)]
     pub values: Vec<String>,
+    /// A plugin's setting that names the values, with commas between, as `<plugin>.<key>`: the columns
+    /// of a board are the statuses of its cards. `values` are for when that plugin is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values_from: Option<String>,
     /// How the field is generated (see `gen`): a picker, e.g. `gen = { table = { minor = 4, notable = 1 } }`.
     #[serde(default)]
     pub r#gen: Option<toml::Value>,
@@ -51,6 +56,48 @@ pub struct Trait {
     pub fields: BTreeMap<String, Field>,
     #[serde(default)]
     pub relations: BTreeMap<String, Relation>,
+    /// What every note of this kind shows under its own text, in this order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub views: Vec<TypeView>,
+}
+
+/// A live view a kind of note carries: a house its members, a town who lives there. It is shown
+/// under the note and never written in it.
+///
+/// ```toml
+/// [[views]]
+/// title = "Members"
+/// table = """
+/// from: character
+/// via: house
+/// """
+/// ```
+///
+/// The key beside `title` is the language of a code block, and its value what is in the block:
+/// `dataview`, or one a plugin draws (`table`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct TypeView {
+    pub title: String,
+    /// Don't show it. How a vault switches off one that came with a plugin.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+    #[serde(flatten)]
+    pub blocks: BTreeMap<String, String>,
+}
+
+impl TypeView {
+    /// What it shows, as the code blocks one would write in a note.
+    pub fn markdown(&self) -> String {
+        let block = |(lang, text): (&String, &String)| {
+            // Longer than any fence the text has itself.
+            let mut fence = String::from("```");
+            while text.contains(&fence) {
+                fence.push('`');
+            }
+            format!("{fence}{lang}\n{}\n{fence}\n", text.trim_matches('\n'))
+        };
+        self.blocks.iter().map(block).collect::<Vec<_>>().join("\n")
+    }
 }
 
 /// A trait's colour, as `#rrggbb`: `colour = "#86CF86"`, or one for dark themes and one for light
@@ -104,9 +151,45 @@ fn add_bundled(
             }
             continue;
         }
-        traits.entry(t.name.clone()).or_insert(t);
+        match traits.entry(t.name.clone()) {
+            Entry::Vacant(e) => {
+                e.insert(t);
+            }
+            // The vault's own trait wins, but for views it says nothing of: one of the same title
+            // stands in for the plugin's, or switches it off.
+            Entry::Occupied(mut e) => {
+                let own = &mut e.get_mut().views;
+                let same = |a: &TypeView, b: &TypeView| a.title.eq_ignore_ascii_case(&b.title);
+                let new: Vec<_> = (t.views.into_iter())
+                    .filter(|v| !own.iter().any(|o| same(o, v)))
+                    .collect();
+                own.extend(new);
+            }
+        }
     }
     Ok(())
+}
+
+/// Give the fields that take their values from a setting ([`Field::values_from`]) the ones it names.
+fn name_values(traits: &mut BTreeMap<String, Trait>) {
+    let Some(setting) = crate::snapshot::current().setting else {
+        return;
+    };
+    for f in traits.values_mut().flat_map(|t| t.fields.values_mut()) {
+        let from = f.values_from.as_deref().and_then(|s| s.split_once('.'));
+        let named = from
+            .and_then(|(plugin, key)| setting(plugin, key))
+            .unwrap_or_default();
+        let mut values: Vec<String> = Vec::new();
+        for v in named.split(',').map(str::trim).filter(|v| !v.is_empty()) {
+            if !values.iter().any(|x| x.eq_ignore_ascii_case(v)) {
+                values.push(v.into());
+            }
+        }
+        if !values.is_empty() {
+            f.values = values;
+        }
+    }
 }
 
 /// The name a plugin gives its common fields.
@@ -121,6 +204,7 @@ impl Schema {
         if !dir.is_dir() && world_pack() {
             let mut common = BTreeMap::new();
             add_bundled(&mut traits, &mut common)?;
+            name_values(&mut traits);
             return Ok(Schema { traits, common });
         }
         let mut entries: Vec<_> = std::fs::read_dir(dir)
@@ -142,6 +226,7 @@ impl Schema {
             .map(|c| c.fields)
             .unwrap_or_default();
         add_bundled(&mut traits, &mut common)?;
+        name_values(&mut traits);
         Ok(Schema { traits, common })
     }
 
@@ -211,6 +296,20 @@ impl Schema {
     /// and `set` go by the traits alone.
     pub fn field_or_common(&self, traits: &[String], field: &str) -> Option<&Field> {
         self.field(traits, field).or_else(|| self.common.get(field))
+    }
+
+    /// The views a note with these traits carries, each with the trait it comes from. Two traits
+    /// with a view of the same title show it once.
+    pub fn views<'a>(&'a self, traits: &'a [String]) -> Vec<(&'a str, &'a TypeView)> {
+        let mut out: Vec<(&str, &TypeView)> = Vec::new();
+        for t in traits.iter().filter_map(|t| self.traits.get(t)) {
+            for v in t.views.iter().filter(|v| !v.off && !v.blocks.is_empty()) {
+                if !out.iter().any(|(_, o)| o.title.eq_ignore_ascii_case(&v.title)) {
+                    out.push((&t.name, v));
+                }
+            }
+        }
+        out
     }
 
     pub fn two_way(&self) -> Vec<TwoWay> {
@@ -295,5 +394,51 @@ mod tests {
             })
         );
         assert_eq!(s.traits["c"].colour, None);
+    }
+
+    #[test]
+    fn a_vault_changes_or_switches_off_the_views_a_plugin_brings() {
+        let shipped = "name = \"house\"\n\
+            [[views]]\ntitle = \"Members\"\ntable = \"from: character\"\n\
+            [[views]]\ntitle = \"Seats\"\ntable = \"from: place\"\n\
+            [[views]]\ntitle = \"Deeds\"\ndataview = \"LIST\"\n";
+        let own = "name = \"house\"\n\
+            [[views]]\ntitle = \"Allies\"\ndataview = \"LIST\"\n\
+            [[views]]\ntitle = \"members\"\ntable = \"from: person\"\n\
+            [[views]]\ntitle = \"Seats\"\noff = true\n";
+        let snapshot = crate::snapshot::Snapshot {
+            types: vec![shipped],
+            ..Default::default()
+        };
+        let dir = std::env::temp_dir().join(format!("lorewright-views-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("house.toml"), own).unwrap();
+        let s = crate::snapshot::with(snapshot.settled(), || Schema::load(&dir)).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let house = ["house".to_string()];
+        let shown = s.views(&house);
+        let titles: Vec<&str> = shown.iter().map(|(_, v)| v.title.as_str()).collect();
+        assert_eq!(titles, ["Allies", "members", "Deeds"]);
+        assert_eq!(shown[1].1.markdown(), "```table\nfrom: person\n```\n");
+    }
+
+    #[test]
+    fn values_that_a_setting_names() {
+        let load = || {
+            let task = "name = \"card\"\n[fields]\nstatus = { type = \"enum\", values = [\"Open\"], values_from = \"cards.columns\" }\n";
+            let mut s = Schema::from_texts([task]).unwrap();
+            name_values(&mut s.traits);
+            s.traits["card"].fields["status"].values.clone()
+        };
+        assert_eq!(load(), ["Open"], "nobody has such a setting");
+        let known = crate::snapshot::Snapshot {
+            setting: Some(|plugin, key| {
+                (plugin == "cards" && key == "columns").then(|| "Now, Later,, now".into())
+            }),
+            ..Default::default()
+        };
+        crate::snapshot::with(std::sync::Arc::new(known), || {
+            assert_eq!(load(), ["Now", "Later"]);
+        });
     }
 }

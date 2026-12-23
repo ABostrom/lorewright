@@ -11,6 +11,8 @@ use crate::value::{Link, Row, Value};
 /// The most results one block shows. The preview lays a note out whole, so a query over a vast
 /// vault with no `LIMIT` would hold it up.
 pub const MOST: usize = 1000;
+/// What a query that finds nothing is answered with.
+pub const NOTHING: &str = "*No results for this query.*";
 
 type Res<T> = Result<T, String>;
 
@@ -178,7 +180,7 @@ pub fn run(q: &Query, world: &World) -> Res<String> {
         }
     }
     if rows.is_empty() {
-        return Ok("*No results for this query.*".into());
+        return Ok(NOTHING.into());
     }
     let total = rows.len();
     rows.truncate(MOST);

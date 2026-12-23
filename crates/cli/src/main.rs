@@ -67,7 +67,7 @@ enum Cmd {
     /// Start a vault: a few traits in .types/, and for a wiki the worldbuilding plugins switched off.
     /// The folder may hold notes already, in docs/ or at its top level; they stay where they are.
     #[command(
-        after_help = "Presets:\n  lore  character, event, faction, region, settlement\n  wiki  page, decision, guide, for documentation and notes on software\n\nExamples:\n  lorewright init\n  lorewright init --preset wiki --type page\n  lorewright --root ../handbook init --preset wiki --dry-run"
+        after_help = "Presets:\n  lore  character, event, faction, house, region, settlement\n  wiki  page, decision, guide, for documentation and notes on software\n\nExamples:\n  lorewright init\n  lorewright init --preset wiki --type page\n  lorewright --root ../handbook init --preset wiki --dry-run"
     )]
     Init {
         /// What the vault is for: lore or wiki.
@@ -1442,7 +1442,7 @@ fn cmd_context(cx: &Ctx, name: &str) -> Res<ExitCode> {
     let mut out_links: Vec<String> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
     for t in links(&n.body) {
-        // A path-style link (`[[Races/Kyojin/Leonin/Leonin]]`) is listed by the note's name.
+        // A path-style link (`[[Races/Korrin/Lowkin/Lowkin]]`) is listed by the note's name.
         let (t, list) = match cx.vault.resolve(&t) {
             Some(Target::Note(j)) => (cx.vault.notes[j].stem.clone(), &mut out_links),
             Some(_) => (t, &mut out_links),

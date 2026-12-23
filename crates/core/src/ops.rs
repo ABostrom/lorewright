@@ -40,6 +40,14 @@ pub fn today() -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// A field just written, its number out of the quotes that would make it text.
+fn as_number(text: String, field: &str, v: &str) -> String {
+    match v.parse::<f64>() {
+        Ok(n) if n.is_finite() => text.replacen(&format!("\n{field}: '{v}'"), &format!("\n{field}: {v}"), 1),
+        _ => text,
+    }
+}
+
 pub struct Ops<'a> {
     vault: &'a Vault,
     schema: Option<&'a Schema>,
@@ -347,7 +355,12 @@ impl<'a> Ops<'a> {
         } else {
             Value::Scalar(items.first().cloned().unwrap_or_default())
         };
-        let text = fm::set(&self.text(&rel)?, field, &value);
+        let mut text = fm::set(&self.text(&rel)?, field, &value);
+        if let Value::Scalar(v) = &value
+            && matches!(kind.as_str(), "number" | "int" | "integer" | "float")
+        {
+            text = as_number(text, field, v);
+        }
         self.put(&rel, text)?;
         self.log.push(format!("set {}.{field}", note.stem));
         if cascade && is_link {
@@ -468,7 +481,7 @@ impl<'a> Ops<'a> {
             format!("{value}")
         };
         let text = fm::set(&self.text(&rel)?, field, &Value::Scalar(v.clone()));
-        let text = text.replacen(&format!("{field}: '{v}'"), &format!("{field}: {v}"), 1);
+        let text = as_number(text, field, &v);
         self.put(&rel, text)?;
         self.log.push(format!("set {}.{field}", note.stem));
         Ok(())
@@ -774,6 +787,12 @@ impl<'a> Ops<'a> {
             return Ok(format!("# {title}\n"));
         }
         let schema = self.schema.ok_or("no .types/ schema loaded")?;
+        // A trait with statuses of its own starts at the first of them.
+        let statuses = schema.field(traits, "status").map(|f| f.values.as_slice());
+        let first = match statuses {
+            Some([first, ..]) if !statuses.is_some_and(|s| s.iter().any(|v| v == "stub")) => first,
+            _ => "stub",
+        };
         let mut keys: Vec<(String, bool)> = Vec::new();
         let mut body: Vec<String> = Vec::new();
         for t in traits {
@@ -813,7 +832,7 @@ impl<'a> Ops<'a> {
         for (k, is_list) in keys {
             let v = match k.as_str() {
                 "components" => format!("[{}]", traits.join(", ")),
-                "status" => "stub".to_string(),
+                "status" => fm::quote(first),
                 "created" | "updated" => format!("'{}'", self.today),
                 _ if is_list => "[]".to_string(),
                 _ => "''".to_string(),
@@ -1286,11 +1305,11 @@ mod tests {
 
     #[test]
     fn sections_written() {
-        let body = "# Kheros\n\n## Title\n- Overseer\n\n## Description\nOld words.\n\n### Youth\nYoung.\n\n## Notes\nEnd.\n";
+        let body = "# Kester\n\n## Title\n- Overseer\n\n## Description\nOld words.\n\n### Youth\nYoung.\n\n## Notes\nEnd.\n";
         let r = section_edit(body, Some("Description"), "New words.", Write::Replace);
         assert_eq!(
             r,
-            "# Kheros\n\n## Title\n- Overseer\n\n## Description\nNew words.\n\n## Notes\nEnd.\n"
+            "# Kester\n\n## Title\n- Overseer\n\n## Description\nNew words.\n\n## Notes\nEnd.\n"
         );
         let a = section_edit(body, Some("title"), "- Reeve\n", Write::Append);
         assert!(
