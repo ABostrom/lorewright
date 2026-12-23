@@ -47,6 +47,9 @@ def wait(what, match, seconds=60):
         now = screen()
         if clear_away(now):
             continue
+        if any("GitHub is asking for a pause" in w for w, *_ in now):
+            shot("failed")
+            sys.exit(f"FAILED: GitHub is limiting this machine's address, before {what}. Not the app: run the job again")
         for item in now:
             if match(item):
                 print("ok:", what, flush=True)
@@ -108,9 +111,44 @@ def search_and_read(tag):
     shot(f"{tag}-note")
 
 
+def online():
+    """A phone that has only just started may not have its connection yet."""
+    for _ in range(20):
+        if subprocess.run(["adb", "shell", "nc -w 3 api.github.com 443 < /dev/null"], capture_output=True, timeout=120).returncode == 0:
+            return print("ok: the phone's connection", flush=True)
+        time.sleep(3)
+    print("not sure the phone has a connection; carrying on", flush=True)
+
+
+def open_vault():
+    """As the app asks of a person, try once more if GitHub couldn't be reached."""
+    unreached = lambda i: i[0].startswith("Can't reach GitHub")
+    opened = words("Everything")
+    if unreached(wait("an answer from GitHub", lambda i: opened(i) or unreached(i), 180)):
+        log = adb("logcat", "-d", "-s", "RustStdoutStderr").decode(errors="replace")
+        print("GitHub couldn't be reached, so once more. Why:", log, sep="\n", flush=True)
+        tap(wait("the button to try again", words("Open vault")))
+    wait("the vault open", opened, 180)
+
+
+def leaving():
+    """Back on the first screen shows the phone's home screen, with the app still open behind it."""
+    for _ in range(30):
+        front = [w for w in adb("shell", "dumpsys", "window").decode(errors="replace").splitlines() if "mCurrentFocus" in w]
+        if front and not any(APP in w or "null" in w for w in front):
+            break
+        time.sleep(1)
+    else:
+        sys.exit(f"FAILED: Back didn't leave the app: {front}")
+    if not adb("shell", "pidof", APP, check=False).strip():
+        sys.exit("FAILED: Back ended the app instead of leaving it open")
+    print("ok: Back leaving the app", flush=True)
+
+
 adb("wait-for-device")
 adb("install", "-r", sys.argv[1])
 adb("shell", "cmd", "uimode", "night", "no")  # the phone in light mode; the app stays dark
+online()
 start = ("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
 adb(*start)
 tap(wait("the first screen", field, 120))
@@ -118,11 +156,15 @@ time.sleep(1)
 type_in(VAULT)
 shot("1-first-screen")
 adb("shell", "input", "keyevent", "KEYCODE_ENTER")
-wait("the vault open", words("Everything"), 180)
+open_vault()
 shot("2-home")
 search_and_read("3")
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 wait("Back returning to the search", lambda i: field(i) and QUERY in i[0])
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+wait("Back returning to the first screen", words("Everything"))
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+leaving()
 
 adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
 adb("shell", "am", "force-stop", APP)

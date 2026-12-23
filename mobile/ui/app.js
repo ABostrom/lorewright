@@ -269,6 +269,12 @@ document.addEventListener("click", (e) => {
 });
 
 $("back").onclick = () => history.back();
+// The phone's own Back, asked by MainActivity.kt: false on the first screen, where Back leaves the app.
+window.goBack = () => {
+  if (/^(#\/?)?$/.test(location.hash)) return false;
+  history.back();
+  return true;
+};
 $("home").onclick = () => (location.hash = "#/");
 let typing;
 $("search").oninput = (e) => {
