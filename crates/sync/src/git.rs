@@ -345,6 +345,9 @@ fn quietly(root: &Path, args: &[&str]) -> Result<String, String> {
     finish(cmd, args, None)
 }
 
+/// Why nothing about git works in a vault without it.
+pub(crate) const NO_REPO: &str = "This vault isn't a git repository.";
+
 /// The first line of `git status --branch`: `main...origin/main [ahead 1, behind 2]`.
 #[derive(Debug, Default, PartialEq)]
 struct Tip {
@@ -399,7 +402,7 @@ fn parse_tip(line: &str) -> Tip {
 pub fn status(root: &Path) -> Result<Status, String> {
     // Porcelain paths run from the repository's top; a vault in a sub-folder of one wants them
     // from its own root (they go back to git as pathspecs, which run from there), and only its own.
-    let prefix = prefix(root)?;
+    let prefix = prefix(root).map_err(|e| if is_repo(root) { e } else { NO_REPO.into() })?;
     // Backups and leftovers stay out of the list: through git's own exclude file where it can be
     // written, and by name here either way (a file git already tracks still shows when it changes).
     let _ = keep_excludes(root);
@@ -465,10 +468,18 @@ pub(crate) fn count(root: &Path, s: &mut Status) {
     }
 }
 
-/// Fetch the remote's copy of this branch, and count again how far apart the two are.
+/// Fetch the remote's copy of this branch, and count again how far apart the two are. A remote that has
+/// no such branch yet, as a new one hasn't, has nothing to bring in.
 pub fn fetch(root: &Path, s: &mut Status) -> Result<(), String> {
     let (name, _) = s.remote.clone().ok_or("this vault has no remote to fetch from")?;
-    run(root, &["fetch", &name, &s.branch])?;
+    if let Err(why) = run(root, &["fetch", &name, &s.branch]) {
+        // It answers with an error, too, when it was reached and has no branch of that name.
+        let branch = format!("refs/heads/{}", s.branch);
+        return match run(root, &["ls-remote", "--heads", &name, &branch]) {
+            Ok(found) if found.trim().is_empty() => Ok(()),
+            _ => Err(why),
+        };
+    }
     count(root, s);
     Ok(())
 }

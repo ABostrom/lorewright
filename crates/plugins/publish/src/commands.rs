@@ -435,7 +435,18 @@ fn run_sync(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     if cx.json {
         return serde_json::to_string(&rep).map_err(|e| e.to_string());
     }
-    Ok(said(&rep))
+    let mut out = said(&rep);
+    // Only the files named go out, so say when others wait.
+    if let Ok(left) = ask(cx, &api::LOOK, Look::default())
+        && !left.changes.is_empty()
+    {
+        let n = left.changes.len();
+        let files = if n == 1 { "file isn't" } else { "files aren't" };
+        out.push_str(&format!(
+            "\n{n} changed {files} committed: name the ones to send (`lorewright status` lists them)"
+        ));
+    }
+    Ok(out)
 }
 
 fn run_settle(cx: &CommandCx, args: &[String]) -> Result<String, String> {

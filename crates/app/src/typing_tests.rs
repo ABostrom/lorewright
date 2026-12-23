@@ -163,6 +163,16 @@ impl Drop for Desk<'_> {
 /// Live mode is the same editor seen through a gap: typing, moving from block to block, undo and
 /// saving all work as in Markdown mode, and a click on a drawn block goes to what was clicked.
 #[gpui_kit::test]
+fn a_link_picked_from_the_list_is_finished(cx: &mut TestAppContext) {
+    let mut d = desk("picked", &[], cx);
+    d.type_("[[B");
+    d.pause();
+    d.cx.simulate_keystrokes("enter");
+    d.type_(" too. ");
+    assert_eq!(d.shown(), "[[B]] too. one\n");
+}
+
+#[gpui_kit::test]
 fn live_mode_types_in_place(cx: &mut TestAppContext) {
     let mut d = desk("live", &[], cx);
     let note = "---\nstatus: draft\n---\n# Ash\n\nA **grim** city.\n\n- salt\n- iron\n";
@@ -270,7 +280,10 @@ fn changes_in_different_places_are_put_together(cx: &mut TestAppContext) {
     let mut d = desk("together", &[], cx);
     let note = "---\nsize: town\n---\nA mill by [[B]], on the river.\n";
     d.outside("A.md", Some(note));
-    d.cx.simulate_keystrokes("secondary-end up end");
+    // To the end of the note, as each system has it.
+    let mac = cfg!(target_os = "macos");
+    d.cx.simulate_keystrokes(if mac { "cmd-down" } else { "ctrl-end" });
+    d.cx.simulate_keystrokes("up end");
     d.type_(" Old");
     let typed = note.replace("river.", "river. Old");
     assert_eq!(d.shown(), typed);

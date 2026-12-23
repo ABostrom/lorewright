@@ -5,7 +5,9 @@ use std::path::Path;
 use std::process::Command;
 
 use lorewright_core::Vault;
-use lorewright_plugin::{CommandCx, Plugin};
+use lorewright_core::ops::Ops;
+use lorewright_core::tx::Gate;
+use lorewright_plugin::{CommandCx, Plugin, Plugins, Settings};
 use lorewright_plugin_host::{Package, pack};
 
 /// Only a missing target skips: a package that doesn't compile is a failure.
@@ -55,4 +57,22 @@ fn a_package_finds_and_changes_every_board() {
     let now = std::fs::read_to_string(dir.path().join("Untitled.canvas")).unwrap();
     assert!(now.contains("People/Edda.md"), "{now}");
     assert!(run(&["whiteboards"]).contains("Act three"));
+
+    // A package is told of a move with the vault as it leaves it, where the old path is gone.
+    let mut settings = Settings::default();
+    settings.set(&package.info(), true);
+    let on = Plugins::new(vec![package as &'static dyn Plugin]).installed(&settings, Some(dir.path()));
+    let change = |f: &dyn Fn(&mut Ops)| {
+        let v = Vault::open(dir.path()).unwrap();
+        let mut ops = Ops::new(&v, None, "test");
+        f(&mut ops);
+        ops.plan().commit(Gate::Warn, None).unwrap();
+        std::fs::read_to_string(dir.path().join("Untitled.canvas")).unwrap()
+    };
+    on.with(|| {
+        let now = change(&|ops| ops.rename("Edda", "Edda Vey", false).unwrap());
+        assert!(now.contains("\"People/Edda Vey.md\""), "{now}");
+        let now = change(&|ops| ops.move_to("Edda Vey", "Company").unwrap());
+        assert!(now.contains("\"Company/Edda Vey.md\""), "{now}");
+    });
 }

@@ -17,6 +17,9 @@ use lorewright_sync_api::{
 
 use crate::{answer, given, tell};
 
+/// What the sync engine says of a vault without git.
+const NO_GIT: &str = "This vault isn't a git repository.";
+
 pub fn spec() -> PanelSpec {
     PanelSpec::new("sync", "Publish", Dock::Centre, &|cx, _: Saved| {
         Box::new(PublishPanel::new(cx))
@@ -368,6 +371,13 @@ impl Panel for PublishPanel {
         match &self.state {
             Some(state) if !state.error.is_empty() => {
                 page.push(text(&state.error).colour("danger").prop("select", true));
+                if state.error == NO_GIT {
+                    let hint = text(
+                        "Publish and sync use git. To start, run git init in the vault's folder, or add the folder \
+                         in a program such as GitHub Desktop, then open this panel again.",
+                    );
+                    page.push(hint.style("small").muted());
+                }
             }
             Some(state) if let Some(s) = &state.status => {
                 page.extend(state.clashing.as_ref().map(clashes));
@@ -642,11 +652,11 @@ mod tests {
     #[test]
     fn says_why_there_is_nothing_to_publish() {
         let state = State {
-            error: "This vault isn't a git repository.".into(),
+            error: NO_GIT.into(),
             ..State::default()
         };
         let d = open(&state);
-        assert!(d.shows("This vault isn't a git repository."));
+        assert!(d.shows(NO_GIT) && d.shows("git init"));
         assert!(d.find("publish").is_none() && d.panel().status().is_none());
     }
 }

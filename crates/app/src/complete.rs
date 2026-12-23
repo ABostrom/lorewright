@@ -163,7 +163,9 @@ impl CompletionProvider for LinkCompletions {
             .map(|f| f.to)
             .unwrap_or_default();
         let typed = &line[rel_start..];
-        let close = rope.slice(offset..(offset + 2).min(rope.len())) == "]]";
+        // The brackets the editor closed by itself are written again, so that the cursor ends after them.
+        let closed = rope.slice(offset..(offset + 2).min(rope.len())) == "]]";
+        let end = rope.offset_to_position(if closed { offset + 2 } else { offset });
         if let Some((note, part)) = typed.split_once('#') {
             // `[[Note#` offers that note's headings; `[[#` offers this note's own.
             let list = if note.trim().is_empty() {
@@ -175,7 +177,7 @@ impl CompletionProvider for LinkCompletions {
             let start = line_start + rel_start + note.len() + 1;
             let range = Range {
                 start: rope.offset_to_position(start),
-                end: rope.offset_to_position(offset),
+                end,
             };
             let q = part.to_lowercase();
             let items = list
@@ -189,7 +191,7 @@ impl CompletionProvider for LinkCompletions {
                     detail: Some("heading".into()),
                     text_edit: Some(CompletionTextEdit::Edit(TextEdit {
                         range,
-                        new_text: if close { h } else { format!("{h}]]") },
+                        new_text: format!("{h}]]"),
                     })),
                     ..Default::default()
                 })
@@ -199,7 +201,7 @@ impl CompletionProvider for LinkCompletions {
         let start = line_start + rel_start;
         let range = Range {
             start: rope.offset_to_position(start),
-            end: rope.offset_to_position(offset),
+            end,
         };
         let q = typed.to_lowercase();
         let mut hits: Vec<(u8, &String, &String, Option<&String>)> = Vec::new();
@@ -237,7 +239,7 @@ impl CompletionProvider for LinkCompletions {
                     detail: Some(traits.clone()),
                     text_edit: Some(CompletionTextEdit::Edit(TextEdit {
                         range,
-                        new_text: if close { text } else { format!("{text}]]") },
+                        new_text: format!("{text}]]"),
                     })),
                     ..Default::default()
                 }

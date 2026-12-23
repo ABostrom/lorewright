@@ -115,7 +115,7 @@ pub fn look(root: &Path, fetch: bool) -> Result<Status, String> {
 
 fn read(root: &Path, fetch: bool) -> Result<Status, String> {
     if !git::is_repo(root) {
-        return Err("This vault isn't a git repository.".into());
+        return Err(git::NO_REPO.into());
     }
     let mut status = git::status(root)?;
     if fetch {

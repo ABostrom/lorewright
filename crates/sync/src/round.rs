@@ -147,7 +147,7 @@ fn commit_saved(root: &Path, round: &Round, s: &git::Status, rep: &mut Report) {
 /// push (after any changes came in), and a push waits while it finds any.
 pub fn sync_once(root: &Path, round: &Round, errors: &dyn Fn(&Path) -> usize) -> Result<Report, String> {
     if !git::is_repo(root) {
-        return Err("This vault isn't a git repository.".into());
+        return Err(git::NO_REPO.into());
     }
     let mut rep = Report {
         unlocked: move_stale_locks(root),
@@ -481,5 +481,39 @@ mod tests {
         sh(&pc, &["commit", "-qm", "more"]);
         assert_eq!(outgoing(&pc, "origin", "main"), ["a.md", "b.md"]);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A repository just made on GitHub has no branch to fetch, which isn't being offline.
+    #[test]
+    fn the_first_round_publishes_to_an_empty_remote() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hub = tmp.path().join("hub.git");
+        sh(
+            tmp.path(),
+            &["init", "-q", "--bare", "-b", "main", hub.to_str().unwrap()],
+        );
+        let pc = clone(tmp.path(), &hub, "pc");
+        std::fs::write(pc.join("a.md"), "a\n").unwrap();
+        sh(&pc, &["add", "."]);
+        sh(&pc, &["commit", "-qm", "start"]);
+        let round = Round {
+            push: true,
+            ..Default::default()
+        };
+        let rep = sync_once(&pc, &round, &|_| 0).unwrap();
+        assert_eq!((rep.offline, rep.pushed), (false, 1), "{rep:?}");
+        std::fs::rename(&hub, tmp.path().join("gone.git")).unwrap();
+        assert!(sync_once(&pc, &round, &|_| 0).unwrap().offline);
+    }
+
+    #[test]
+    fn a_vault_without_git_says_so() {
+        let tmp = tempfile::tempdir().unwrap();
+        for said in [
+            git::status(tmp.path()).map(|_| ()),
+            git::pull(tmp.path()).map(|_| ()),
+        ] {
+            assert_eq!(said.unwrap_err(), git::NO_REPO);
+        }
     }
 }

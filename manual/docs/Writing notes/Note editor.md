@@ -14,7 +14,7 @@ covers:
   - crates/app/src/editor/live.rs
   - crates/app/src/blocks.rs
   - crates/app/src/complete.rs
-  - crates/app/src/wikilinks.rs
+  - crates/panel-view/src/wikilinks.rs
 verified_at: 41063f88b6a3cfb474625111c105da96c676bedf
 ---
 # Note editor
