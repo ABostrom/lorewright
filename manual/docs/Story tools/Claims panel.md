@@ -21,8 +21,9 @@ verified_at: 41063f88b6a3cfb474625111c105da96c676bedf
 
 ## What it shows
 
-The open note's claims with each holder's case marked (red: lie, amber: false belief, green:
-truth), then the claims elsewhere that the note's person or group holds.
+The open note's claims, each with its truth and, under its text, who lies about it, tells, believes,
+doubts or knows it. Then the claims elsewhere that the note's person or group holds, with a red dot for
+a lie and an amber one for a false belief.
 
 ## Using it
 

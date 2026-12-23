@@ -14,7 +14,7 @@ use lorewright_core::vault::OTHER_APP;
 use lorewright_panel::{Dock, Slot, Takes};
 use serde::{Deserialize, Serialize};
 
-use crate::{Args, Callout, Command, Effect, Handler, Kind, Needs, Plugin, Setting, SettingKind, clap};
+use crate::{Args, Callout, Card, Command, Effect, Handler, Kind, Needs, Plugin, Setting, SettingKind, clap};
 
 /// The version of the plugin interface this build speaks. It runs plugins built for the same major
 /// version and a minor one no newer than its own; while there is a `-` in it, the interface is still
@@ -251,6 +251,52 @@ pub struct CalloutSpec {
     pub about: String,
     pub colour: String,
     pub icon: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<CardSpec>,
+}
+
+/// [`Card`], as the manifest holds it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CardSpec {
+    pub mark: String,
+    pub unwritten: String,
+    /// Field, word, what it is unwritten.
+    pub flag: (String, String, bool),
+    /// Value, words, colour.
+    pub marks: Vec<[String; 3]>,
+    /// Field, word in brackets, words.
+    pub rows: Vec<[String; 3]>,
+}
+
+type Triple = (&'static str, &'static str, &'static str);
+
+impl CardSpec {
+    fn of(c: &Card) -> CardSpec {
+        let own = |l: &[Triple]| {
+            l.iter()
+                .map(|(a, b, c)| [a, b, c].map(|s| s.to_string()))
+                .collect()
+        };
+        CardSpec {
+            mark: c.mark.into(),
+            unwritten: c.unwritten.into(),
+            flag: (c.flag.0.into(), c.flag.1.into(), c.flag.2),
+            marks: own(c.marks),
+            rows: own(c.rows),
+        }
+    }
+
+    fn card(&self) -> Card {
+        let kept = |l: &[[String; 3]]| -> &'static [Triple] {
+            let all: Vec<Triple> = l.iter().map(|[a, b, c]| (leak(a), leak(b), leak(c))).collect();
+            all.leak()
+        };
+        Card::new(leak(&self.mark), kept(&self.marks))
+            .unwritten(leak(&self.unwritten))
+            .flag(leak(&self.flag.0), leak(&self.flag.1), self.flag.2)
+            .rows(kept(&self.rows))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -379,6 +425,7 @@ impl Manifest {
                     about: c.about.into(),
                     colour: c.colour.into(),
                     icon: c.icon.into(),
+                    card: c.card.as_ref().map(CardSpec::of),
                 })
                 .collect(),
             points: p
@@ -960,9 +1007,13 @@ impl ArgSpec {
 
 impl CalloutSpec {
     pub fn callout(&self) -> Callout {
-        Callout::new(leak(&self.name), leak(&self.label), leak(&self.about))
+        let callout = Callout::new(leak(&self.name), leak(&self.label), leak(&self.about))
             .colour(leak(&self.colour))
-            .icon(leak(&self.icon))
+            .icon(leak(&self.icon));
+        match &self.card {
+            Some(card) => callout.card(card.card()),
+            None => callout,
+        }
     }
 }
 

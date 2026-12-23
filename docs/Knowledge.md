@@ -125,11 +125,16 @@ whole, and the `key:: value` lines of the rest go, since they say who lies and w
 claim's own words stay. The site, handouts and exports all follow it. `lorewright callouts --css`
 gives `[!truth]`, `[!claim]` and `[!account]` their colours in other Markdown apps.
 
+## How they look
+
+In the preview and on the website a claim is a plain card: its truth beside the title, as a word with a
+dot, and under the text a row for each stance ("Lie told by", "Believed by", "Doubted by"). The Claims
+panel uses the same words, from `crates/plugins/knowledge/src/look.rs`.
+
 ## Tools
 
 The CLI commands are in [CLI.md](CLI.md#knowledge-the-knowledge-plugin). In the app, the Claims panel
-shows the open note's claims with each holder's case marked (red lie, amber false belief, green truth),
-then the claims elsewhere that the note's person or group holds. Its **See as** row names everyone
+shows the open note's claims with their truth and, by stance, who holds them, then the claims elsewhere that the note's person or group holds. Its **See as** row names everyone
 with a stance on a claim in the note: pick one to read the note as they would tell it (the same
 text as `lorewright view-as`), and **Back** to return. **All claims** switches to the whole vault's claims, note by note, each
 with its truth and how many hold it as a lie, a false belief or the truth.

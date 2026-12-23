@@ -154,6 +154,227 @@ pub fn expand(md: &str) -> String {
     out.join("\n")
 }
 
+/// How a callout whose `key:: value` lines matter is shown as a card: the value of one field beside its
+/// title, and the others as rows under its text. Data only, from the plugin the callout is of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Card {
+    /// The field shown beside the title: `truth`.
+    pub mark: &'static str,
+    /// Each value of it, the words for it, and the colour of its dot (`danger`, `success`, `warning`,
+    /// or `muted` for a ring).
+    pub marks: &'static [(&'static str, &'static str, &'static str)],
+    /// The value it has when it isn't written; empty for none.
+    pub unwritten: &'static str,
+    /// A yes or no field, the word put after the mark when it is yes, and what it is when it isn't
+    /// written: `("secret", "secret", true)`.
+    pub flag: (&'static str, &'static str, bool),
+    /// Rows worth words of their own: a field, the word in brackets after an item of it (or none), and the
+    /// words. `("told_by", "lie", "Lie told by")` puts `told_by:: [[Edda]] (lie)` under "Lie told by".
+    pub rows: &'static [(&'static str, &'static str, &'static str)],
+}
+
+impl Card {
+    pub const fn new(
+        mark: &'static str,
+        marks: &'static [(&'static str, &'static str, &'static str)],
+    ) -> Card {
+        Card {
+            mark,
+            marks,
+            unwritten: "",
+            flag: ("", "", false),
+            rows: &[],
+        }
+    }
+
+    pub const fn unwritten(mut self, value: &'static str) -> Self {
+        self.unwritten = value;
+        self
+    }
+
+    pub const fn flag(mut self, field: &'static str, word: &'static str, unwritten: bool) -> Self {
+        self.flag = (field, word, unwritten);
+        self
+    }
+
+    pub const fn rows(mut self, rows: &'static [(&'static str, &'static str, &'static str)]) -> Self {
+        self.rows = rows;
+        self
+    }
+
+    fn row(&self, key: &str, word: &str) -> Option<&'static str> {
+        let same = |k: &str, w: &str| k.eq_ignore_ascii_case(key) && w.eq_ignore_ascii_case(word);
+        self.rows.iter().find(|(k, w, _)| same(k, w)).map(|r| r.2)
+    }
+}
+
+/// A line [`cards`] writes, as [`fact`] reads it back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fact<'a> {
+    /// What stands beside the title. `written` is false for one the callout's kind gives it: a reader
+    /// kept from the callout's fields mustn't be shown that.
+    Mark {
+        words: &'a str,
+        colour: &'a str,
+        written: bool,
+    },
+    /// A row under the text; the value is Markdown.
+    Row { label: &'a str, value: &'a str },
+}
+
+/// They open and part the lines of [`cards`]: private characters, so nothing a note says is taken for one.
+const MARK: char = '\u{F8E0}';
+const ROW: char = '\u{F8E1}';
+const PART: char = '\u{F8E2}';
+
+/// The fact a line holds, without its quote marks.
+pub fn fact(line: &str) -> Option<Fact<'_>> {
+    let line = line.trim();
+    if let Some(row) = line.strip_prefix(ROW) {
+        let (label, value) = row.split_once(PART)?;
+        return Some(Fact::Row { label, value });
+    }
+    let mut parts = line.strip_prefix(MARK)?.split(PART);
+    let (colour, written, words) = (parts.next()?, parts.next()?, parts.next()?);
+    Some(Fact::Mark {
+        words,
+        colour,
+        written: written == "written",
+    })
+}
+
+/// How a kind of callout is shown, if its plugin says.
+pub fn card(kind: &str) -> Option<Card> {
+    let now = crate::snapshot::current();
+    now.cards
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(kind))
+        .map(|c| c.1)
+}
+
+/// The top-level callouts shown as cards ([`card`]), with their fields as lines [`fact`] reads: the mark
+/// just under the title, the rows last. Only for showing, as [`fields_in_words`], which does the rest.
+pub fn cards(md: &str) -> String {
+    match crate::snapshot::current().cards.is_empty() {
+        true => md.to_string(),
+        false => cards_by(md, &card),
+    }
+}
+
+fn cards_by(md: &str, card: &dyn Fn(&str) -> Option<Card>) -> String {
+    if !md.contains("[!") {
+        return md.to_string();
+    }
+    let written: Vec<&str> = md.split('\n').collect();
+    let code = in_code(&written);
+    let mut lines: Vec<Option<String>> = written.iter().map(|l| Some(l.to_string())).collect();
+    for block in crate::visibility::blocks(md) {
+        let start = block.lines.start;
+        let top = block.depth == 1
+            && written[start].starts_with('>')
+            && (start == 0 || crate::visibility::unquote(written[start - 1]).0 == 0);
+        let Some(look) = block.callout().filter(|_| top).and_then(card) else {
+            continue;
+        };
+        let mut mark = (look.unwritten.to_string(), false);
+        let mut flag = look.flag.2;
+        let mut rows: Vec<(String, Vec<String>)> = Vec::new();
+        for (i, key, value) in block.fields(md) {
+            if !is_field(written[i], code[i], &key, &value) {
+                continue;
+            }
+            lines[i] = None;
+            if key.eq_ignore_ascii_case(look.mark) {
+                mark = (value, true);
+                continue;
+            }
+            if key.eq_ignore_ascii_case(look.flag.0) {
+                flag = matches!(value.to_lowercase().as_str(), "true" | "yes");
+                continue;
+            }
+            for item in items(&value) {
+                let bare = |(said, word): (&str, &str)| {
+                    look.row(&key, word).map(|l| (l.to_string(), said.to_string()))
+                };
+                let (label, said) = (bracketed(item).and_then(bare))
+                    .or_else(|| look.row(&key, "").map(|l| (l.to_string(), item.to_string())))
+                    .unwrap_or_else(|| (label(&key), item.to_string()));
+                match rows.iter_mut().find(|r| r.0 == label) {
+                    Some(row) => row.1.push(said),
+                    None => rows.push((label, vec![said])),
+                }
+            }
+        }
+        // Those with words of their own in the order the card gives them, then the rest as written.
+        rows.sort_by_key(|r| look.rows.iter().position(|l| l.2 == r.0).unwrap_or(usize::MAX));
+        let (value, own) = mark;
+        if !value.is_empty() {
+            let known = look.marks.iter().find(|m| m.0.eq_ignore_ascii_case(&value));
+            let (words, colour) = known.map_or((value.as_str(), "muted"), |m| (m.1, m.2));
+            let flag = if flag {
+                format!(", {}", look.flag.1)
+            } else {
+                String::new()
+            };
+            let how = if own { "written" } else { "implied" };
+            let title = lines[start].take().unwrap_or_default();
+            lines[start] = Some(format!("{title}\n> {MARK}{colour}{PART}{how}{PART}{words}{flag}"));
+        }
+        let last = block.lines.end - 1;
+        let end = lines[last].take();
+        let rows = rows
+            .iter()
+            .map(|(l, v)| format!("> {ROW}{l}{PART}{}", v.join(", ")));
+        let all: Vec<String> = end.into_iter().chain(rows).collect();
+        lines[last] = (!all.is_empty()).then(|| all.join("\n"));
+    }
+    lines.into_iter().flatten().collect::<Vec<_>>().join("\n")
+}
+
+/// A field's value cut at its commas, but not those in a link or in brackets.
+fn items(value: &str) -> Vec<&str> {
+    let (mut out, mut from, mut deep) = (Vec::new(), 0, 0usize);
+    for (i, c) in value.char_indices() {
+        match c {
+            '[' | '(' => deep += 1,
+            ']' | ')' => deep = deep.saturating_sub(1),
+            ',' if deep == 0 => {
+                out.push(&value[from..i]);
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&value[from..]);
+    out.into_iter().map(str::trim).filter(|s| !s.is_empty()).collect()
+}
+
+/// `[[Edda]] (lie)` as `[[Edda]]` and `lie`.
+fn bracketed(item: &str) -> Option<(&str, &str)> {
+    let (said, word) = item.strip_suffix(')')?.rsplit_once('(')?;
+    Some((said.trim(), word.trim()))
+}
+
+/// Which lines are fenced code, in a quote too.
+fn in_code(lines: &[&str]) -> Vec<bool> {
+    let mut fenced = false;
+    lines
+        .iter()
+        .map(|l| {
+            let words = crate::visibility::unquote(l).1.trim_start();
+            let fence = words.starts_with("```") || words.starts_with("~~~");
+            fenced ^= fence;
+            fenced || fence
+        })
+        .collect()
+}
+
+/// `Vec::new` in prose is not a field, nor is one in code.
+fn is_field(line: &str, code: bool, key: &str, value: &str) -> bool {
+    !code && (value.is_empty() || line.contains(&format!("{key}:: ")))
+}
+
 /// The `key:: value` lines of every callout as one line of words, apart from the callout's own text:
 /// `truth:: false` and `told_by:: [[Edda]] (lie)` read "Truth: false · Told by: [[Edda]] (lie)".
 /// Only for showing, after what the reader mustn't see has been cut: that looks for the lines as written.
@@ -163,23 +384,10 @@ pub fn fields_in_words(md: &str) -> String {
     }
     let written: Vec<&str> = md.split('\n').collect();
     let mut lines: Vec<Option<String>> = written.iter().map(|l| Some(l.to_string())).collect();
-    // The lines of fenced code, in a quote too.
-    let mut fenced = false;
-    let code: Vec<bool> = written
-        .iter()
-        .map(|l| {
-            let words = crate::visibility::unquote(l).1.trim_start();
-            let fence = words.starts_with("```") || words.starts_with("~~~");
-            fenced ^= fence;
-            fenced || fence
-        })
-        .collect();
+    let code = in_code(&written);
     for block in crate::visibility::blocks(md) {
         let mut fields = block.fields(md);
-        // `Vec::new` in prose is not a field.
-        fields.retain(|(i, key, value)| {
-            !code[*i] && (value.is_empty() || written[*i].contains(&format!("{key}:: ")))
-        });
+        fields.retain(|(i, key, value)| is_field(written[*i], code[*i], key, value));
         let Some(&(first, ..)) = fields.first() else {
             continue;
         };
@@ -267,6 +475,63 @@ mod tests {
             "> truth:: false",
         ] {
             assert_eq!(fields_in_words(md), md);
+        }
+    }
+
+    #[test]
+    fn a_callout_of_a_plugins_is_a_card() {
+        let look = Card::new(
+            "truth",
+            &[("false", "False", "danger"), ("true", "True", "success")],
+        )
+        .rows(&[("told_by", "lie", "Lie told by"), ("told_by", "", "Told by")]);
+        let of = |kind: &str| match kind {
+            "claim" => Some(look),
+            "truth" => Some(look.unwritten("true").flag("secret", "secret", true)),
+            _ => None,
+        };
+        let shown = cards_by(
+            "> [!claim] Rot\n> seen_by:: Hob\n> truth:: false\n> told_by:: [[Edda|Edda, the elder]], [[Tib]] (Lie), [[Una]] (lie)\n> They say so.\n\n\
+             > [!truth] Paid\n\n> [!note] A\n> x:: y",
+            &of,
+        );
+        let facts: Vec<Option<Fact>> = shown.lines().map(|l| fact(l.trim_start_matches("> "))).collect();
+        let mark = |words, colour, written| {
+            Some(Fact::Mark {
+                words,
+                colour,
+                written,
+            })
+        };
+        let row = |label, value| Some(Fact::Row { label, value });
+        assert_eq!(
+            facts,
+            [
+                None,
+                mark("False", "danger", true),
+                None,
+                row("Lie told by", "[[Tib]], [[Una]]"),
+                row("Told by", "[[Edda|Edda, the elder]]"),
+                row("Seen by", "Hob"),
+                None,
+                None,
+                mark("True, secret", "success", false),
+                None,
+                None,
+                None,
+            ]
+        );
+        let open = cards_by("> [!truth] Paid\n> secret:: false", &of);
+        assert_eq!(
+            open.lines().nth(1).and_then(|l| fact(&l[2..])),
+            mark("True", "success", false)
+        );
+        // One in another callout is left for the words, and code is left alone.
+        for md in [
+            "> [!note] A\n> > [!claim] B\n> > truth:: false",
+            "> [!claim] A\n> ```\n> truth:: false\n> ```",
+        ] {
+            assert_eq!(cards_by(md, &of), md);
         }
     }
 

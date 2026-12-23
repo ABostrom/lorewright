@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 pub mod beliefs;
 pub mod board;
 pub mod grid;
+pub mod look;
 pub mod model;
 pub mod panel;
 pub mod render;
@@ -152,21 +153,24 @@ impl Plugin for KnowledgePlugin {
                 "What really happened; kept from the players unless it says secret:: false",
             )
             .colour("#3F8F5A")
-            .icon("eye-off"),
+            .icon("eye-off")
+            .card(look::CARD.flag("secret", "secret", true).rows(look::TRUTH_ROWS)),
             Callout::new(
                 "claim",
                 "Claim",
                 "Something said about the world, with its truth and who tells or believes it",
             )
             .colour("#C98A1B")
-            .icon("message-circle-question-mark"),
+            .icon("message-circle-question-mark")
+            .card(look::CARD),
             Callout::new(
                 "account",
                 "Account",
                 "Another telling of the note, by someone who tells it differently",
             )
             .colour("#7A6FB0")
-            .icon("scroll-text"),
+            .icon("scroll-text")
+            .card(look::CARD.unwritten("false")),
         ]
     }
 

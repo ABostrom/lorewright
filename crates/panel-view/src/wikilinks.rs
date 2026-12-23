@@ -99,6 +99,7 @@ pub fn shown(
     let s = lorewright_maths::mark(body);
     let s = COMMENT.replace_all(&s, "");
     let s = note::map_outside_code(&s, |p| BLOCK_ID.replace_all(p, "").into_owned(), str::to_string);
+    let s = lorewright_core::render::cards(&s);
     let s = lorewright_core::render::fields_in_words(&s);
     let (s, mut callouts) = callouts::split(&footnotes::gather(&s), folds);
     // Links and embeds inside code are examples: they stay as written.
@@ -109,6 +110,9 @@ pub fn shown(
     let mut text = words(&s);
     for c in &mut callouts {
         c.title = words(&c.title);
+        for (_, value) in &mut c.rows {
+            *value = words(value);
+        }
     }
     // The footnotes are drawn after the text; a line sets them off.
     if !footnotes::Footnotes::of(&text).is_empty() {

@@ -14,7 +14,7 @@ use crate::action::Action;
 use crate::check::Rule;
 use crate::complete::Completer;
 use crate::hook::{self, Point};
-use crate::render::{LiveBlock, Renderer};
+use crate::render::{Card, LiveBlock, Renderer};
 use crate::visibility::Hider;
 
 /// Everything the switched-on plugins add, each list in plugin order.
@@ -33,6 +33,8 @@ pub struct Snapshot {
     pub points: Vec<(&'static str, Point)>,
     pub hooks: Vec<hook::Installed>,
     pub renderers: Vec<(&'static str, Renderer)>,
+    /// How plugins' own callouts are shown, by the word in `[!word]`.
+    pub cards: Vec<(&'static str, Card)>,
     /// Code blocks that are views of the vault, with whose they are.
     pub live_blocks: Vec<(&'static str, LiveBlock)>,
     pub completers: Vec<(&'static str, Completer)>,

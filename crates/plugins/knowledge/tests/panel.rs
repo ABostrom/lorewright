@@ -45,20 +45,27 @@ fn open(tag: &str) -> (Driver, World) {
     (d, World(root))
 }
 
-/// The marks on show and their colours, in order.
-fn marks(d: &Driver) -> Vec<(String, String)> {
-    d.tree()
-        .walk()
-        .filter(|n| n.kind == "badge")
-        .map(|n| {
-            let p = |name: &str| n.props.text(name).unwrap().to_string();
-            (p("text"), p("colour"))
-        })
-        .collect()
+/// Whether a word is on show after a dot of this colour; a ring is muted.
+fn has(d: &Driver, word: &str, colour: &str) -> bool {
+    d.tree().walk().filter(|n| n.kind == "row").any(|n| {
+        let [dot, said] = n.children.as_slice() else {
+            return false;
+        };
+        let hue = dot.props.text("background").or(dot.props.text("border"));
+        dot.kind == "space" && hue == Some(colour) && said.props.text("text") == Some(word)
+    })
 }
 
-fn has(d: &Driver, word: &str, colour: &str) -> bool {
-    marks(d).contains(&(word.into(), colour.into()))
+/// The names in the row of a claim that starts with `label`, for every claim on show.
+fn held(d: &Driver, label: &str) -> Vec<String> {
+    let rows = d
+        .tree()
+        .walk()
+        .filter(|n| n.kind == "row" && n.children.len() == 2);
+    let its = rows.filter(|n| n.children[0].props.text("text") == Some(label));
+    let names = its.flat_map(|n| n.children[1].walk());
+    let shown = names.filter_map(|n| n.props.text("text").or(n.props.text("note")));
+    shown.filter(|t| *t != ",").map(str::to_string).collect()
 }
 
 /// The key of the clickable card that says `words`.
@@ -78,21 +85,22 @@ fn a_note_shows_its_claims_and_who_holds_them() {
         "CLAIMS IN THIS NOTE",
         "Kip chose betrayal freely",
         "The court says Kip sought the throne.",
-        "tells to deceive, knows false",
         "The Beggar",
     ] {
         assert!(d.shows(words), "{words} in {:#?}", d.words());
     }
-    assert!(has(&d, "secret", "muted") && has(&d, "true", "success") && has(&d, "false", "danger"));
-    assert!(has(&d, "lie", "danger") && has(&d, "false belief", "warning"));
+    assert!(has(&d, "True, secret", "success") && has(&d, "False", "danger"));
+    assert_eq!(held(&d, "Lie told by"), ["Council"]);
+    assert_eq!(held(&d, "Told by"), ["The Beggar"]);
+    assert_eq!(held(&d, "Believed by"), ["Scholars"]);
     // Mira tells it on Kip's note and knows it false on their own.
-    assert!(has(&d, "mixed", "danger"));
+    assert_eq!(held(&d, "Conflicting"), ["Mira"]);
     let link = d.tree().walk().find(|n| n.kind == "note").unwrap();
     assert!(link.props.text("note").is_some());
 
     // What a note holds elsewhere, by itself or as its group teaches.
     d.open_note("Ovid");
-    assert!(d.shows("OVID HOLDS") && d.shows("as Scholars teaches"));
+    assert!(d.shows("OVID HOLDS") && has(&d, "Believes · Kip, as Scholars teaches", "warning"));
     let held = card_saying(&d, "Kip chose betrayal freely");
     d.click(&held);
     assert_eq!(

@@ -461,6 +461,7 @@ pub use config::{Setting, SettingKind};
 pub use write::{Applied, Disk, Outcome, Terms, Writer};
 
 pub use lorewright_core::action::{Action, ActionCx};
+pub use lorewright_core::render::Card;
 use lorewright_core::render::LiveBlock;
 use lorewright_core::snapshot::{self, Snapshot};
 pub use lorewright_core::visibility::{Hidden, Trust};
@@ -480,6 +481,8 @@ pub struct Callout {
     pub colour: &'static str,
     /// A Lucide icon name (`eye-off`).
     pub icon: &'static str,
+    /// Shown as a plain card, with its fields set out, instead of a box in its colour.
+    pub card: Option<Card>,
 }
 
 impl Callout {
@@ -491,6 +494,7 @@ impl Callout {
             about,
             colour: "#888888",
             icon: "pencil",
+            card: None,
         }
     }
 
@@ -503,6 +507,12 @@ impl Callout {
     /// A Lucide icon name.
     pub const fn icon(mut self, name: &'static str) -> Self {
         self.icon = name;
+        self
+    }
+
+    /// Show it as a plain card, with its fields set out.
+    pub const fn card(mut self, card: Card) -> Self {
+        self.card = Some(card);
         self
     }
 }
@@ -1736,6 +1746,11 @@ impl Plugins {
             points,
             hooks,
             renderers,
+            cards: offers
+                .callouts
+                .iter()
+                .filter_map(|c| Some((c.name, c.card?)))
+                .collect(),
             live_blocks: live_blocks(&on),
             completers: owned(&on, |p| p.completions()),
             setting: Some(config::value),

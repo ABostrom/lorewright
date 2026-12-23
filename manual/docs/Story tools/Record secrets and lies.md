@@ -20,7 +20,7 @@ uses:
    question**); they become the callout, with an id.
 2. Write what people say instead as a `[!claim]` with `truth:: false`, and list the holders:
    `told_by:: [[Tobias Quill]] (lie)`, `believed_by:: [[Salt Company]]`.
-3. Open the [[Claims panel]]: Tobias Quill shows as lying (red), the Salt Company as fooled (amber).
+3. Open the [[Claims panel]]: Tobias Quill is under "Lie told by", the Salt Company under "Believed by".
 4. **See as** the Salt Company: the note as they'd tell it, secrets gone, the claim told as fact.
 5. Put shared beliefs on the group: everyone with that `affiliation`, `race` or `culture` inherits
    them.
