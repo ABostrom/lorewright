@@ -21,7 +21,7 @@ pub fn line(t: &Task) -> Node {
     if !t.done && !t.due.is_empty() {
         about.push(format!("due {}", day(&t.due)));
     }
-    let tip = if t.done { "Not done after all" } else { "Done" };
+    let tip = if t.done { "Reopen" } else { "Done" };
     let hue = if t.late() { "danger" } else { "muted" };
     let words = [
         note(&t.note)
@@ -42,7 +42,7 @@ pub fn line(t: &Task) -> Node {
 /// What it waits for, if anything.
 pub fn waits(t: &Task) -> Option<Node> {
     (!t.done && !t.waiting_for.is_empty())
-        .then(|| sign("lock", format!("Waits for {}", names(&t.waiting_for)), "muted"))
+        .then(|| sign("lock", format!("Blocked by {}", names(&t.waiting_for)), "muted"))
 }
 
 /// Notes by name, with commas between.

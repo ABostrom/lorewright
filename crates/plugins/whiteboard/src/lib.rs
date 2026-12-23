@@ -36,7 +36,7 @@ impl Plugin for Whiteboard {
         Info::new(
             ID,
             "Whiteboard",
-            "A free canvas for notes, cards and arrows, kept as .canvas files that other apps open too",
+            "A free canvas for notes, cards and arrows, saved as .canvas files",
             Kind::View,
         )
         .experimental()

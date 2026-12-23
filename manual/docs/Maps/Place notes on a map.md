@@ -10,9 +10,9 @@ uses:
   - "[[Region fill]]"
   - "[[lorewright maps]]"
   - "[[lorewright build]]"
-next: "[[Give a place its own map]]"
+next: "[[Add a map to a place]]"
 ---
-# Put your world on a map
+# Place notes on a map
 
 ## Before you start
 
@@ -30,7 +30,7 @@ anything not yet written can be placed later.
 2. **Open the [[Map panel]]** (☰, Panels, Map), open a town's note, and press **Edit map**.
 3. **Place it**: **Place <town> as a point**, then click where it is. Rivers and ranges are lines
    (click each corner; **Follow the map** traces a painted river between two clicks); regions,
-   forests and seas are areas (**Fill <region> from a click**).
+   forests and seas are areas (**Fill <region>**).
 4. **Save.** The file is written and each moved place's [[Place maps]] redrawn.
 5. **From the command line**, for many at once:
 
@@ -45,4 +45,4 @@ anything not yet written can be placed later.
 
 ## What next
 
-[[Give a place its own map]].
+[[Add a map to a place]].

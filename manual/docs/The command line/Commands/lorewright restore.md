@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Put a note back as it was, or bring back a deleted one"
+summary: "Restore a version of a note, or a deleted note"
 area: "[[The command line]]"
 usage: "lorewright restore <note> <version> | --deleted <name>"
 group: other

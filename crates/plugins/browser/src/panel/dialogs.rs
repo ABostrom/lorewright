@@ -70,7 +70,7 @@ impl Browser {
             ),
             What::Add => (
                 "Add a trait",
-                "A trait such as region, feature or faction. Notes that have it already are left as they are.",
+                "A trait such as region, feature or faction. Notes that already have it are skipped.",
                 "Add",
                 "feature",
             ),
@@ -148,10 +148,7 @@ impl Browser {
             self.asking = None;
         }
         match (key, result) {
-            ("delete", Ok(a)) => cx.say(format!(
-                "{}. Undo last change (Ctrl Alt Z) brings them back.",
-                a.line
-            )),
+            ("delete", Ok(a)) => cx.say(format!("{}. Undo with Ctrl Alt Z.", a.line)),
             (_, Ok(a)) => cx.say(a.line),
             ("delete", Err(e)) => cx.say_error(format!("Not deleted: {e}")),
             ("move", Err(e)) => cx.say_error(format!("Not moved: {e}")),
@@ -181,20 +178,20 @@ fn delete_dialog(notes: &[String], cx: &Cx) -> Node {
         many => format!("Delete {} notes?", many.len()),
     };
     let links = match linking.len() {
-        0 => "Nothing else links to them.".to_string(),
-        1 => "1 other note links to them. Its links stay, and show as notes still to write.".to_string(),
-        k => format!("{k} other notes link to them. Their links stay, and show as notes still to write."),
+        0 => "No other notes link to them.".to_string(),
+        1 => "1 other note links to them. Its links will be broken.".to_string(),
+        k => format!("{k} other notes link to them. Their links will be broken."),
     };
     let mut names: Vec<&str> = notes.iter().map(|r| stem(r)).take(8).collect();
     if notes.len() > 8 {
         names.push("…");
     }
-    let undo = "Undo last change (Ctrl Alt Z) brings them back.";
+    let undo = "Undo with Ctrl Alt Z.";
     let body = [
         text(names.join(", ")),
         text(format!("{links} {undo}")).muted(),
         row([
-            button("dialog-cancel", "Keep them").style("ghost"),
+            button("dialog-cancel", "Cancel").style("ghost"),
             button("dialog-ok", "Delete").style("danger"),
         ])
         .gap(8.)

@@ -24,7 +24,7 @@ verified_at: ba1b71023786a0a86e655228585dec8081bf27e9
 
 ## What it does
 
-Keeps what there is to do in the vault, as cards on a board. It is experimental: still being tried out.
+Keeps tasks in the vault, as cards on a board. It is experimental: still being tried out.
 
 A task is an ordinary note with the trait `task`, so it can be linked, searched and queried like any
 other. Its fields:
@@ -33,7 +33,7 @@ other. Its fields:
 |---|---|
 | `status` | the column the card is in: `To do`, `Doing` or `Done` to begin with |
 | `priority` | `urgent`, `high`, `normal` or `low` |
-| `owner` | whose it is |
+| `owner` | the person doing it |
 | `about` | the pages it is about |
 | `blocked_by` | tasks that have to be done first |
 | `due`, `finished` | the day it should be done, and the day it was |
@@ -43,7 +43,7 @@ waits is faded, and says for what.
 
 - The **Tasks** panel is the board. Drag cards from column to column, or up and down one. Drop a page on a
   card to say the task is about it. Click a card to open it, or hold Ctrl to open its note in a new tab. The
-  bar above shows only what is ready or only one person's, and turns the board into a list. **Narrow** takes
+  bar above shows only what is ready or only one person's, and turns the board into a list. **Filter** takes
   words, or a query ([[Queries]]). Ctrl Z takes back the last change made on the board.
 - The **Page tasks** panel shows the tasks about the open page, and adds one.
 - A `board` block in a note is the board in that place, such as the tasks about the page it is on

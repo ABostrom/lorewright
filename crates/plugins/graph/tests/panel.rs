@@ -56,7 +56,7 @@ fn open(d: &Dir, saved: Saved) -> Driver {
 /// The panel with Town open.
 fn at_town(d: &Dir) -> Driver {
     let mut p = open(d, Saved::default());
-    assert!(p.shows("Open a note to see what it connects to."));
+    assert!(p.shows("Open a note to see its links."));
     p.open_note("Town");
     p.asked();
     p
@@ -253,7 +253,7 @@ fn narrowing_hides_what_does_not_match() {
     assert_eq!(p.node("narrow").props.text("value"), Some("range"));
     p.set("tab", "references");
     p.set("direction", "out");
-    assert!(p.shows("Town links to 1 of 2 notes matching the narrowing."));
+    assert!(p.shows("Town links to 1 of 2 notes matching the filter."));
 }
 
 #[test]
@@ -262,7 +262,7 @@ fn no_saved_views_says_so() {
     let p = at_town(&d);
     let entries = &p.node("views").children;
     assert!(entries.len() == 1 && entries[0].props.flag("disabled"));
-    assert!(p.shows("No saved views yet"));
+    assert!(p.shows("No saved views"));
 }
 
 #[test]
@@ -272,7 +272,7 @@ fn references_quote_the_sentence_and_follow_links_back() {
     p.open_note("Hill");
     p.set("tab", "references");
     assert!(p.shows("Hill is linked from 2 notes."));
-    assert!(p.shows("What they say about it") && p.shows("He lives alone on"));
+    assert!(p.shows("Incoming") && p.shows("He lives alone on"));
     assert!(!p.shows("links back"));
 
     p.set("steps", "2");
@@ -284,7 +284,7 @@ fn references_quote_the_sentence_and_follow_links_back() {
     p.open_note("Town");
     p.set("direction", "out");
     assert!(p.shows("Town links to 2 notes.") && p.shows("province"));
-    assert!(p.shows("What it says about them") && p.find("steps").is_none());
+    assert!(p.shows("Outgoing") && p.find("steps").is_none());
     p.set("direction", "in");
     assert!(p.shows("Town is linked from 1 note.") && p.shows("settlements"));
 }
@@ -333,7 +333,7 @@ fn chains_link_two_notes() {
     p.open_note("Hill");
     assert!(p.shows("shortest 1 step:"));
     p.open_note("Hermit");
-    assert!(p.shows("You're at Hermit, the end of the chain."));
+    assert!(p.shows("Hermit is the end of the chain."));
     p.open_note("Town");
     p.click("clear-target");
     assert!(p.shows("Choose another note"));
@@ -358,7 +358,7 @@ fn it_follows_the_vault_and_comes_back_as_it_was() {
     p.set("tab", "references");
     let mut p = open(&d, p.panel().save());
     p.open_note("Town");
-    assert!(p.shows("Town is linked from 1 of 2 notes matching the narrowing."));
+    assert!(p.shows("Town is linked from 1 of 2 notes matching the filter."));
     p.set("tab", "around");
     assert_eq!(dots(&p), ["Town", "Ford"]);
     assert!(p.shows("One step out"), "still two steps deep");

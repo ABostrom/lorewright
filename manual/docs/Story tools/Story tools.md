@@ -15,7 +15,7 @@ pages:
   - "[[Handout panel]]"
   - "[[Handout settings]]"
   - "[[Handouts]]"
-  - "[[Keep secrets with claims]]"
+  - "[[Record secrets and lies]]"
   - "[[Kin]]"
   - "[[Print handouts for a session]]"
   - "[[Roles and titles]]"
@@ -27,7 +27,7 @@ pages:
 
 Tools for running a world as well as writing it down:
 
-- **Who believes what**: [[Claims and truth]], the [[Claims panel]], and [[Beliefs]] for the whole
+- **Claims and beliefs**: [[Claims and truth]], the [[Claims panel]], and [[Beliefs]] for the whole
   vault at once (experimental).
 - **Families and sides**: [[Kin]], the [[Family panel]], [[Ties]].
 - **How people are addressed**: [[Roles and titles]].
@@ -36,5 +36,5 @@ Tools for running a world as well as writing it down:
 
 ## Start here
 
-[[Keep secrets with claims]], [[Draw a family tree]], [[Generate a village]],
+[[Record secrets and lies]], [[Draw a family tree]], [[Generate a village]],
 [[Print handouts for a session]].

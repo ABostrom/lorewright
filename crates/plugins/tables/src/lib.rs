@@ -49,7 +49,7 @@ impl Plugin for Tables {
             Contract::new(
                 note_view::NAME,
                 note_view::VERSION,
-                "Writes a table block out as Markdown, for the website and exports",
+                "Converts table blocks to Markdown, for the website and exports",
             )
             .answer(&note_view::DRAW, |seat, block| {
                 let this = block.note.as_deref().and_then(|n| seat.vault.index_of(n));

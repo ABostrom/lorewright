@@ -30,8 +30,8 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 ## Using it
 
-- **Narrow by clicking**: a trait, a tag, a chip's value, a column's filter (a range for numbers). Every click updates the query bar.
-- **Narrow by typing**: write a query in the bar ([[Queries]]); the clicks and chips follow what you
+- **Filter by clicking**: a trait, a tag, a chip's value, a column's filter (a range for numbers). Every click updates the query bar.
+- **Filter by typing**: write a query in the bar ([[Queries]]); the clicks and chips follow what you
   type. A query that doesn't parse keeps the last results and marks the bar.
 - **Save view** keeps the current narrowing under a name ([[Saved views]]). A saved view's menu has
   Update, Rename, Clone and Delete.

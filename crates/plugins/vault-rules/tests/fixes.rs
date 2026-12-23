@@ -99,7 +99,7 @@ fn a_link_in_the_text_that_leads_nowhere() {
         [
             "link-to: Link to Greyvale instead",
             "write-it: Write the note Grey Vale",
-            "take-off: Take the link off and keep the words",
+            "take-off: Remove the link and keep the text",
         ]
     );
     assert!(action::sure(&f).is_none(), "someone has to pick");

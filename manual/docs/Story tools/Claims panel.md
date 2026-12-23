@@ -29,7 +29,7 @@ truth), then the claims elsewhere that the note's person or group holds.
 - **See as**: pick anyone with a stance on a claim in the note to read the note as they would tell
   it: claims they hold as plain text, secrets they've never heard left out, accounts they believe
   told their way. **Back** returns.
-- **Every claim** lists the whole vault's claims, note by note, with each one's truth and how many
+- **All claims** lists the whole vault's claims, note by note, with each one's truth and how many
   hold it as a lie, a false belief or the truth.
 
 For a grid of every claim against everybody, switch on [[Beliefs]] (experimental).

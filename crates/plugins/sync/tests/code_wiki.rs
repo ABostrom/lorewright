@@ -237,7 +237,7 @@ fn a_page_is_marked_as_checked_in_the_panel() {
     let mut panel = Driver::open(desk.package.panels()[0].make, desk.vault.clone(), None);
     assert!(panel.shows("Reading the code repository…"));
     desk.work(&mut panel);
-    assert!(panel.shows("Behind (1)") && panel.shows(&format!("1 file changed since {}", desk.was)));
+    assert!(panel.shows("Outdated (1)") && panel.shows(&format!("1 file changed since {}", desk.was)));
     assert!(panel.shows("Source/Ball/Ball.cpp"));
 
     panel.set("tab", "uncovered");
@@ -260,7 +260,7 @@ fn a_page_is_marked_as_checked_in_the_panel() {
     panel.change_vault(vault.clone());
     let desk = Desk { vault, ..desk };
     desk.work(&mut panel);
-    assert!(panel.shows("Behind (0)") && panel.shows("Every page is up to date with its code."));
+    assert!(panel.shows("Outdated (0)") && panel.shows("Every page is up to date with its code."));
 }
 
 #[test]

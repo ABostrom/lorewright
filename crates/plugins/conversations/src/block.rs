@@ -256,14 +256,14 @@ fn script(c: &Conversation, unseen: &Unseen) -> String {
     for p in &c.parts {
         out.push_str(&format!("**{}**\n\n", p.name));
         if unseen.parts.contains(&p.line) {
-            out.push_str("*Not there for this*\n\n");
+            out.push_str("*Not present*\n\n");
         }
         for beat in &p.steps {
             out.push_str(&match beat {
                 Beat::Text { text } => format!("{text}\n\n"),
                 Beat::Enters { who } => moved(who, "comes in", "come in"),
                 Beat::Leaves { who } => moved(who, "leaves", "leave"),
-                Beat::Listens { who } => moved(who, "listens in secret", "listen in secret"),
+                Beat::Listens { who } => moved(who, "starts listening, hidden", "start listening, hidden"),
                 Beat::Line(l) => {
                     let how = match l.how.as_str() {
                         "" => String::new(),
@@ -276,7 +276,7 @@ fn script(c: &Conversation, unseen: &Unseen) -> String {
                     let tells: Vec<String> = l.tells.iter().map(told).collect();
                     let tells = match tells.is_empty() || unseen.lines.contains(&l.line) {
                         true => String::new(),
-                        false => format!("*Gives away: {}*\n\n", tells.join("; ")),
+                        false => format!("*Reveals: {}*\n\n", tells.join("; ")),
                     };
                     format!(
                         "> **{}**{how}: {}\n\n{tells}",

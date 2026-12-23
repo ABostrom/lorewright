@@ -259,9 +259,9 @@ fn a_click_opens_the_note_and_a_card_by_the_place() {
 
     d.click_shape("map:World", "place:River");
     d.open_note("River");
-    assert!(d.shows("Nothing written yet."));
+    assert!(d.shows("This note is empty."));
     command(&mut d, "stop");
-    assert!(!d.shows("Nothing written yet."));
+    assert!(!d.shows("This note is empty."));
     // One without a note opens nothing.
     d.asked();
     d.click_shape("map:World", "place:Nowhere");

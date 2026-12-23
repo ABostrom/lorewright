@@ -6,7 +6,7 @@ area: "[[Finding things]]"
 see_also:
   - "[[Tables panel]]"
   - "[[Board blocks]]"
-  - "[[Views on every note of a kind]]"
+  - "[[Views for a type]]"
   - "[[Dataview queries]]"
 covers:
   - crates/note-block/**

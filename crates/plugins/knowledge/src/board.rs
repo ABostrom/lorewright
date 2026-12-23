@@ -1,5 +1,5 @@
 //! The Beliefs panel. As a grid, claims go down and people go across, and a cell says what one holds
-//! of the other. As one person, it is the world they know: what they are wrong about, what they know and
+//! of the other. For one person, it is the world they know: what they are wrong about, what they know and
 //! what never reached them, and any note as they would read it.
 
 use lorewright_panel::*;

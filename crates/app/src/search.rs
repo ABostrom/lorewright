@@ -173,7 +173,7 @@ pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
                                 .child(if query.trim().is_empty() {
                                     "Type to search every note's text and fields.".to_string()
                                 } else {
-                                    format!("Nothing has “{}”.", query.trim())
+                                    format!("No results for “{}”.", query.trim())
                                 })
                         })
                         .footer(move |_, _, cx| {
@@ -227,8 +227,8 @@ pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
 fn counted(lines: usize, near: usize) -> String {
     let said = match lines {
         0 if near == 0 => return String::new(),
-        0 => return "No line has all of that. These notes come nearest.".to_string(),
-        n if n >= LIMIT => format!("The best {LIMIT} lines; add a word to narrow it."),
+        0 => return "No exact matches. Closest notes:".to_string(),
+        n if n >= LIMIT => format!("Showing the first {LIMIT} results."),
         1 => "1 line".to_string(),
         n => format!("{n} lines"),
     };

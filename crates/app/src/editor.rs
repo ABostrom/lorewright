@@ -1242,12 +1242,12 @@ impl NoteEditor {
             Clash::Changed => (
                 format!("{name} was changed outside while you were typing. Your text isn't saved yet."),
                 "Take the file's",
-                "Show the file as it is now, and let your typing go",
+                "Reload the file and discard your edits",
             ),
             Clash::Gone => (
                 format!("{name} was deleted while you were typing. Your text isn't saved yet."),
-                "Let it go",
-                "Leave the note deleted, and let your typing go",
+                "Discard",
+                "Leave the note deleted and discard your edits",
             ),
         };
         let settle = |mine: bool| {
@@ -1278,7 +1278,7 @@ impl NoteEditor {
                         .primary()
                         .xsmall()
                         .label("Keep mine")
-                        .tooltip("Save your text over the file. Undo last change brings the file's back")
+                        .tooltip("Overwrite the file with your text")
                         .on_click(mine),
                 )
                 .child(
@@ -1408,7 +1408,7 @@ impl NoteEditor {
                         }
                         menu = menu
                             .separator()
-                            .menu("Add to this vault's words", Box::new(LearnSpelling))
+                            .menu("Add to dictionary", Box::new(LearnSpelling))
                             .separator();
                     }
                     for a in &offered {

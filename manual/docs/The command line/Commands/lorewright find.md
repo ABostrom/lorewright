@@ -10,7 +10,7 @@ writes: "no"
 in_app: "[[Search]]"
 see_also:
   - "[[Search]]"
-  - "[[Find anything]]"
+  - "[[Search a vault]]"
 ---
 # lorewright find
 
@@ -44,4 +44,4 @@ lorewright find who paid for the gate
 
 ## Notes
 
-See [[Search]], [[Find anything]].
+See [[Search]], [[Search a vault]].

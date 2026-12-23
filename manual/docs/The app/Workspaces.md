@@ -16,8 +16,8 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 | Workspace | Layout |
 |---|---|
-| Writing | Outliner, note, details; the content browser tucked away |
-| Everything | Every main panel on screen at once, each in its own tab |
+| Writing | Outliner, note and details, with the content browser collapsed |
+| Everything | All main panels, each in its own tab |
 | Map | The map in the middle, with the note and its details beside it |
 | Focus | Only the note |
 

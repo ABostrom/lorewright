@@ -130,7 +130,7 @@ impl Setup {
             if self.next == Next::Import {
                 return;
             }
-            window.push_notification("The vault is set up. Your notes are as they were.", cx);
+            window.push_notification("The vault is set up. No notes were changed.", cx);
             return;
         }
         let change = Change {
@@ -226,13 +226,11 @@ impl Render for Setup {
                             .children(rows),
                     )
                     .child(quiet(
-                        "It adds a few lines at the top of each note, and leaves your text alone.".into(),
+                        "Adds fields at the top of each note. Your text doesn't change.".into(),
                     ))
             })
             .when(self.plain > 0, |d| {
-                d.child(quiet(
-                    "Notes without a trait are fine, and stay as they are.".into(),
-                ))
+                d.child(quiet("Notes without a trait are left unchanged.".into()))
             })
             .when_some(self.error.clone(), |d, e| {
                 d.child(div().text_sm().text_color(theme.danger).child(e))
@@ -273,7 +271,7 @@ pub fn open(lore: Entity<Lore>, next: Next, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |dialog, _, _| {
         let view = view.clone();
         dialog
-            .title("What is this vault for?")
+            .title("Vault type")
             .w(px(560.))
             .on_ok(|_, _, _| false)
             .content(move |content, _, _| content.child(view.clone()))
@@ -287,7 +285,7 @@ pub fn bar(lore: &Entity<Lore>, cx: &App) -> Option<impl IntoElement + use<>> {
         return None;
     }
     let said = if l.vault.as_ref()?.notes.is_empty() {
-        "This folder has no notes yet. Say what the vault is for, then make the first one."
+        "This folder has no notes. Choose a vault type to start."
     } else {
         "These are plain notes, and work as they are. Say what they are (a person, a place) and they \
          get fields, a timeline and checks."
@@ -316,7 +314,7 @@ pub fn bar(lore: &Entity<Lore>, cx: &App) -> Option<impl IntoElement + use<>> {
                     .ghost()
                     .xsmall()
                     .label("Not now")
-                    .tooltip("Leave this vault as it is. The menu still has “Set up this vault…”")
+                    .tooltip("Later: menu, “Set up this vault…”")
                     .on_click(move |_, _, cx| away.update(cx, |l, cx| l.wave_setup_away(cx))),
             ),
     )

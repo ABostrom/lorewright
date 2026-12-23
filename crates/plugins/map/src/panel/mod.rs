@@ -55,7 +55,7 @@ pub fn spec() -> PanelSpec {
         Slot::new("Everything", Dock::Centre).order(1),
         Slot::new(crate::WORKSPACE, Dock::Centre),
     ])
-    .takes(Takes::new("on map", "Narrow the map to the places among these notes").picked())
+    .takes(Takes::new("on map", "Filter the map to these notes").picked())
     .keys(&[
         ("ctrl-z", "undo"),
         ("ctrl-shift-z", "redo"),

@@ -11,7 +11,7 @@ uses:
   - "[[lorewright timeline]]"
 next: "[[Set up a calendar]]"
 ---
-# Date your history
+# Add dates to events
 
 ## Steps
 

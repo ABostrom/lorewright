@@ -18,14 +18,14 @@ use crate::{history, settle};
 
 pub fn all() -> Vec<Command> {
     vec![
-        Command::new("status", ": what has changed in the vault's git repository, and how far it is from the remote", &run_status).help(concat!(
+        Command::new("status", ": the vault's uncommitted changes, and commits ahead of and behind the remote", &run_status).help(concat!(
                 "Prints the branch, the remote, commits ahead and behind (as of the last fetch), and each changed file.\n",
                 "Examples:\n",
                 "  lorewright status\n",
                 "  lorewright status --json"
             )),
-        Command::new("pull", ": bring in what changed on the remote (fast-forward, or merge)", &run_pull).help(concat!(
-                "Changes to the same note are put together. Where both sides changed the same words nothing is brought in until `lorewright settle` says what to keep.\n",
+        Command::new("pull", ": fetch and merge changes from the remote", &run_pull).help(concat!(
+                "Changes to the same note are merged. Where both sides changed the same words, nothing is merged until the conflict is resolved with `lorewright settle`.\n",
                 "Examples:\n",
                 "  lorewright pull"
             )).effect(Effect::Git),
@@ -39,7 +39,7 @@ pub fn all() -> Vec<Command> {
                 "  lorewright publish -m \"Add Millford\" docs/Places/Millford.md\n",
                 "  lorewright publish"
             )).effect(Effect::Git),
-        Command::new("sync", "[-m <message>] [--no-push] [--refs] [<files>...]: one safe round of pull, commit and push", &run_sync).help(concat!(
+        Command::new("sync", "[-m <message>] [--no-push] [--refs] [<files>...]: pull, commit and push", &run_sync).help(concat!(
                 "Arguments:\n",
                 "  <files>...         files to commit (paths from the vault's root); nothing else is committed\n",
                 "Options:\n",
@@ -52,13 +52,13 @@ pub fn all() -> Vec<Command> {
                 "  lorewright sync --no-push\n",
                 "  lorewright sync --refs"
             )).effect(Effect::Git),
-        Command::new("settle", "[<file>=<picks>...] [--mine | --theirs]: choose what to keep where a file changed both here and on the remote", &run_settle).help(concat!(
+        Command::new("settle", "[<file>=<picks>...] [--mine | --theirs]: resolve files that changed both here and on the remote", &run_settle).help(concat!(
                 "Arguments:\n",
                 "  <file>=<picks>     a note's name or a file's path, and `mine`, `theirs` or `both` for each spot in order, with commas between; one pick is for every spot\n",
                 "Options:\n",
                 "  --mine             keep this side's version of everything not named\n",
                 "  --theirs           take the other side's version of everything not named\n",
-                "Without arguments, lists what clashes, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Changes that don't clash are in either way. A safety ref is left first, and both versions stay in git's history.\n",
+                "Without arguments, lists the conflicts, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Other changes are merged either way. A safety ref is left first, and both versions stay in git's history.\n",
                 "Examples:\n",
                 "  lorewright settle\n",
                 "  lorewright settle Millford=mine,both \"Lark's Rest=theirs\"\n",
@@ -92,7 +92,7 @@ pub fn history() -> Vec<Command> {
                 "  lorewright compare Millford 3 2\n",
                 "  lorewright compare Millford session-4 --json"
             )),
-        Command::new("restore", "<note> <version> | --deleted <name>: put a note back as it was, or bring back a deleted one", &run_restore).help(concat!(
+        Command::new("restore", "<note> <version> | --deleted <name>: restore a version of a note, or a deleted note", &run_restore).help(concat!(
                 "Arguments:\n",
                 "  <note>             the note's name (or an alias)\n",
                 "  <version>          its number from `versions`, or a commit, tag or branch\n",
@@ -104,7 +104,7 @@ pub fn history() -> Vec<Command> {
                 "  lorewright restore Millford 3\n",
                 "  lorewright restore --deleted \"Old Mill\""
             )).effect(Effect::Writes),
-        Command::new("deleted", ": notes deleted in the vault's history and not back since", &run_deleted).help(concat!(
+        Command::new("deleted", ": notes deleted in the vault's history and not restored", &run_deleted).help(concat!(
                 "Lists each with its path, the day it went and the commit that removed it. Bring one back with `restore --deleted <name>`.\n",
                 "Examples:\n",
                 "  lorewright deleted\n",
@@ -287,7 +287,7 @@ fn run_restore(cx: &CommandCx, args: &[String]) -> Result<String, String> {
             .ok_or_else(|| format!("no deleted note '{name}' (lorewright deleted)"))?;
         let text = ask(cx, &api::TEXT, history::before_it_went(d))?.text;
         let when = format!("before {}", d.date);
-        return cx.change(&format!("Bring back {}", d.name), |ops| {
+        return cx.change(&format!("Restore {}", d.name), |ops| {
             history::restore(ops, &d.path, &text, &when)
         });
     }
@@ -444,7 +444,7 @@ fn run_settle(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         return list_clashes(cx, &open);
     }
     if open.is_empty() {
-        return Err("nothing clashes (`lorewright sync` brings changes in)".into());
+        return Err("no conflicts (`lorewright sync` pulls changes)".into());
     }
     let rest = match w.flags.as_slice() {
         [] => None,
@@ -458,8 +458,8 @@ fn run_settle(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         let found: Vec<&Clash> = open.iter().filter(is).collect();
         let [c] = found[..] else {
             return Err(match found.len() {
-                0 => format!("'{name}' doesn't clash (`lorewright settle` lists what does)"),
-                _ => format!("more than one '{name}' clashes: give its path"),
+                0 => format!("'{name}' has no conflict (`lorewright settle` lists them)"),
+                _ => format!("more than one '{name}' has a conflict: give its path"),
             });
         };
         let wrong = |p: &str| format!("'{p}' isn't mine, theirs or both");
@@ -515,7 +515,7 @@ fn list_clashes(cx: &CommandCx, open: &[Clash]) -> Result<String, String> {
         return Ok(json!(all).to_string());
     }
     if open.is_empty() {
-        return Ok("nothing clashes".into());
+        return Ok("no conflicts".into());
     }
     let mut out = String::new();
     for c in open {

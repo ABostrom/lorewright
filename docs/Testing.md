@@ -62,7 +62,7 @@ tests don't hard-code where anything is:
 - a broken link written by another program shows in the problem count, and goes when it is mended;
 - the timeline and the map show;
 - dragging a place on the map in Edit map, then Save, moves it in `maps/world.json`;
-- Generate, household, Lock it in writes two new people and leaves the vault with no problems;
+- Generate, household, Create notes writes two new people and leaves the vault with no problems;
 - shortcuts still work after a view covers the note being typed in;
 - finding Lineage on the Plugins page and turning it off takes the Family panel away, and switching it on puts it
   back in the same tab;

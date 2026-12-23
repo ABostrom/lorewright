@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml)"
+summary: "Every checker rule, its id and its level in this vault (.lorewright/rules.toml)"
 area: "[[The command line]]"
 usage: "lorewright rules"
 group: check

@@ -19,7 +19,7 @@ impl Browser {
         let mut all = Vec::new();
         if self.picked.len() > 1 {
             let many = format!(
-                "{} notes picked: right-click one for what to do with them. Esc lets them go.",
+                "{} notes selected. Right-click for actions, Esc to clear.",
                 self.picked.len()
             );
             all.push(small(many).colour("accent"));
@@ -84,7 +84,7 @@ impl Browser {
                 .prop("rounded", 4),
             );
         }
-        let narrow = button("narrow-like", "Show everything like this");
+        let narrow = button("narrow-like", "Show similar");
         all.push(row([narrow.style("ghost").small()]));
     }
 

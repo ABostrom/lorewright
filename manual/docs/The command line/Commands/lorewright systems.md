@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "The project's systems: what each belongs to and uses, how its page stands against its code, and how many tasks are open"
+summary: "The project's systems, with their parents, dependencies, outdated pages and open tasks"
 area: "[[The command line]]"
 usage: "lorewright systems [<note>] [--needs-work] [--where <query>] [--mermaid]"
 group: find
@@ -24,7 +24,7 @@ The project's systems: what each belongs to and uses, how its page stands agains
 | `--where <query>` | Only systems this query matches |
 | `--mermaid` | As a Mermaid chart, in a block to paste into a note |
 
-With a note, all there is to know about that one
+With a note, the details of one system
 %% help: end %%
 
 ## Examples

@@ -73,7 +73,7 @@ pub const COMMANDS: &[Cmd] = &[
     ),
     cmd!(
         "note.from_selection",
-        "Turn selected text into a note",
+        "Create note from selection",
         ["secondary-shift-n"],
         NoteFromSelection
     ),
@@ -105,7 +105,7 @@ pub const COMMANDS: &[Cmd] = &[
         ZoomIn
     ),
     cmd!("view.smaller", "Smaller text", ["secondary--"], ZoomOut),
-    cmd!("view.reset", "Text size as set", ["secondary-0"], ZoomReset),
+    cmd!("view.reset", "Reset text size", ["secondary-0"], ZoomReset),
     cmd!(
         "view.top_bar",
         "Show or hide the top bar",

@@ -23,7 +23,7 @@ verified_at: e04ee5d15e0ec90df5d0110b3bb160d594224f36
 ## What it does
 
 Brings the [[Tables panel]] and [[Table blocks]]: notes as rows, their fields as columns, and every
-cell typed in where it stands. A kind of note can carry one too ([[Views on every note of a kind]]).
+cell typed in where it stands. A kind of note can carry one too ([[Views for a type]]).
 
 It is experimental, so it is off until a vault switches it on: in the app, the Plugins page
 (Ctrl Shift X); on the command line, `lorewright plugins --on tables`.

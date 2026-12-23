@@ -40,15 +40,12 @@ pub fn spec() -> PanelSpec {
             ..Default::default()
         })
     })
-    .tip("The project's systems, what each uses, and which need work")
+    .tip("The project's systems and their dependencies")
     .icon("workflow")
     .block(LANG)
     .keys(&UNDO)
     .slots(vec![Slot::new("Everything", Dock::Centre).order(4)])
-    .takes(Takes::new(
-        "on the system map",
-        "The systems among them, and what they use",
-    ))
+    .takes(Takes::new("on the system map", "Systems among these notes"))
 }
 
 pub fn job() -> Job {
@@ -190,9 +187,9 @@ impl MapPanel {
                 .small()
                 .icon("spline")
                 .selected(now.mentions)
-                .tip("Also draw, as dashed arrows, the systems a page only links to in its text"),
+                .tip("Show links in the text as dashed arrows"),
             self.narrow.view("query", "tags == gameplay"),
-            icon_button("look", "refresh-cw", "Look at the code again")
+            icon_button("look", "refresh-cw", "Refresh")
                 .small()
                 .disabled(self.reading),
         ])
@@ -212,13 +209,13 @@ impl MapPanel {
             said.push(count(open.len(), "open task"));
         }
         let means = if now.systems.says_uses() || !now.mentions {
-            "An arrow points to what a system uses".to_string()
+            "Arrows point to dependencies".to_string()
         } else {
             let field = Fields::set().depends_on.join(" or ");
-            format!("These arrows are only links. Say what a page uses in its {field}")
+            format!("These arrows are links only. Set dependencies in the {field}")
         };
         let means = match now.plan.lines.iter().any(|l| l.quiet) {
-            true => format!("{means}. Point at one to see its own"),
+            true => format!("{means}. Hover to highlight"),
             false => means,
         };
         let small = |t: String| text(t).small().muted();
@@ -233,7 +230,7 @@ impl MapPanel {
         };
         let caption = caption(title, count(now.shown.len(), "system"), [as_tab()]);
         let map = match now.shown.is_empty() {
-            true => text("No systems to show here.").small().muted().pad(12.),
+            true => text("No systems.").small().muted().pad(12.),
             false => {
                 let [from, to] = now.plan.corners();
                 in_a_note(canvas(MAP, from, to, [layer("systems", self.rev)]).prop("focus-hover", true))
@@ -426,15 +423,12 @@ fn behind(p: &Stands, code: &Code) -> Option<Node> {
     }
     let (title, why) = if !p.changed.is_empty() {
         let since = short(&p.verified_at);
-        ("Behind its code", format!("{} since {since}", word.text))
+        ("Code changed", format!("{} since {since}", word.text))
     } else if p.unknown {
         let why = format!("The repository has no commit {}", p.verified_at);
         ("Checked at an unknown commit", why)
     } else {
-        (
-            "Never checked",
-            "The page doesn't say which commit it is right for".into(),
-        )
+        ("Never checked", "The page has no verified_at commit".into())
     };
     let small = |t: &str| text(t).small();
     let files = p.changed.iter().take(MOST).map(|f| small(f));
@@ -443,7 +437,7 @@ fn behind(p: &Stands, code: &Code) -> Option<Node> {
     let checked = button(format!("checked:{}", p.note), "Mark as checked")
         .small()
         .disabled(code.commit().is_none())
-        .tip("The page is right for the code as it is now: write today's commit in verified_at. Undo takes it back.");
+        .tip("Writes the current commit to verified_at");
     let files: Vec<Node> = files.chain(more).collect();
     let files = (!files.is_empty()).then(|| column(files).gap(0.));
     Some(
@@ -477,9 +471,9 @@ impl Panel for MapPanel {
         }
         let map = if now.plan.boxes.is_empty() {
             nothing(if self.kept.needs_work && self.narrow.is_empty() {
-                "Nothing needs work."
+                "No systems need work."
             } else {
-                "No system matches."
+                "No matching systems."
             })
             .grow()
         } else {

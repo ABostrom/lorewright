@@ -9,7 +9,7 @@ uses:
   - "[[lorewright export]]"
   - "[[Saved views]]"
 ---
-# Send your world to Foundry VTT
+# Export to Foundry VTT
 
 ## Steps
 

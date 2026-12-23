@@ -89,15 +89,15 @@ PANEL = {
     "maps": "Map panel", "trace": "Map panel", "here": "Map panel",
     "gen": "Generate panel", "handout": "Handout panel", "handouts": "Handout panel",
     "status": "Publish and Pull", "pull": "Publish and Pull", "publish": "Publish and Pull",
-    "sync": "Publish and Pull", "settle": "Settle clashes", "plugins": "Plugins page", "package": "Plugins page",
+    "sync": "Publish and Pull", "settle": "Resolve sync conflicts", "plugins": "Plugins page", "package": "Plugins page",
     "versions": "Note history", "compare": "Note history", "restore": "Note history",
     "deleted": "Note history", "since": "Note history",
 }
 # The page that explains the idea behind a command.
 SEE = {
-    "check": ["The checker", "Keep a vault clean"], "rules": ["Rules file"],
+    "check": ["The checker", "Fix vault problems"], "rules": ["Rules file"],
     "callouts": ["Callouts and comments", "Hiding from the public"],
-    "fix": ["One-way link", "Keep a vault clean", "Actions"],
+    "fix": ["One-way link", "Fix vault problems", "Actions"],
     "actions": ["Actions"], "act": ["Actions"],
     "query": ["Queries"], "views": ["Saved views"], "apply": ["Plans"],
     "set": ["Fields", "Two-way links"], "add": ["Fields"], "remove": ["Fields"],
@@ -106,8 +106,8 @@ SEE = {
     "move-folder": ["Rename and move notes"], "write": ["Sections"], "get": ["Sections"],
     "outline": ["Sections"], "mentions": ["Link unlinked mentions"],
     "undo": ["Undo and the journal"], "history": ["Undo and the journal"],
-    "refs": ["Trace how two notes are linked"], "around": ["Trace how two notes are linked"],
-    "chains": ["Trace how two notes are linked"], "find": ["Search", "Find anything"],
+    "refs": ["Find links between two notes"], "around": ["Find links between two notes"],
+    "chains": ["Find links between two notes"], "find": ["Search", "Search a vault"],
     "kin": ["Kin"], "relation": ["Kin"], "family": ["Draw a family tree"], "ties": ["Ties"],
     "sides": ["Ties"], "tensions": ["Ties"], "path": ["Ties"], "titles": ["Roles and titles"],
     "claims": ["Claims and truth"], "lies": ["Claims and truth"], "believes": ["Claims and truth"],
@@ -120,14 +120,14 @@ SEE = {
     "gen": ["Generators", "Generator files"], "site": ["Website", "Hiding from the public"],
     "export": ["Exports"], "handout": ["Handouts"], "handouts": ["Print handouts for a session"],
     "status": ["Sync"], "pull": ["Sync"], "publish": ["Sync"], "sync": ["Sync", "Sync settings"],
-    "settle": ["Settle clashes", "Work on two computers"],
+    "settle": ["Resolve sync conflicts", "Sync between computers"],
     "plugins": ["Plugins", "Plugins file"],
     "package": ["Packages", "Write a package", "Plugin catalogue"],
     "types-rust": ["Field types"], "stats": ["Command line basics"],
     "agents": ["Use Lorewright from scripts and agents"],
-    "commands": ["Use Lorewright from scripts and agents", "Keep this manual up to date"],
-    "context": ["Use Lorewright from scripts and agents"], "missing": ["Keep a vault clean"],
-    "orphans": ["Keep a vault clean"],
+    "commands": ["Use Lorewright from scripts and agents", "Update this manual"],
+    "context": ["Use Lorewright from scripts and agents"], "missing": ["Fix vault problems"],
+    "orphans": ["Fix vault problems"],
 }
 # Plugin commands, by the plugin that brings them, for a CLI that has no `commands --json` to say so.
 PLUGIN_CMD = {

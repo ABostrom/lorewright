@@ -137,7 +137,7 @@ impl PluginsPage {
                 id: info.id.into(),
                 on,
                 needs: if on && !missing.is_empty() {
-                    Some(format!("Off until {} is on", missing.join(", ")))
+                    Some(format!("Requires {}", missing.join(", ")))
                 } else if !p.requires().is_empty() {
                     Some(format!("Needs {}", p.requires().join(", ")))
                 } else {
@@ -202,7 +202,7 @@ impl PluginsPage {
         } else {
             let item = self.items.iter().find(|i| i.id == entry.id);
             let asks = item.map(|i| i.asks.clone()).unwrap_or_default();
-            (format!("Install {}?", entry.name), "This plugin asks to:", asks)
+            (format!("Install {}?", entry.name), "This plugin requests:", asks)
         };
         let page = cx.entity().downgrade();
         window.open_dialog(cx, move |dialog, _, _| {
@@ -801,7 +801,7 @@ impl PluginsPage {
         Some(
             v_flex()
                 .gap_2()
-                .child(heading("Panels more than one plugin has", cx))
+                .child(heading("Panels provided by several plugins", cx))
                 .children(rows),
         )
     }
@@ -819,7 +819,7 @@ impl PluginsPage {
                 let i = self.items.iter().find(|i| i.id == e.id)?;
                 let more = self.asks_more(e);
                 let line = if more.is_empty() {
-                    small("Asks for nothing new.", cx)
+                    small("No new permissions.", cx)
                 } else {
                     small(format!("Also asks to: {}", more.join("; ")), cx).text_color(cx.theme().warning)
                 };
@@ -858,7 +858,7 @@ impl PluginsPage {
             .children(self.troubles(&i.id, cx))
             .child(self.buttons(i, cx))
             .when(!i.adds.is_empty(), |d| {
-                d.child(part("What it adds", cx)).child(
+                d.child(part("Adds", cx)).child(
                     v_flex()
                         .gap_1()
                         .children(i.adds.iter().map(|a| div().text_sm().child(a.clone()))),
@@ -866,9 +866,9 @@ impl PluginsPage {
             })
             .child(part(
                 if i.place == Place::Own {
-                    "What it can do"
+                    "Permissions"
                 } else {
-                    "It asks to"
+                    "Requested permissions"
                 },
                 cx,
             ))
@@ -974,7 +974,7 @@ impl PluginsPage {
                     ),
             )
             .child(muted(
-                "Add panels, rules, world packs and exporters to this vault. The ones you install run in a sandbox and say what they ask to do first.",
+                "Add panels, rules, world packs and exporters to this vault. Installed plugins run in a sandbox and list the permissions they need.",
                 cx,
             ))
             .child(h_flex().gap_1p5().flex_wrap().children(tabs))

@@ -131,7 +131,7 @@ The CLI commands are in [CLI.md](CLI.md#knowledge-the-knowledge-plugin). In the 
 shows the open note's claims with each holder's case marked (red lie, amber false belief, green truth),
 then the claims elsewhere that the note's person or group holds. Its **See as** row names everyone
 with a stance on a claim in the note: pick one to read the note as they would tell it (the same
-text as `lorewright view-as`), and **Back** to return. **Every claim** switches to the whole vault's claims, note by note, each
+text as `lorewright view-as`), and **Back** to return. **All claims** switches to the whole vault's claims, note by note, each
 with its truth and how many hold it as a lie, a false belief or the truth.
 
 With the experimental **Claim tools** plugin switched on (Plugins page, or

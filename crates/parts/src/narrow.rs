@@ -85,7 +85,7 @@ impl Narrow {
             .prop("mode", "search")
             .prop("live", true)
             .prop("clear", true)
-            .prop("placeholder", format!("Narrow: words, or a query like {such_as}"))
+            .prop("placeholder", format!("Filter: words, or a query like {such_as}"))
             .prop("min-width", 160)
             .maybe("error", now)
             .maybe("tip", later)

@@ -7,10 +7,10 @@ audience: everyone
 uses:
   - "[[Publish and Pull]]"
   - "[[Sync]]"
-  - "[[Settle clashes]]"
+  - "[[Resolve sync conflicts]]"
   - "[[lorewright sync]]"
 ---
-# Work on two computers
+# Sync between computers
 
 ## Before you start
 
@@ -22,6 +22,6 @@ The vault is a git repository with a GitHub remote, and `git` is signed in on bo
    when the vault opens and syncs every few minutes.
 2. Write. Every few minutes your saves are committed and pushed; the other machine pulls them.
 3. If both changed the same words, the pull stops without changing anything, and the bottom bar says
-   how many there are: "2 to settle". Click it, choose what to keep in [[Settle clashes]], and press
-   **Settle and sync**.
+   how many there are: "2 to resolve". Click it, choose what to keep in [[Resolve sync conflicts]], and press
+   **Resolve and sync**.
 4. A safety ref is kept before every pull: `lorewright sync --refs` lists them.

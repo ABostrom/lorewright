@@ -9,7 +9,7 @@ group: find
 writes: "no"
 in_app: "[[Graph panel]]"
 see_also:
-  - "[[Trace how two notes are linked]]"
+  - "[[Find links between two notes]]"
 ---
 # lorewright refs
 
@@ -42,4 +42,4 @@ lorewright refs Greyfen --depth 2 --where character
 
 ## Notes
 
-See [[Trace how two notes are linked]].
+See [[Find links between two notes]].

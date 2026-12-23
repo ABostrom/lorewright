@@ -8,7 +8,7 @@ kind: tool
 default: "on"
 panels:
   - "[[Publish and Pull]]"
-  - "[[Settle clashes]]"
+  - "[[Resolve sync conflicts]]"
 commands:
   - "[[lorewright publish]]"
   - "[[lorewright settle]]"
@@ -28,7 +28,7 @@ verified_at: 1694191a79cb27494d0d8fdced85312450487024
 
 ## What it does
 
-The bottom bar's **Publish** button and the [[Publish and Pull]] panel, [[Settle clashes]], automatic
+The bottom bar's **Publish** button and the [[Publish and Pull]] panel, [[Resolve sync conflicts]], automatic
 [[Sync]], and `status`, `pull`, `publish`, `sync` and `settle` on the command line. It asks [[Git and sync]] to do the work,
 so another plugin's panel can stand in for it.
 

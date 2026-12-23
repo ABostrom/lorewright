@@ -5,7 +5,7 @@ summary: "A board block: a live board of tasks inside a note, with cards to drag
 area: "[[Finding things]]"
 see_also:
   - "[[Table blocks]]"
-  - "[[Views on every note of a kind]]"
+  - "[[Views for a type]]"
 covers:
   - crates/note-block/**
   - crates/plugins/tasks/src/block.rs
@@ -39,7 +39,7 @@ The website, exports and handouts have it as a list under each column's name, wi
 audience may read. New tasks are kept off a public website ([[Hiding from the public]]), so a board on a
 public page is usually empty, and then nothing is shown.
 
-A kind of note can carry a board as well ([[Views on every note of a kind]]).
+A kind of note can carry a board as well ([[Views for a type]]).
 
 ## Examples
 

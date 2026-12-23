@@ -10,7 +10,7 @@ uses:
   - "[[Two-way links]]"
 next: "[[Design your own traits]]"
 ---
-# Make your first typed note
+# Create a typed note
 
 ## Before you start
 
@@ -21,7 +21,7 @@ and so does a new world made with **New vault…** ([[Open a vault]]). The steps
 
 1. Open a region: **Ctrl K**, then `Greyfen`.
 2. Press **Ctrl N**. The [[New note dialog]] lists the traits that fit beside the open note first:
-   pick **settlement**, give it a name, and leave **Fill in from** on the region.
+   pick **settlement**, give it a name, and leave **Copy fields from** on the region.
 3. The new note opens ready to type. In [[Details]], `province` already names the region. Pick a `size` from its list.
 4. Go back to the region (**Alt Left**). Its `settlements` list now holds the new town: the link
    was written on both notes, in one change ([[Two-way links]]).

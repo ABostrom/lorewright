@@ -1,4 +1,4 @@
-//! The Settle clashes panel, as plain data (docs/Panels.md): the files that changed both here and
+//! The Resolve conflicts panel, as plain data (docs/Panels.md): the files that changed both here and
 //! elsewhere, each spot with the two versions beside one another, and a choice for it.
 //!
 //! Nothing in the vault changes until every choice is made and Settle is pressed. The choices made so
@@ -27,23 +27,23 @@ const NARROW: f32 = 560.;
 const BESIDE: f32 = 420.;
 
 pub fn spec() -> PanelSpec {
-    PanelSpec::new(ROLE, "Settle clashes", Dock::Centre, &|cx, saved| {
+    PanelSpec::new(ROLE, "Resolve conflicts", Dock::Centre, &|cx, saved| {
         Box::new(SettlePanel::new(cx, saved))
     })
-    .tip("Choose what to keep where a note changed on two computers")
+    .tip("Choose between versions of a note changed in two places")
     .icon("git-merge")
 }
 
 pub fn jobs() -> Vec<Job> {
     let job = |name, about, run| Job::new(name, about, run);
     vec![
-        job("clashes", "Looking for clashes", &|cx, _| {
+        job("clashes", "Checking for conflicts", &|cx, _| {
             answer(api::CLASHES.ask(&cx.seat(), &All {}).map(|mut found| {
                 settle::as_now(cx.vault, &mut found);
                 found
             }))
         }),
-        job("settle", "Settling clashes", &|cx, json| {
+        job("settle", "Resolving conflicts", &|cx, json| {
             let done = api::SETTLE.ask(&cx.seat(), &given(json)?);
             tell(done.map(|report| Done { line: report.line() }))
         }),
@@ -57,7 +57,7 @@ fn again(cx: &JobCx, json: &str) -> Result<Answer, String> {
     let s = (known
         .iter()
         .find(|s| s.clash.file == ask.file && s.clash.id == ask.id))
-    .ok_or("That clash isn't remembered any more.")?;
+    .ok_or("That conflict is no longer stored.")?;
     let label = format!("Choose again for {}", name_of(&ask.file));
     let done = cx.change(&label, |ops| settle::again(ops, s, &ask.picks))?;
     match done.outcome {
@@ -245,7 +245,7 @@ impl SettlePanel {
                     })
                 });
                 let choices = choices.collect();
-                self.work(cx, "settle", "Settling…", &Settle { choices });
+                self.work(cx, "settle", "Resolving…", &Settle { choices });
             }
             ("again", _) => {
                 let Some((c, picks)) = self.shown() else { return };
@@ -317,7 +317,7 @@ impl SettlePanel {
         let settled = self.found.iter().flat_map(|f| &f.settled);
         for (i, s) in settled.enumerate() {
             if i == 0 {
-                rows.push(title("Settled lately"));
+                rows.push(title("Recently resolved"));
             }
             let picks: Vec<_> = s.picks.iter().copied().map(Some).collect();
             let about = text(format!("{}, {}", in_words(&picks), s.when)).small().muted();
@@ -343,7 +343,7 @@ impl SettlePanel {
                         in it since stays.";
             out.push(text(line).small().muted());
         } else if !c.pieces.is_empty() {
-            let line = "Everything else that changed on either side is put together already.";
+            let line = "All other changes are merged.";
             out.push(text(line).small().muted());
         }
         if c.pieces.is_empty() {
@@ -379,8 +379,8 @@ impl SettlePanel {
         };
         let gone = |s: &Side| s.change == "deleted";
         let label = |s: &Side, other: &Side, usual: &str| match (gone(s), gone(other)) {
-            (true, _) => "Delete it".to_string(),
-            (_, true) => "Keep it".to_string(),
+            (true, _) => "Delete".to_string(),
+            (_, true) => "Keep".to_string(),
             _ => usual.to_string(),
         };
         let options = [
@@ -488,7 +488,11 @@ impl SettlePanel {
                 parts.push(text(format!("{left} left to choose")).small().muted());
             }
             let off = left > 0 || busy.is_some();
-            parts.push(button("settle", "Settle and sync").style("primary").disabled(off));
+            parts.push(
+                button("settle", "Resolve and sync")
+                    .style("primary")
+                    .disabled(off),
+            );
         }
         foot(parts)
     }
@@ -610,13 +614,13 @@ fn words(text: &str) -> Vec<&str> {
 impl Panel for SettlePanel {
     fn view(&mut self, cx: &Cx) -> Node {
         let Some(found) = &self.found else {
-            return nothing("Looking…");
+            return nothing("Checking…");
         };
         if found.files.is_empty() && found.settled.is_empty() {
             let why = match self.said.is_empty() {
                 true => {
-                    "Nothing clashes. When a note changes on two computers in the same place, you choose here \
-                         what to keep."
+                    "No conflicts. When a note is changed in the same place on two computers, the versions \
+                         are listed here."
                 }
                 false => &self.said,
             };
@@ -624,7 +628,7 @@ impl Panel for SettlePanel {
         }
         let main = match self.shown() {
             Some((c, picks)) => self.clash(cx, c, &picks),
-            None => nothing("Everything is settled. Click one on the left to choose again.").grow(),
+            None => nothing("No open conflicts. Click one on the left to review it.").grow(),
         };
         let both = row([self.list(), divider().prop("axis", "y"), main])
             .prop("stack-under", NARROW)
@@ -676,9 +680,9 @@ impl Panel for SettlePanel {
     /// Only there while something waits.
     fn status(&self) -> Option<Button> {
         let n = self.state.clashing.as_ref()?.files.len();
-        let tip = "Notes changed on two computers in the same place: choose what to keep";
+        let tip = "Notes with sync conflicts";
         Some(
-            Button::new(format!("{n} to settle"))
+            Button::new(format!("{n} to resolve"))
                 .icon("git-merge")
                 .tip(tip)
                 .loud(true),
@@ -751,7 +755,7 @@ mod tests {
 
     fn open(found: &Clashes) -> Driver {
         let mut d = Driver::open(spec().make, Vault::empty(), None).of("publish");
-        assert!(d.shows("Looking…"));
+        assert!(d.shows("Checking…"));
         assert_eq!(started(&mut d), [("clashes".to_string(), "null".to_string())]);
         tell(&mut d, found);
         d
@@ -787,7 +791,7 @@ mod tests {
         assert!(d.shows("Theirs and both") && d.shows("How the note will read"));
         assert!(d.shows("The harbour freezes from midwinter.\n\nThe harbour freezes two winters in three."));
         d.click("at:docs/Ash.md");
-        assert!(d.shows("Keep it") && d.shows("Delete it") && d.shows("A hill."));
+        assert!(d.shows("Keep") && d.shows("Delete") && d.shows("A hill."));
         d.set("pick:0", "mine");
         assert!(!off(&d, "settle"));
         d.click("settle");
@@ -806,7 +810,7 @@ mod tests {
             started(&mut d),
             [("settle".to_string(), serde_json::to_string(&ask).unwrap())]
         );
-        assert!(d.shows("Settling…") && off(&d, "settle"));
+        assert!(d.shows("Resolving…") && off(&d, "settle"));
         // It didn't go through: the choices are still there.
         d.done("settle", Err("no network"));
         assert!(d.shows("no network") && !off(&d, "settle"));
@@ -835,7 +839,7 @@ mod tests {
         };
         d.asked();
         d.share(STATE, Some(serde_json::to_string(&state).unwrap()));
-        assert_eq!(d.panel().status().unwrap().text, "1 to settle");
+        assert_eq!(d.panel().status().unwrap().text, "1 to resolve");
         let mut other = kell();
         other.id = "a-d".into();
         tell(&mut d, &found(vec![other]));
@@ -853,7 +857,7 @@ mod tests {
             settled: vec![one],
             ..Clashes::default()
         });
-        assert!(d.shows("Everything is settled.") && d.panel().status().is_none());
+        assert!(d.shows("No open conflicts.") && d.panel().status().is_none());
         d.click("was:a-b:docs/Kell.md");
         assert!(off(&d, "again"));
         d.set("pick:1", "mine");

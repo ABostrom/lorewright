@@ -318,8 +318,8 @@ impl Panel for GeneratePanel {
         let point = Self::point(cx);
         if let Some([x, y]) = point {
             let (label, style) = match self.at_point {
-                true => ("Making it at the map point", "primary"),
-                false => ("Make it at the map point", "plain"),
+                true => ("Using the map point", "primary"),
+                false => ("Use the map point", "plain"),
             };
             page.push(row([
                 button("at-point", label).style(style),
@@ -328,11 +328,11 @@ impl Panel for GeneratePanel {
         }
         page.push(small(match cx.note {
             Some(n) => format!(
-                "Starts from the open note: {}. Nothing is written until you lock it in.",
+                "Starts from the open note: {}. Nothing is written until you choose Create notes.",
                 n.stem
             ),
             None => {
-                "Open a note to start from it (a city, a house…). Nothing is written until you lock it in."
+                "Open a note to start from it (a city, a house…). Nothing is written until you choose Create notes."
                     .into()
             }
         }));
@@ -367,7 +367,7 @@ impl GeneratePanel {
             ));
         }
         if !rest.is_empty() {
-            let mut list = vec![small("Need another note open")];
+            let mut list = vec![small("Unavailable for this note")];
             list.extend(rows(&rest, false));
             out.push(column(list).gap(3.5));
         }
@@ -419,7 +419,7 @@ impl GeneratePanel {
         page.push(
             row([
                 button("reroll-all", "Reroll everything"),
-                button("lock", "Lock it in")
+                button("lock", "Create notes")
                     .style("primary")
                     .disabled(self.locking.is_some() || !matches!(self.out, Some(Ok(_)))),
                 button("discard", "Discard")
@@ -444,7 +444,7 @@ impl GeneratePanel {
         page.extend(surroundings(out));
         page.extend(out.drafts.iter().map(|m| self.made(req, m)));
         page.push(small(format!(
-            "Seed {}. Reroll changes one piece and leaves the rest; names you give by hand stay put.",
+            "Seed {}. Reroll changes one item. Custom names are kept.",
             req.seed
         )));
         page
@@ -489,7 +489,7 @@ impl GeneratePanel {
     fn made(&self, req: &Request, m: &Made) -> Node {
         let (d, key) = (&m.draft, &m.key);
         let title = match d.name.is_empty() {
-            true => "(no name yet)",
+            true => "(unnamed)",
             false => d.name.as_str(),
         };
         let mut top = vec![strong(title)];
@@ -498,14 +498,14 @@ impl GeneratePanel {
         }
         top.push(small(format!("{key} · {} · {}", d.traits.join(" + "), d.folder)));
         top.push(space().grow());
-        top.push(button(format!("rename:{key}"), "Name it").style("ghost").small());
+        top.push(button(format!("rename:{key}"), "Set name").style("ghost").small());
         top.push(button(format!("reroll:{key}"), "Reroll").small());
         let mut all = vec![row(top).prop("wrap", true)];
         let picked = self.picked.as_ref() == Some(key);
         if picked {
             all.push(row([
                 input(format!("name:{key}"), self.typed.as_str())
-                    .prop("placeholder", "A name of your own")
+                    .prop("placeholder", "Custom name")
                     .prop("focus", true)
                     .small()
                     .width(260.),
@@ -518,7 +518,7 @@ impl GeneratePanel {
             all.push(row([text(f.as_str()).muted().width(120.), text(v.join(", ")).grow()]).align("start"));
         }
         if !d.ask.is_empty() {
-            all.push(small(format!("Left for you: {}", d.ask.join(", "))));
+            all.push(small(format!("To fill in: {}", d.ask.join(", "))));
         }
         card(all)
             .gap(3.5)
@@ -532,7 +532,7 @@ fn gaps(out: &Outcome) -> Option<Node> {
     let gaps: std::collections::BTreeSet<&String> = out.drafts.iter().flat_map(|m| &m.draft.gaps).collect();
     (!gaps.is_empty()).then(|| {
         let lines = gaps.into_iter().map(|g| small(g.as_str()));
-        column(std::iter::once(strong("Gaps in the lore")).chain(lines)).gap(3.5)
+        column(std::iter::once(strong("Missing information")).chain(lines)).gap(3.5)
     })
 }
 

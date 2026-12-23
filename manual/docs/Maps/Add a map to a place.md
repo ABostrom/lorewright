@@ -9,11 +9,11 @@ uses:
   - "[[Map panel]]"
   - "[[lorewright maps]]"
 ---
-# Give a place its own map
+# Add a map to a place
 
 ## Steps
 
-1. **In the app**: open the place on the world map, **Edit map**, **Give <place> a map…**, and pick
+1. **In the app**: open the place on the world map, **Edit map**, **Add a map for <place>…**, and pick
    the picture. Or:
 
    ```

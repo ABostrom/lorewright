@@ -24,7 +24,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
   survives restarts. The app and the command line share it: undo a CLI change from the app, or the
   other way round.
 - If a file was edited since the change you're undoing, undo stops rather than overwrite your
-  edit, and offers **Forget this step** (`lorewright undo --forget`): it drops that step from the
+  edit, and offers **Remove this step** (`lorewright undo --forget`): it drops that step from the
   journal without writing anything, so you can undo the ones before it.
 - `lorewright history` lists the journal, newest first.
 

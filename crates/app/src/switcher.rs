@@ -447,7 +447,7 @@ fn open_full(
                 let placeholder = if picking {
                     "Link the selection to a note, or make one (character: Tessa Orrin)"
                 } else if new_first {
-                    "New note: its name, and its kind first if you like (character: Tessa Orrin)"
+                    "New note: name, or type and name (character: Tessa Orrin)"
                 } else {
                     "Go to a note…  (type trait: to filter, e.g. settlement: rest)"
                 };

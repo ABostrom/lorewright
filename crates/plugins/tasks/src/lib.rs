@@ -39,7 +39,7 @@ impl Plugin for TaskBoard {
         Info::new(
             ID,
             "Task board",
-            "Tasks as notes, on a board of cards you drag from To do to Done; each page shows what is still to be done on it",
+            "Tasks as noteson a board, from To do to Done, with each page's open tasks beside it",
             Kind::View,
         )
         .experimental()
@@ -69,14 +69,14 @@ impl Plugin for TaskBoard {
         vec![
             Action::new(
                 "task-from-selection",
-                "Make a task of the selected text",
+                "Create task from selection",
                 "a new task named after the selected text, about this note",
                 &from_selection,
             )
             .when(&with_selection),
             Action::new(
                 "finish-task",
-                "Mark this task as done",
+                "Mark task as done",
                 "moves the task to the board's last column",
                 &finish,
             )
@@ -85,8 +85,8 @@ impl Plugin for TaskBoard {
     }
 
     fn contracts(&self) -> Vec<Contract> {
-        let about = "Every task, whose it is, what it is about and whether it can be started";
-        let draws = "Writes a board in a note out as Markdown, for the website and exports";
+        let about = "Tasks, with their owner, pages and status";
+        let draws = "Converts boards in notes to Markdown, for the website and exports";
         vec![
             Contract::new(TASKS, "1.1", about)
                 .answer(&LIST, |seat, which| Ok(list(seat, &which)))

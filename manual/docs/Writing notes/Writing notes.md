@@ -21,7 +21,7 @@ pages:
   - "[[Sections]]"
   - "[[Spelling]]"
   - "[[Tags]]"
-  - "[[Turn selected text into a note]]"
+  - "[[Create a note from selected text]]"
   - "[[Undo and the journal]]"
   - "[[Vaults]]"
   - "[[Wikilinks]]"
@@ -44,4 +44,4 @@ its fields as a form in [[Details]], and keeps every change in one undoable jour
   [[Undo and the journal]].
 - Panels: [[Note editor]], [[Details]], [[Outliner]], [[New note dialog]], [[Note tabs]],
   [[Hover previews]].
-- Jobs: [[Rename and move notes]], [[Turn selected text into a note]], [[Link unlinked mentions]].
+- Jobs: [[Rename and move notes]], [[Create a note from selected text]], [[Link unlinked mentions]].

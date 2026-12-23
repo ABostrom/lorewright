@@ -17,14 +17,14 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 ## What it shows
 
-A name box, the traits to choose from, and **Fill in from**.
+A name box, the traits to choose from, and **Copy fields from**.
 
 ## Using it
 
 1. **Ctrl N**. Traits that fit beside the open note come first: from a region, settlements and
    features; from a house, characters.
 2. Type the name. Names with characters files can't hold are refused as you type ([[Note names]]).
-3. Leave **Fill in from** on the open note to start the new one in context: a character made from a
+3. Leave **Copy fields from** on the open note to start the new one in context: a character made from a
    house gets `house` and `affiliation`; a settlement from a region gets `province` and the region's
    `continent`; a landmark from a city gets `inside`. The note is filed where that kind of note
    already lives beside its source.

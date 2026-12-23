@@ -9,7 +9,7 @@ group: find
 writes: "no"
 in_app: "[[Graph panel]]"
 see_also:
-  - "[[Trace how two notes are linked]]"
+  - "[[Find links between two notes]]"
 ---
 # lorewright chains
 
@@ -46,4 +46,4 @@ lorewright chains "Isolde Marrin" "Salt Company" --max 5 --short
 
 ## Notes
 
-See [[Trace how two notes are linked]].
+See [[Find links between two notes]].

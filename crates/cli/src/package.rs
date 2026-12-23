@@ -11,7 +11,7 @@ use serde_json::json;
 
 #[derive(Subcommand)]
 pub enum PackageCmd {
-    /// Start a plugin: a small Rust crate that builds, runs and has a test. The folder's name is the
+    /// Create a plugin: a small Rust crate that builds, runs and has a test. The folder's name is the
     /// plugin's id.
     #[command(after_help = "Examples:\n  lorewright package new word-count")]
     New {
