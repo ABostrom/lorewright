@@ -2,7 +2,7 @@
 //! of their fields, an order, a tally). And the bare lists of names that `--names` answers with.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::process::ExitCode;
 
 use lorewright_core::note::{Note, links, scalar};
@@ -171,6 +171,54 @@ pub fn names_in(cx: &Ctx, i: usize, only: &[String]) -> Vec<String> {
     };
     let all = fields(cx, i, only).into_iter().flat_map(flat);
     all.map(|v| plain(cx, &v)).filter(|v| !v.is_empty()).collect()
+}
+
+/// A note reached by following fields: `get --follow`.
+pub struct Reached {
+    /// The note, or a name nobody has written yet.
+    pub name: String,
+    pub field: String,
+    /// The note whose field it is in.
+    pub from: String,
+    /// How many links away it is, from 1.
+    pub level: usize,
+}
+
+/// The notes those fields link to, the ones their own fields link to, and so on for `levels` (0: to
+/// the end), nearest first. Each is there once, and never the note itself.
+pub fn follow(cx: &Ctx, start: usize, only: &[String], levels: usize) -> Vec<Reached> {
+    let notes = &cx.vault.notes;
+    let mut seen = HashSet::from([start]);
+    let mut unwritten = HashSet::new();
+    let mut out = Vec::new();
+    let mut now = vec![start];
+    let mut level = 0;
+    while !now.is_empty() && (levels == 0 || level < levels) {
+        level += 1;
+        let mut next = Vec::new();
+        for i in now {
+            for (field, v) in fields(cx, i, only) {
+                for target in links(&text(&v)) {
+                    let name = match cx.vault.resolve(&target) {
+                        Some(Target::Note(j)) if seen.insert(j) => {
+                            next.push(j);
+                            notes[j].stem.clone()
+                        }
+                        None if unwritten.insert(target.to_lowercase()) => target,
+                        _ => continue,
+                    };
+                    out.push(Reached {
+                        name,
+                        field: field.clone(),
+                        from: notes[i].stem.clone(),
+                        level,
+                    });
+                }
+            }
+        }
+        now = next;
+    }
+    out
 }
 
 /// A value as words, a list's items parted by `; `.

@@ -17,25 +17,26 @@ Run it from the folder holding `docs/` and `.types/`, or with `--root <path>`.
 ```
 lorewright query 'settlement && province == [[Greyvale]] && status != canon' --select size,controlled_by
 lorewright query settlement --count                      # or --count-by <field>, --sort -<field> --limit 5
-lorewright get Millford --fields province,size         # several notes at once: get A B C
+lorewright get Millford --fields province,size         # several notes: get A B C
 lorewright get Millford --fields province --names     # only what it holds; province.name follows the link
+lorewright get Millford --fields province --follow 3 --names  # and on, 3 links far
 lorewright outline Millford                    # its sections and their sizes, before reading a long note
 lorewright get Millford --section History
 lorewright context Millford                    # its fields, headings, and links out and in
 lorewright missing --names                     # linked to, but not written yet
 lorewright mentions "Greyvale" --names         # says the name without linking it
-lorewright refs "One note" --names            # who links to it (two notes: who links to both)
+lorewright refs "One note" --names            # who links to it (two: who links to both)
 lorewright refs "One note"                    # the same with the field, or the sentence, of each link
 lorewright around "One note" --depth 2 --names # everything within two links of it
-lorewright chains "One note" "Another"        # how two notes are connected
+lorewright chains "One note" "Another"        # how they are linked; --count: only how far apart
 lorewright find "two words" --names           # notes with these words; without --names, the lines
 lorewright find who betrayed the reeve        # no such line? the notes that come nearest
-lorewright around "One note" --depth 1        # the rest of an answer is often one link from the best match
+lorewright around "One note" --depth 1        # the rest is often one link from the best match
 ```
 
-`--names` prints only names, one a line and all of them. Use it whenever the names are the answer:
-the default output quotes the text around each. The default stops at a number of lines and says so;
-`--limit 0` gives all. `--json` is for parsing in a script, and costs more to read than the text.
+`--names` prints only names, one a line. Use it whenever they are the answer: the default
+quotes the text around each, and stops at a number of lines (`--limit 0`: all).
+`--json` is for scripts, and costs more to read.
 
 ## Queries
 

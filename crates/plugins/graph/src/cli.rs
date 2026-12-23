@@ -53,7 +53,7 @@ pub fn commands() -> Vec<Command> {
                 "  lorewright around \"Lord Ashen\" --depth 2 --where character --names\n",
                 "  lorewright around \"Millford\" --fields province,inside --json"
             )),
-        Command::new("chains", "<a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]: the ways a and b are linked, shortest first, quoting text links", &run_chains).help(concat!(
+        Command::new("chains", "<a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short] [--count] [--names]: the ways a and b are linked, shortest first, quoting text links", &run_chains).help(concat!(
                 "Arguments:\n",
                 "  <a> <b>           two notes\n",
                 "Options:\n",
@@ -64,10 +64,13 @@ pub fn commands() -> Vec<Command> {
                 "  --through-hubs    also walk through hub notes (realm, continent...)\n",
                 "  --avoid x,y       never pass through these notes\n",
                 "  --short           don't quote the sentence behind each text step\n",
+                "  --count           only how many links apart they are, hubs and any length included, or `none`\n",
+                "  --names           only the notes on the way, one a line (the shortest way; more with --max)\n",
                 "Shortest chains first, fewest text-only steps leading. `-province->` is a field link out,\n",
                 "`<-settlements-` one in, `-text->` a link in the body.\n",
                 "Examples:\n",
                 "  lorewright chains \"Lord Ashen\" \"Millford\"\n",
+                "  lorewright chains \"Lord Ashen\" \"Millford\" --count\n",
                 "  lorewright chains \"Lord Ashen\" \"Millford\" --no-text --max 3 --json"
             )),
         Command::new("find", "<words> [--where q | --view v] [--limit n] [--body] [--names] [--regex]: every line holding all the words, best notes first, with its heading; if no line has them all, the notes that come nearest", &run_find).help(concat!(
@@ -98,7 +101,15 @@ pub fn commands() -> Vec<Command> {
 }
 
 const VALUED: &[&str] = &["depth", "where", "view", "limit", "fields", "max", "len", "avoid"];
-const SWITCHES: &[&str] = &["no-text", "through-hubs", "short", "body", "names", "regex"];
+const SWITCHES: &[&str] = &[
+    "no-text",
+    "through-hubs",
+    "short",
+    "body",
+    "names",
+    "regex",
+    "count",
+];
 
 /// Split words into plain arguments, `--flag value` options and `--switch`es.
 fn parse<'a>(
@@ -479,7 +490,7 @@ fn run_around(cx: &CommandCx, args: &[String]) -> Res {
 }
 
 fn run_chains(cx: &CommandCx, args: &[String]) -> Res {
-    let usage = "usage: lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]";
+    let usage = "usage: lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short] [--count] [--names]";
     let (p, o) = parse(
         args,
         &[
@@ -490,19 +501,32 @@ fn run_chains(cx: &CommandCx, args: &[String]) -> Res {
             "through-hubs",
             "avoid",
             "short",
+            "count",
+            "names",
         ],
         usage,
     )?;
     let [a, b] = p[..] else { return Err(usage.into()) };
     let v = cx.vault;
     let (a, b) = (cx.find(a)?, cx.find(b)?);
-    let max = number(&o, "max", 5, usage)?.max(1);
-    let len = number(&o, "len", 6, usage)?.max(1);
-    let w = walk_of(cx, &o)?;
+    let names = o.contains_key("names");
+    let max = number(&o, "max", if names { 1 } else { 5 }, usage)?.max(1);
+    let count = o.contains_key("count");
+    let len = number(&o, "len", if count { usize::MAX } else { 6 }, usage)?.max(1);
+    let mut w = walk_of(cx, &o)?;
     let l = Links::of(v);
+    if count {
+        w.through_hubs = true;
+        let apart = walk::chains(v, &l, a, b, &w, 1, len).pop().map(|p| p.len() - 1);
+        return Ok(match (cx.json, apart) {
+            (true, apart) => json!({"from": name(v, a), "to": name(v, b), "apart": apart}).to_string(),
+            (_, Some(n)) => n.to_string(),
+            (_, None) => "none".to_string(),
+        });
+    }
     let found = walk::chains(v, &l, a, b, &w, max, len);
     // The hubs are gone round because they join everything; when that hides a shorter way, say so.
-    let shorter = (!w.through_hubs)
+    let shorter = (!w.through_hubs && a != b)
         .then(|| {
             let w = Walk {
                 through_hubs: true,
@@ -520,6 +544,19 @@ fn run_chains(cx: &CommandCx, args: &[String]) -> Res {
             plural(s.len() - 1),
             by.join(", ")
         ));
+    }
+    if names {
+        let ways: Vec<Vec<&str>> = (found.iter())
+            .map(|p| p.iter().map(|&i| name(v, i)).collect())
+            .collect();
+        if cx.json {
+            return Ok(json!(ways).to_string());
+        }
+        if ways.is_empty() {
+            cx.warn(format!("no chain within {len} steps"));
+        }
+        let ways: Vec<String> = ways.iter().map(|w| w.join("\n")).collect();
+        return Ok(ways.join("\n\n"));
     }
     let hop_quote = |h: &Hop| -> Option<(usize, usize, String)> {
         if !h.text_only() {

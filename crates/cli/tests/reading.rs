@@ -320,3 +320,56 @@ fn no_text_is_not_an_empty_text() {
     v.says(&["write", "Kept", "--whole", ""]);
     assert_eq!(text().trim(), "");
 }
+
+#[test]
+fn a_field_is_followed_from_note_to_note() {
+    let v = Vault::new();
+    v.put(
+        "docs/Aldric Vey.md",
+        "---\nregion: \"[[Millford]]\"\nruler: \"[[The Old King]]\"\n---\n",
+    );
+    let follow = |levels: &str, more: &[&str]| {
+        let mut args = vec!["get", "Millford", "--fields", "region,ruler", "--follow", levels];
+        args.extend(more);
+        v.lines(&args)
+    };
+    assert_eq!(follow("1", &["--names"]), ["Greyvale"]);
+    assert_eq!(follow("2", &["--names"]), ["Greyvale", "Aldric Vey"]);
+    // To the end: a name nobody has written yet is one, and the way back to the start isn't.
+    assert_eq!(
+        follow("0", &["--names"]),
+        ["Greyvale", "Aldric Vey", "The Old King"]
+    );
+    assert_eq!(
+        follow("2", &[]),
+        [
+            "Millford (Millford.md)",
+            "1 region: Greyvale",
+            "2 ruler: Aldric Vey (from Greyvale)"
+        ]
+    );
+    let json = v.says(&["get", "Millford", "--fields", "region", "--follow", "0", "--json"]);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let first = serde_json::json!({"name": "Greyvale", "field": "region", "from": "Millford", "level": 1});
+    assert_eq!(json["follow"], serde_json::json!([first]));
+    assert!(!v.run(&["get", "Millford", "--follow", "2"]).status.success());
+}
+
+#[test]
+fn how_far_apart_two_notes_are() {
+    let v = Vault::new();
+    v.put("docs/Aldric Vey.md", "He rules.\n");
+    let chains = |more: &[&str]| v.lines(&[&["chains", "Millford", "Aldric Vey"][..], more].concat());
+    assert_eq!(chains(&["--count"]), ["2"]);
+    assert_eq!(chains(&["--names"]), ["Millford", "Greyvale", "Aldric Vey"]);
+    assert_eq!(chains(&["--count", "--avoid", "Greyvale"]), ["none"]);
+    assert!(chains(&["--count", "--json"])[0].contains(r#""apart":2"#));
+    assert_eq!(v.lines(&["chains", "Stoke", "Millford", "--count"]), ["none"]);
+    assert_eq!(v.lines(&["chains", "Stoke", "Stoke", "--count"]), ["0"]);
+    assert!(v.says(&["chains", "Stoke", "Stoke"]).contains("0 steps"));
+    assert!(
+        v.says(&["chains", "Stoke", "Millford", "--names"])
+            .trim()
+            .is_empty()
+    );
+}

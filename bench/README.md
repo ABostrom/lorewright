@@ -70,7 +70,8 @@ reaches 81% (only its reading of links changed, 6 more lines) and 96% (93 lines,
 
 Lorewright 2.0.17-pre.163, repaired with the list of faults in hand, answers all 2,940, and all of 30 fresh
 vaults with the same kinds of trap. That is a repair check, not a fresh score:
-[2026-12-23-repair](results/2026-12-23-repair/README.md), paper Section 6.4.
+[2026-12-23-repair](results/2026-12-23-repair/README.md), paper Section 6.4. Its shorter answers since then are in
+[2026-12-23-short](results/2026-12-23-short/README.md).
 
 ## Running it
 

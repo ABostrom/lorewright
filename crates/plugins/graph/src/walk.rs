@@ -370,6 +370,9 @@ pub fn chains(
     max: usize,
     max_len: usize,
 ) -> Vec<Vec<usize>> {
+    if a == b {
+        return vec![vec![a]];
+    }
     let wide = hub_size(v);
     let mut found: Vec<Vec<usize>> = Vec::new();
     let mut banned: BTreeSet<usize> = BTreeSet::new();
