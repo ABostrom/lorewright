@@ -415,10 +415,13 @@ fn any_of(names: &[String]) -> Option<regex::Regex> {
     regex::Regex::new(&format!("(?i)(?:{})", alts.join("|"))).ok()
 }
 
-/// `s` with every match of `re` (when there is one) turned into spaces, so positions stay put.
+/// What stands for each byte of a blanked piece. Not a space: `Lark's [[inn]] Rest` doesn't say Lark's Rest.
+const GONE: &str = "\u{1}";
+
+/// `s` with every match of `re` (when there is one) blanked, so positions stay put.
 fn blank<'a>(re: Option<&regex::Regex>, s: &'a str) -> std::borrow::Cow<'a, str> {
     match re {
-        Some(re) => re.replace_all(s, |c: &regex::Captures| " ".repeat(c[0].len())),
+        Some(re) => re.replace_all(s, |c: &regex::Captures| GONE.repeat(c[0].len())),
         None => std::borrow::Cow::Borrowed(s),
     }
 }
@@ -427,6 +430,32 @@ fn blank<'a>(re: Option<&regex::Regex>, s: &'a str) -> std::borrow::Cow<'a, str>
 /// link. One per line; stops after `limit`.
 pub fn unlinked_mentions(vault: &Vault, i: usize, limit: usize) -> Vec<Mention> {
     unlinked_mentions_in(vault, &AllNames::of(vault), i, limit)
+}
+
+/// `body` with the lines of its code blocks blanked, in a quote or not. A link there would only spoil the
+/// code.
+fn without_fences(body: &str) -> std::borrow::Cow<'_, str> {
+    if !body.contains("```") && !body.contains("~~~") {
+        return body.into();
+    }
+    let mut out = String::with_capacity(body.len());
+    let mut fence: Option<&str> = None;
+    for line in body.split_inclusive('\n') {
+        let inner = crate::visibility::unquote(line).1.trim_start();
+        let opens = inner.starts_with("```") || inner.starts_with("~~~");
+        if fence.is_none() && !opens {
+            out.push_str(line);
+            continue;
+        }
+        fence = match fence {
+            Some(f) => Some(f).filter(|f| !inner.starts_with(f)),
+            None => Some(&inner[..3]),
+        };
+        let text = line.trim_end_matches('\n');
+        out.push_str(&GONE.repeat(text.len()));
+        out.push_str(&line[text.len()..]);
+    }
+    out.into()
 }
 
 /// As [`unlinked_mentions`], with every note's names read once beforehand ([`AllNames::of`]), for
@@ -445,7 +474,8 @@ pub fn unlinked_mentions_in(vault: &Vault, all: &AllNames, i: usize, limit: usiz
         }
         // Blank out links so a name inside one doesn't count, and other notes' longer names
         // that hold this one ("Vel" in "Vel Harrow").
-        let plain = links.replace_all(&n.body, |c: &regex::Captures| " ".repeat(c[0].len()));
+        let plain = without_fences(&n.body);
+        let plain = links.replace_all(&plain, |c: &regex::Captures| GONE.repeat(c[0].len()));
         let plain = blank(longer.as_ref(), &plain);
         let mut from = 0;
         let mut last = usize::MAX;
@@ -492,7 +522,7 @@ pub fn link_in_line(line: &str, said: &str, target: &str) -> Option<String> {
 /// [`longer_names`]).
 pub fn link_in_line_except(line: &str, said: &str, target: &str, longer: &[String]) -> Option<String> {
     let links = regex::Regex::new(r"!?\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)").expect("link pattern");
-    let plain = links.replace_all(line, |c: &regex::Captures| " ".repeat(c[0].len()));
+    let plain = links.replace_all(line, |c: &regex::Captures| GONE.repeat(c[0].len()));
     let longer = any_of(longer);
     let plain = blank(longer.as_ref(), &plain);
     let re = regex::Regex::new(&whole(said)).ok()?;
@@ -762,7 +792,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             root.join("docs/B.md"),
-            "---\nprovince: Lark's Rest\n---\n# Lark's Rest roads\nThe road to [[Lark's Rest]] is long.\nTraders reach lark's rest by noon.\nSome call it the den city.\n",
+            "---\nprovince: Lark's Rest\n---\n# Lark's Rest roads\nThe road to [[Lark's Rest]] is long.\nTraders reach lark's rest by noon.\nSome call it the den city.\nLark's [[inn]] Rest. Lark's\n```\n```\nRest\n> ```mermaid\n> A[Lark's Rest]\n> ```\n",
         )
         .unwrap();
         let v = Vault::open(&root).unwrap();

@@ -10,6 +10,14 @@ pub(crate) const GAP: f32 = 6.;
 
 /// A theme role, `trait:<name>` or `#rrggbb`; None for none, or one there isn't.
 pub(crate) fn colour(name: &str, host: &HostRef, cx: &App) -> Option<Hsla> {
+    match name.strip_prefix("trait:") {
+        Some(name) => Some(host.trait_colour(name)),
+        None => plain_colour(name, cx),
+    }
+}
+
+/// A theme role or `#rrggbb`.
+pub(crate) fn plain_colour(name: &str, cx: &App) -> Option<Hsla> {
     let t = cx.theme();
     Some(match name {
         "text" => t.foreground,
@@ -24,9 +32,6 @@ pub(crate) fn colour(name: &str, host: &HostRef, cx: &App) -> Option<Hsla> {
         "hover" => t.list_hover,
         "border" => t.border,
         _ => {
-            if let Some(name) = name.strip_prefix("trait:") {
-                return Some(host.trait_colour(name));
-            }
             let hex = name.strip_prefix('#').filter(|h| h.len() == 6)?;
             rgb(u32::from_str_radix(hex, 16).ok()?).into()
         }

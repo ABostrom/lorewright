@@ -1844,6 +1844,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
+name = "dugong"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "04db08b0979aef80ffe4efeb277f9b6d9e46a006e1d903a5a025bc71f4ca56b6"
+dependencies = [
+ "dugong-graphlib",
+ "rustc-hash 2.1.5",
+]
+
+[[package]]
+name = "dugong-graphlib"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38722fa9efeb33230b2387ef119636cfcbd261ec012a4565797c6c7cc7eeae47"
+dependencies = [
+ "hashbrown 0.17.2",
+ "rustc-hash 2.1.5",
+]
+
+[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3690,6 +3710,7 @@ version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 dependencies = [
+ "equivalent",
  "foldhash",
  "serde",
  "serde_core",
@@ -4720,6 +4741,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-diagrams"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-drawing",
+ "lorewright-panel",
+ "lorewright-plugin",
+]
+
+[[package]]
+name = "lorewright-drawing"
+version = "0.1.0"
+dependencies = [
+ "dugong",
+ "lorewright-panel",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lorewright-exchange"
 version = "0.1.0"
 dependencies = [
@@ -5005,6 +5046,7 @@ dependencies = [
  "image",
  "log",
  "lorewright-core",
+ "lorewright-drawing",
  "lorewright-maths",
  "lorewright-panel",
  "lorewright-pictures",
@@ -5136,6 +5178,7 @@ dependencies = [
  "lorewright-code-wiki",
  "lorewright-core",
  "lorewright-details",
+ "lorewright-diagrams",
  "lorewright-exchange",
  "lorewright-export",
  "lorewright-generate",
@@ -5196,7 +5239,9 @@ dependencies = [
  "lorewright-calendar-model",
  "lorewright-core",
  "lorewright-dataview",
+ "lorewright-drawing",
  "lorewright-maths",
+ "lorewright-panel",
  "pulldown-cmark",
  "regex",
  "serde",

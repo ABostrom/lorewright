@@ -13,6 +13,7 @@ maths = ["lorewright-maths/draw"]
 [dependencies]
 lorewright-core = { path = "../core" }
 lorewright-dataview = { path = "../dataview" }
+lorewright-drawing = { path = "../drawing", default-features = false }
 lorewright-maths = { path = "../maths", default-features = false }
 lorewright-calendar-model = { path = "../calendar-model" }
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
@@ -23,3 +24,4 @@ toml.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+lorewright-panel = { path = "../panel" }
