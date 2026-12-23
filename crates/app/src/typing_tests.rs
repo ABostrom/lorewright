@@ -163,6 +163,16 @@ impl Drop for Desk<'_> {
 /// Live mode is the same editor seen through a gap: typing, moving from block to block, undo and
 /// saving all work as in Markdown mode, and a click on a drawn block goes to what was clicked.
 #[gpui_kit::test]
+fn a_link_picked_from_the_list_is_finished(cx: &mut TestAppContext) {
+    let mut d = desk("picked", &[], cx);
+    d.type_("[[B");
+    d.pause();
+    d.cx.simulate_keystrokes("enter");
+    d.type_(" too. ");
+    assert_eq!(d.shown(), "[[B]] too. one\n");
+}
+
+#[gpui_kit::test]
 fn live_mode_types_in_place(cx: &mut TestAppContext) {
     let mut d = desk("live", &[], cx);
     let note = "---\nstatus: draft\n---\n# Ash\n\nA **grim** city.\n\n- salt\n- iron\n";

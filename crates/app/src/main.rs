@@ -720,7 +720,6 @@ impl Workspace {
         focus.update(cx, |s, cx| s.focus(window, cx));
     }
 
-    /// The Window menu: every panel (ticked when on screen) and the workspaces.
     /// The ☰ menu: the vault, the panels and workspaces, and the app. In the top bar, or the
     /// bottom bar while the top bar is hidden.
     fn main_menu(&self, id: &'static str, up: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -759,7 +758,7 @@ impl Workspace {
                     let saved: Vec<String> = w.saved.saved.keys().cloned().collect();
                     let weak = ws.downgrade();
 
-                    let mut menu = menu
+                    let menu = menu
                         .action_context(focus.clone())
                         .min_w(px(240.))
                         .menu_with_icon("Open vault…", IconName::FolderOpen, Box::new(OpenVault))
@@ -773,7 +772,15 @@ impl Workspace {
                         .menu("Example world", Box::new(ExampleVault))
                         .when(bare, |m| m.menu("Set up this vault…", Box::new(SetUpVault)))
                         .menu("Import from another program…", Box::new(ImportNotes))
-                        .separator()
+                        .separator();
+                    // Only what works before a vault is open.
+                    if open.is_none() {
+                        return menu
+                            .menu("Check for updates", Box::new(CheckForUpdates))
+                            .separator()
+                            .menu("Quit", Box::new(Quit));
+                    }
+                    let mut menu = menu
                         .menu("Go to note…", Box::new(OpenSwitcher))
                         .menu("Search inside notes…", Box::new(SearchNotes))
                         .menu("New note…", Box::new(NewNote))
@@ -1291,7 +1298,7 @@ impl Render for Workspace {
                     .child("Lorewright"),
             )
             .child(vault_menu)
-            .child(views_menu)
+            .when(has_vault, |d| d.child(views_menu))
             .child(div().flex_1())
             .when_some(self.update_ready.clone(), |d, v| {
                 d.child(
@@ -1305,16 +1312,18 @@ impl Render for Workspace {
                         })),
                 )
             })
-            .child(
-                Button::new("goto")
-                    .outline()
-                    .xsmall()
-                    .icon(IconName::Search)
-                    .label(format!("Go to note…   {}", commands::usual("note.go")))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| switcher::open(this.lore.clone(), window, cx)),
-                    ),
-            )
+            .when(has_vault, |d| {
+                d.child(
+                    Button::new("goto")
+                        .outline()
+                        .xsmall()
+                        .icon(IconName::Search)
+                        .label(format!("Go to note…   {}", commands::usual("note.go")))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| switcher::open(this.lore.clone(), window, cx)),
+                        ),
+                )
+            })
             .child(
                 Button::new("hide-top-bar")
                     .ghost()
@@ -1479,11 +1488,6 @@ impl Render for Workspace {
             .key_context("Workspace")
             .track_focus(&self.focus_handle)
             .size_full()
-            .on_action(
-                cx.listener(|this, _: &OpenSwitcher, window, cx| {
-                    switcher::open(this.lore.clone(), window, cx)
-                }),
-            )
             .on_action(cx.listener(|this, _: &OpenVault, window, cx| this.open_vault_dialog(window, cx)))
             .on_action(
                 cx.listener(|this, to: &vaults::SwitchVault, window, cx| this.swap_to(&to.root, window, cx)),
@@ -1492,69 +1496,77 @@ impl Render for Workspace {
                 this.new_vault_dialog(setup::Next::NewNote, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ExampleVault, window, cx| this.try_example(window, cx)))
-            .on_action(cx.listener(|this, _: &SetUpVault, window, cx| {
-                setup::open(this.lore.clone(), setup::Next::NewNote, window, cx)
-            }))
             .on_action(cx.listener(|this, _: &ImportNotes, window, cx| this.import(window, cx)))
-            .on_action(cx.listener(|this, _: &NewTab, window, cx| {
-                if let Some(i) = this.lore.read(cx).current {
-                    this.open_tab(i, window, cx)
-                }
-            }))
-            .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close_tab(window, cx)))
-            .on_action(cx.listener(|this, _: &NextPanel, window, cx| this.cycle_focus(1, window, cx)))
-            .on_action(cx.listener(|this, _: &PreviousPanel, window, cx| this.cycle_focus(-1, window, cx)))
-            // From the palette (focus is on the workspace): the note panel in use does it.
-            .on_action(cx.listener(|this, _: &editor::GoToHeading, window, cx| {
-                this.note_panel(cx)
-                    .update(cx, |e, cx| e.go_to_heading(window, cx))
-            }))
-            .on_action(cx.listener(|this, _: &Save, _, cx| this.save_notes(cx)))
-            .on_action(cx.listener(|this, _: &CycleMode, window, cx| {
-                this.note_panel(cx).update(cx, |e, cx| e.cycle_mode(window, cx))
-            }))
-            .on_action(cx.listener(|this, _: &UndoChange, window, cx| this.undo_change(window, cx)))
-            .on_action(cx.listener(|this, _: &Back, _, cx| this.lore.update(cx, |l, cx| l.back(cx))))
-            .on_action(cx.listener(|this, _: &Forward, _, cx| this.lore.update(cx, |l, cx| l.forward(cx))))
-            .on_action(cx.listener(|this, _: &QuickNewNote, window, cx| {
-                switcher::open_new(this.lore.clone(), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &NewNote, window, cx| {
-                this.save_notes(cx);
-                new_note::open(this.lore.clone(), None, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &RenameNote, window, cx| {
-                this.save_notes(cx);
-                note_actions::rename(this.lore.clone(), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &DeleteNote, window, cx| {
-                this.save_notes(cx);
-                note_actions::delete(this.lore.clone(), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {
-                this.save_notes(cx);
-                search::open(this.lore.clone(), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &CommandPalette, window, cx| {
-                let entries = this.palette_entries(cx);
-                note_actions::palette(entries, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
-                this.show_view(ViewKind::Settings, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &OpenProblems, window, cx| {
-                this.show_view(ViewKind::Problems, window, cx)
-            }))
-            .on_action(
-                cx.listener(|this, _: &OpenPlugins, window, cx| {
-                    this.show_view(ViewKind::Plugins, window, cx)
-                }),
-            )
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(1., cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(-1., cx)))
             .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.zoom(0., cx)))
             .on_action(cx.listener(|this, _: &ToggleTopBar, _, cx| this.toggle_top_bar(cx)))
             .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| this.check_for_updates(cx)))
+            // The rest works on a vault: until one is open, there is nothing for these to show.
+            .when(has_vault, |d| {
+                d.on_action(cx.listener(|this, _: &OpenSwitcher, window, cx| {
+                    switcher::open(this.lore.clone(), window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &SetUpVault, window, cx| {
+                    setup::open(this.lore.clone(), setup::Next::NewNote, window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &NewTab, window, cx| {
+                    if let Some(i) = this.lore.read(cx).current {
+                        this.open_tab(i, window, cx)
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close_tab(window, cx)))
+                .on_action(cx.listener(|this, _: &NextPanel, window, cx| this.cycle_focus(1, window, cx)))
+                .on_action(
+                    cx.listener(|this, _: &PreviousPanel, window, cx| this.cycle_focus(-1, window, cx)),
+                )
+                // From the palette (focus is on the workspace): the note panel in use does it.
+                .on_action(cx.listener(|this, _: &editor::GoToHeading, window, cx| {
+                    this.note_panel(cx)
+                        .update(cx, |e, cx| e.go_to_heading(window, cx))
+                }))
+                .on_action(cx.listener(|this, _: &Save, _, cx| this.save_notes(cx)))
+                .on_action(cx.listener(|this, _: &CycleMode, window, cx| {
+                    this.note_panel(cx).update(cx, |e, cx| e.cycle_mode(window, cx))
+                }))
+                .on_action(cx.listener(|this, _: &UndoChange, window, cx| this.undo_change(window, cx)))
+                .on_action(cx.listener(|this, _: &Back, _, cx| this.lore.update(cx, |l, cx| l.back(cx))))
+                .on_action(
+                    cx.listener(|this, _: &Forward, _, cx| this.lore.update(cx, |l, cx| l.forward(cx))),
+                )
+                .on_action(cx.listener(|this, _: &QuickNewNote, window, cx| {
+                    switcher::open_new(this.lore.clone(), window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &NewNote, window, cx| {
+                    this.save_notes(cx);
+                    new_note::open(this.lore.clone(), None, window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &RenameNote, window, cx| {
+                    this.save_notes(cx);
+                    note_actions::rename(this.lore.clone(), window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &DeleteNote, window, cx| {
+                    this.save_notes(cx);
+                    note_actions::delete(this.lore.clone(), window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {
+                    this.save_notes(cx);
+                    search::open(this.lore.clone(), window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &CommandPalette, window, cx| {
+                    let entries = this.palette_entries(cx);
+                    note_actions::palette(entries, window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                    this.show_view(ViewKind::Settings, window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &OpenProblems, window, cx| {
+                    this.show_view(ViewKind::Problems, window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &OpenPlugins, window, cx| {
+                    this.show_view(ViewKind::Plugins, window, cx)
+                }))
+            })
             .when(!hidden, |d| d.child(top))
             .children(setup::bar(&self.lore, cx))
             .child(div().flex_1().min_h_0().child(main))

@@ -435,7 +435,18 @@ fn run_sync(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     if cx.json {
         return serde_json::to_string(&rep).map_err(|e| e.to_string());
     }
-    Ok(said(&rep))
+    let mut out = said(&rep);
+    // Only the files named go out, so say when others wait.
+    if let Ok(left) = ask(cx, &api::LOOK, Look::default())
+        && !left.changes.is_empty()
+    {
+        let n = left.changes.len();
+        let files = if n == 1 { "file isn't" } else { "files aren't" };
+        out.push_str(&format!(
+            "\n{n} changed {files} committed: name the ones to send (`lorewright status` lists them)"
+        ));
+    }
+    Ok(out)
 }
 
 fn run_settle(cx: &CommandCx, args: &[String]) -> Result<String, String> {
@@ -543,7 +554,6 @@ fn list_clashes(cx: &CommandCx, open: &[Clash]) -> Result<String, String> {
     Ok(out)
 }
 
-/// A round in a line, and where to go back to.
 /// A script reads the exit code: 1 when something couldn't come in or go out.
 fn tell_scripts(cx: &CommandCx, rep: &Report) {
     if !rep.waiting.is_empty() {
@@ -551,6 +561,7 @@ fn tell_scripts(cx: &CommandCx, rep: &Report) {
     }
 }
 
+/// A round in a line, and where to go back to.
 fn said(rep: &Report) -> String {
     let mut out = rep.line();
     if let Some(r) = &rep.safety_ref {

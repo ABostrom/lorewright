@@ -260,12 +260,14 @@ fn moved(vault: &Vault, node: &Obj, pairs: &[(&str, &str)]) -> Option<String> {
     let Kind::File(file, _) = node.kind() else {
         return None;
     };
-    // `vault` is from before the change, where the old path still is.
-    let Leads::Note(i) = leads(vault, file) else {
-        return None;
-    };
-    let old = vault.notes[i].rel.as_str();
-    let (_, new) = pairs.iter().find(|(from, _)| *from == old)?;
+    // `vault` may be from before the change or, in a package, from after it, where the old path is gone. So
+    // the path itself is looked for first, and then the note of that name.
+    let own = from_notes(vault, file);
+    let went = |old: &str| pairs.iter().find(|(from, _)| *from == old);
+    let (_, new) = went(own).or_else(|| match leads(vault, file) {
+        Leads::Note(i) => went(&vault.notes[i].rel),
+        _ => None,
+    })?;
     let docs = vault.docs != vault.root && file.starts_with("docs/");
     Some(if docs {
         format!("docs/{new}")
