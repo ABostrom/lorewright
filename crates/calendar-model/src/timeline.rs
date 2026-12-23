@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 use lorewright_core::fm::list_items;
 use lorewright_core::note::{Note, links, scalar};
 
+pub mod limits;
+
 /// Where a vault keeps its calendar, from the repo root.
 pub const CALENDAR: &str = ".lorewright/calendar.toml";
 
@@ -345,6 +347,8 @@ enum Read {
         lo: f64,
         hi: f64,
         around: bool,
+        /// How much of a year each names: 1 for a whole year, less for a month or a day.
+        grain: f64,
         text: String,
     },
     /// A part of an age (fractions of it).
@@ -725,7 +729,7 @@ impl<'a> Builder<'a> {
                 })
             }
             (_, [first, more @ ..]) => {
-                let (lo, hi) = self.years(age, first, more)?;
+                let (lo, hi, grain) = self.years(age, first, more)?;
                 let text = if (hi - lo).abs() < 1e-9 && !around {
                     self.world(lo)
                 } else if (hi - lo).abs() < 1e-9 {
@@ -746,6 +750,7 @@ impl<'a> Builder<'a> {
                     lo,
                     hi,
                     around: around || hi > lo,
+                    grain,
                     text,
                 })
             }
@@ -753,8 +758,9 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// `450`, `400s`, `450 Elderfall 14`, `450 14 Elderfall` in an age (or on the absolute count).
-    fn years(&self, age: Option<usize>, first: &str, more: &[&str]) -> Result<(f64, f64), String> {
+    /// `450`, `400s`, `450 Elderfall 14`, `450 14 Elderfall` in an age (or on the absolute count): the
+    /// first and last it may be, and how much of a year each names.
+    fn years(&self, age: Option<usize>, first: &str, more: &[&str]) -> Result<(f64, f64, f64), String> {
         let (n0, n1) = if let Some(d) = first.strip_suffix('s')
             && let Some(n) = number(d)
         {
@@ -786,17 +792,22 @@ impl<'a> Builder<'a> {
             }
         };
         let (lo, hi) = (to_abs(n0)?, to_abs(n1)?);
-        let day = match more {
-            [] => 0.,
-            [m, d] | [d, m] if self.cal.month_named(m).is_some() && d.parse::<u32>().is_ok() => self
-                .cal
-                .day_frac(self.cal.month_named(m).unwrap(), d.parse().unwrap()),
+        let total = self.cal.year_days() as f64;
+        let (day, grain) = match more {
+            [] => (0., 1.),
+            [m, d] | [d, m] if self.cal.month_named(m).is_some() && d.parse::<u32>().is_ok() => {
+                let day = self
+                    .cal
+                    .day_frac(self.cal.month_named(m).unwrap(), d.parse().unwrap());
+                (day, 1. / total)
+            }
             [m] if self.cal.month_named(m).is_some() => {
-                self.cal.day_frac(self.cal.month_named(m).unwrap(), 1)
+                let k = self.cal.month_named(m).unwrap();
+                (self.cal.day_frac(k, 1), self.cal.months[k].days as f64 / total)
             }
             _ => return Err(format!("can't read '{first} {}' as a date", more.join(" "))),
         };
-        Ok((lo + day, hi + day))
+        Ok((lo + day, hi + day, grain))
     }
 
     /// A year (absolute) in the world's own words.
@@ -1002,7 +1013,9 @@ impl Timeline {
                 let Some((_, read)) = side else { return Ok(None) };
                 let read = read.clone()?;
                 Ok(Some(match read {
-                    Read::Years { lo, hi, around, text } => {
+                    Read::Years {
+                        lo, hi, around, text, ..
+                    } => {
                         let age = b
                             .ages
                             .iter()
@@ -1368,7 +1381,9 @@ impl Builder<'_> {
     /// Lay out a date that doesn't depend on other notes.
     fn simple(&self, r: Read) -> Option<Pos> {
         match r {
-            Read::Years { lo, hi, around, text } => Some(Pos {
+            Read::Years {
+                lo, hi, around, text, ..
+            } => Some(Pos {
                 u0: self.year_to_u(lo),
                 u1: self.year_to_u(hi),
                 years: Some((lo, hi)),

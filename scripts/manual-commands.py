@@ -37,7 +37,7 @@ PLUGIN_NOTE = {
     "rpg": "RPG world pack", "vault-rules": "Vault rules", "gm-notes": "GM notes",
     "history": "History plugin", "tasks": "Task board",
     "system-map": "System map", "conversations": "Conversations", "whiteboard": "Whiteboard",
-    "beliefs": "Beliefs",
+    "beliefs": "Beliefs", "continuity": "Continuity",
 }
 GROUP = {
     "get": "read", "outline": "read", "context": "read", "stats": "read", "history": "read",

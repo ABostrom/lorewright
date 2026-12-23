@@ -8,6 +8,7 @@
 //!
 //! A copy from the Microsoft Store is the Store's to update, and never asks GitHub.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI16, Ordering};
 
@@ -45,9 +46,26 @@ fn place() -> Option<VelopackLocatorConfig> {
     None
 }
 
+/// Whether `exe` is from the zip, which has an empty `.portable` beside the folder the program is in.
+/// Velopack would update such a copy too, but whoever unzips one has chosen its version and its place,
+/// and the manual and PRIVACY.md say that it asks nobody.
+fn unzipped(exe: &Path) -> bool {
+    exe.ancestors()
+        .skip(1)
+        .take(2)
+        .any(|dir| dir.join(".portable").is_file())
+}
+
+fn is_unzipped() -> bool {
+    std::env::current_exe().is_ok_and(|exe| unzipped(&exe))
+}
+
 /// Must run before anything else: Velopack's install and update hooks call the program and expect it
 /// to exit quickly, and an update already downloaded is applied.
 pub fn start() {
+    if is_unzipped() {
+        return;
+    }
     let mut app = velopack::VelopackApp::build();
     if let Some(at) = place() {
         app = app.set_locator(at);
@@ -108,6 +126,9 @@ pub enum Check {
 pub fn check() -> Check {
     if from_store() {
         return Check::Store;
+    }
+    if is_unzipped() {
+        return Check::NotInstalled;
     }
     let um = match manager_for(REPO) {
         Ok(um) => um,
@@ -170,5 +191,22 @@ pub fn restart() {
         && let Err(e) = um.apply_updates_and_restart(asset)
     {
         log::warn!("couldn't apply the update: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_from_the_zip_is_left_as_it_is() {
+        let root = std::env::temp_dir().join(format!("lw-unzipped-{}", std::process::id()));
+        let exe = root.join("current").join("Lorewright.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        // An installed copy has the same folders without the mark.
+        assert!(!unzipped(&exe));
+        std::fs::write(root.join(".portable"), "").unwrap();
+        assert!(unzipped(&exe));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
