@@ -326,6 +326,8 @@ fn contracts(&self) -> Vec<Contract> {
 }
 ```
 
+![The note of a house, with a table of its members under the text](images/house-members.webp)
+
 `seat.vault` holds only what the reader may see. Draw nothing when there is nothing to show.
 
 A trait can carry such blocks, and Dataview queries, for every note of its kind: `[[views]]` in its

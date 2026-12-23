@@ -27,7 +27,7 @@ pub fn spec() -> PanelSpec {
     PanelSpec::new(ROLE, "Table", Dock::Centre, &make)
         .tip("Notes in a table, edited like a spreadsheet")
         .icon("table")
-        .takes(Takes::new("in a table", "Edit these notes in a table"))
+        .takes(Takes::new("in table", "Edit these notes in a table"))
         .block(LANG)
         .keys(&[
             ("ctrl-z", "undo"),
