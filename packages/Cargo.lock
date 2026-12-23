@@ -734,7 +734,9 @@ name = "lorewright-conversations"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-drawing",
  "lorewright-knowledge-api",
+ "lorewright-panel",
  "lorewright-plugin",
  "serde",
  "serde_json",

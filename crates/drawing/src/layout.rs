@@ -399,6 +399,78 @@ fn stop_at(points: &mut Vec<Point>, to: &Rect) {
     points.extend(edge);
 }
 
+/// A line's bends, leaving a box in the middle of the side that faces the way lines go and coming in at the
+/// middle of the other. The layout aims straight at a box's middle, and where the next box along is far
+/// up or down, that line would run behind the ones between; this one does its climbing between the ranks.
+pub fn through_the_gaps(
+    points: &[Point],
+    from: Option<Rect>,
+    to: Option<Rect>,
+    way: Way,
+    boxes: &[Rect],
+) -> Vec<Point> {
+    let sideways = matches!(way, Way::Right | Way::Left);
+    let along = |r: Rect| if sideways { (r.x0, r.x1) } else { (r.y0, r.y1) };
+    let forward = match (from, to) {
+        (Some(a), Some(b)) => along(a).1 < along(b).0,
+        _ => true,
+    };
+    let [_, bends @ .., _] = points else {
+        return points.to_vec();
+    };
+    // One that goes back, round a circle, is left as it is.
+    let (Some(first), Some(last), true) = (bends.first(), bends.last(), forward) else {
+        return points.to_vec();
+    };
+    let point = |along: f64, across: f64| match sideways {
+        true => Point { x: along, y: across },
+        false => Point { x: across, y: along },
+    };
+    let middle = |r: Rect| match sideways {
+        true => (r.y0 + r.y1) / 2.,
+        false => (r.x0 + r.x1) / 2.,
+    };
+    let deep = |p: &Point| if sideways { p.x } else { p.y };
+    if let (Some(a), Some(b)) = (from, to) {
+        // One climb will do where nothing is in the way.
+        for at in [deep(last), deep(first)] {
+            let one = vec![
+                point(along(a).1, middle(a)),
+                point(at, middle(a)),
+                point(at, middle(b)),
+                point(along(b).0, middle(b)),
+            ];
+            let others = boxes.iter().filter(|r| **r != a && **r != b);
+            if !others.clone().any(|r| crosses(&one, r)) {
+                return one;
+            }
+        }
+    }
+    // The first and last bends are half way to the next rank: where to climb.
+    let mut out = match from {
+        Some(a) => vec![point(along(a).1, middle(a)), point(deep(first), middle(a))],
+        None => vec![points[0], *first],
+    };
+    if bends.len() > 2 {
+        out.extend(&bends[1..bends.len() - 1]);
+    }
+    out.extend(match to {
+        Some(b) => [point(deep(last), middle(b)), point(along(b).0, middle(b))],
+        None => [*last, points[points.len() - 1]],
+    });
+    out
+}
+
+/// Whether a line with only level and upright stretches comes to a box, or too near it.
+fn crosses(line: &[Point], r: &Rect) -> bool {
+    const NEAR: f64 = 6.;
+    line.windows(2).any(|w| {
+        let (x0, x1) = (w[0].x.min(w[1].x), w[0].x.max(w[1].x));
+        let (y0, y1) = (w[0].y.min(w[1].y), w[0].y.max(w[1].y));
+        x0 < r.x1 + NEAR && x1 > r.x0 - NEAR && y0 < r.y1 + NEAR && y1 > r.y0 - NEAR
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

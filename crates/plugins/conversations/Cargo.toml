@@ -7,6 +7,8 @@ license.workspace = true
 
 [dependencies]
 lorewright-core = { path = "../../core" }
+lorewright-drawing = { path = "../../drawing" }
+lorewright-panel = { path = "../../panel" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-knowledge-api = { path = "../knowledge/api" }
 serde.workspace = true

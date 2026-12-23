@@ -1,20 +1,16 @@
 //! `conversations` lists them, and `conversation` reads one, says what everybody learns from it, or
 //! starts a new one.
 
-use lorewright_core::fm::{self, as_link};
-use lorewright_core::ops::Ops;
 use lorewright_plugin::clap::{self, CommandFactory, Parser, Subcommand};
-use lorewright_plugin::{Args, Command, CommandCx, Effect, config, find_note};
+use lorewright_plugin::{Args, Command, CommandCx, Effect};
 use serde_json::json;
 
 use crate::hear::{self, Beat, CONVERSATION, Claims, Conversation, Here, Learnt, Line, Person, Told};
+use crate::write::start;
 
 type Res = Result<String, String>;
 
 const GROUP: &str = "Conversations";
-
-/// Where new ones go in a vault that has none and doesn't say.
-const FOLDER: &str = "Conversations";
 
 pub const RECIPES: &str = "\
 lorewright conversation read \"The Memorial Supper\"                  # every line, and who hears it
@@ -206,67 +202,7 @@ fn person<'a>(cx: &CommandCx, c: &'a Conversation, who: &str) -> Result<&'a Pers
     }
 }
 
-/// Somebody or somewhere, as a link when the vault has a note for them.
-fn named(ops: &Ops, name: &str) -> String {
-    match find_note(ops.vault(), name) {
-        Ok(i) => as_link(&ops.vault().notes[i].stem),
-        Err(_) => name.trim().to_string(),
-    }
-}
-
-/// Put somebody in a list of links. A cook with no note is only a name there: a link would be a broken one.
-fn put(ops: &mut Ops, note: &str, field: &str, name: &str) -> Result<(), String> {
-    let name = named(ops, name);
-    if name.starts_with("[[") {
-        return ops.add(note, field, &[name]);
-    }
-    if let Some(text) = fm::add_item(&ops.text(note)?, field, &name) {
-        ops.tx_mut().write(note, text);
-    }
-    Ok(())
-}
-
-fn start(
-    ops: &mut Ops,
-    title: &str,
-    present: &[String],
-    listening: &[String],
-    location: Option<&str>,
-    part: &str,
-) -> Result<(), String> {
-    let set = config::of(crate::ID).text("folder").unwrap_or_default();
-    let usual = ops.usual_folder(CONVERSATION);
-    let folder = [set.as_str(), &usual, FOLDER]
-        .into_iter()
-        .find(|f| !f.trim().is_empty())
-        .unwrap_or(FOLDER);
-    let typed = ops.schema().is_some_and(|s| s.traits.contains_key(CONVERSATION));
-    let traits = if typed {
-        vec![CONVERSATION.to_string()]
-    } else {
-        Vec::new()
-    };
-    let note = ops.create(&traits, title, folder, &[])?;
-    if !typed {
-        ops.add(&note, "components", &[CONVERSATION.into()])?;
-    }
-    for (field, who) in [("present", present), ("listening", listening)] {
-        for name in who {
-            put(ops, &note, field, name)?;
-        }
-    }
-    if let Some(place) = location {
-        let place = named(ops, place);
-        ops.set(&note, "location", [place])?;
-    }
-    if config::of(crate::ID).flag("private") {
-        ops.set(&note, "publish", ["false"])?;
-    }
-    let title = &ops.note(&note)?.stem;
-    ops.set_body(&note, &format!("# {title}\n\n## {}\n\n", part.trim()))
-}
-
-fn count(n: usize, what: &str) -> String {
+pub fn count(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
@@ -280,7 +216,7 @@ fn endings(c: &Conversation) -> usize {
     c.parts.iter().filter(ends).count()
 }
 
-fn size(c: &Conversation) -> String {
+pub fn size(c: &Conversation) -> String {
     let (parts, lines) = (count(c.parts.len(), "part"), count(lines(c), "line"));
     format!("{parts}, {lines}, {}", count(endings(c), "ending"))
 }

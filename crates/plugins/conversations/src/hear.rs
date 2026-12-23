@@ -160,6 +160,12 @@ pub fn all(v: &Vault) -> impl Iterator<Item = usize> {
     (0..v.notes.len()).filter(|&i| v.notes[i].is_a(CONVERSATION))
 }
 
+/// Take a conversation's text apart: `stem` is its note's name.
+pub fn script(v: &Vault, stem: &str, body: &str) -> Script {
+    let talks = |name: &str| find(v, name).is_some_and(|i| v.notes[i].is_a(CONVERSATION));
+    read::read(stem, body, talks)
+}
+
 /// The vault's claims, for as many conversations as are looked at.
 #[derive(Default)]
 pub struct Claims(HashMap<String, Claim>);
@@ -227,10 +233,9 @@ struct Room<'a> {
 impl<'a> Room<'a> {
     fn new(vault: &'a Vault, note: usize, claims: &Claims) -> Room<'a> {
         let n = &vault.notes[note];
-        let talks = |name: &str| find(vault, name).is_some_and(|i| vault.notes[i].is_a(CONVERSATION));
         let mut room = Room {
             vault,
-            script: read::read(&n.stem, &n.body, talks),
+            script: script(vault, &n.stem, &n.body),
             cast: Vec::new(),
             begin: Vec::new(),
             acts: Vec::new(),

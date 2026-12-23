@@ -7,6 +7,7 @@ use lorewright_conversations::CONVERSATIONS;
 use lorewright_core::visibility::{Trust, cut};
 use lorewright_core::{Schema, Vault, check};
 use lorewright_knowledge::KNOWLEDGE;
+use lorewright_panel::{Driver, Request};
 use lorewright_plugin::{CommandCx, Plugin, Plugins, Settings};
 use serde_json::Value as Json;
 
@@ -314,4 +315,311 @@ fn a_new_one_has_its_people_and_stays_private() {
         .try_run(&["conversation", "read", "Carrow Top"], false)
         .unwrap_err();
     assert!(err.contains("not a conversation"), "{err}");
+}
+
+// The board.
+
+fn board(w: &World) -> Driver {
+    let spec = CONVERSATIONS.panels().remove(0);
+    let schema = Schema::load(&w.root().join(".types")).unwrap();
+    let mut d = Driver::open(spec.make, Vault::open(w.root()).unwrap(), Some(schema));
+    d.open_note("The Memorial Supper");
+    d
+}
+
+/// Work on the board with the plugins on.
+fn on_the_board(w: &World, f: impl FnOnce(&World, &mut Driver)) {
+    w.on(vec![&KNOWLEDGE, &CONVERSATIONS], |_, _| f(w, &mut board(w)));
+}
+
+/// The key of what has these words on the board.
+fn key(d: &Driver, words: &str) -> String {
+    let all = d.shapes("board");
+    let found = all.iter().find(|s| s.text.contains(words));
+    found
+        .unwrap_or_else(|| panic!("no '{words}' on the board"))
+        .key
+        .clone()
+}
+
+fn body(d: &Driver) -> String {
+    let all = &d.vault().notes;
+    all.iter()
+        .find(|n| n.stem == "The Memorial Supper")
+        .unwrap()
+        .body
+        .clone()
+}
+
+/// Make the changes that were asked for, in the folder, as the app does.
+fn make(w: &World, d: &mut Driver) {
+    for asked in d.asked() {
+        if let Request::Change { key, change, .. } = asked {
+            for e in &change.edits {
+                let file = w.root().join("docs").join(&e.rel);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, e.after.as_ref().unwrap()).unwrap();
+            }
+            d.change_vault(Vault::open(w.root()).unwrap());
+            d.done(&key, Ok(""));
+        }
+    }
+}
+
+fn save(w: &World, d: &mut Driver) {
+    d.click("save");
+    make(w, d);
+}
+
+#[test]
+fn the_board_has_a_card_for_each_part_and_an_arrow_for_each_choice() {
+    on_the_board(&supper(), |_, d| {
+        let shapes = d.shapes("board");
+        assert_eq!(
+            shapes.iter().filter(|s| s.props.get("arrow").is_some()).count(),
+            4
+        );
+        for words in [
+            "The toast",
+            "To those the rotten oak took from us.",
+            "The gate was rotten · lie",
+            "Ends here",
+        ] {
+            assert!(shapes.iter().any(|s| s.text == words), "{words}");
+        }
+        // Tobias goes as the last part opens, so it doesn't also say that he leaves.
+        assert!(shapes.iter().any(|s| s.text == "Tobias has left ·"));
+        assert!(!shapes.iter().any(|s| s.text.contains("leaves")));
+        // No card lies on another.
+        let cards: Vec<_> = shapes
+            .iter()
+            .filter(|s| s.kind == "rect" && s.key.starts_with("part:"))
+            .collect();
+        assert_eq!(cards.len(), 4);
+        for (i, a) in cards.iter().enumerate() {
+            for b in &cards[i + 1..] {
+                let apart = |f: fn(&lorewright_panel::Point) -> f64| {
+                    f(&a.points[1]) <= f(&b.points[0]) || f(&b.points[1]) <= f(&a.points[0])
+                };
+                assert!(apart(|p| p.x) || apart(|p| p.y));
+            }
+        }
+        assert!(d.shows("4 parts · 8 lines · 1 ending"), "{:?}", d.words());
+    });
+}
+
+#[test]
+fn a_line_chosen_says_who_hears_it() {
+    on_the_board(&supper(), |_, d| {
+        let line = key(d, "Have those books");
+        d.click_shape("board", &line);
+        for words in [
+            "The line",
+            "Hears it",
+            "spoken to",
+            "hidden",
+            "there, but it's quiet",
+        ] {
+            assert!(d.shows(words), "{words}: {:?}", d.words());
+        }
+        // A form nobody typed in is out of the way again.
+        d.click(&line.replace("line", "edit"));
+        assert!(d.find("form:words").is_some());
+        d.set("hear", "Wren Marrin");
+        assert!(d.find("form:words").is_none());
+        d.set("hear", "*");
+        // A choice leads on to its part.
+        let way = key(d, "→ Press him");
+        d.click_shape("board", &way);
+        assert!(d.shows("Add a choice"));
+        assert!(d.shows("Press him about the books"));
+    });
+}
+
+#[test]
+fn heard_as_one_of_them_it_keeps_what_they_miss_from_them() {
+    on_the_board(&supper(), |_, d| {
+        d.set("hear", "Wren Marrin");
+        let texts: Vec<String> = d.shapes("board").iter().map(|s| s.text.clone()).collect();
+        assert!(texts.iter().any(|t| t == "Wren can't hear this"), "{texts:?}");
+        for secret in ["Have those books", "Tobias wants the gate", "travellers"] {
+            assert!(!texts.iter().any(|t| t.contains(secret)), "{secret}");
+        }
+        for words in ["Learns", "Says", "Misses", "There in every part"] {
+            assert!(d.shows(words), "{words}: {:?}", d.words());
+        }
+        // Tobias isn't there for the end, and the card stays in its place.
+        d.set("hear", "Tobias Quill");
+        assert!(d.shows("There in 3 of 4 parts"), "{:?}", d.words());
+        assert!(
+            d.shapes("board")
+                .iter()
+                .any(|s| s.text == "Tobias isn't there for this")
+        );
+    });
+}
+
+#[test]
+fn a_line_is_changed_where_it_stands() {
+    on_the_board(&supper(), |w, d| {
+        let was = body(d);
+        let line = key(d, "My grandfather's books");
+        d.click_shape("board", &line);
+        d.click(&line.replace("line", "edit"));
+        // The name shows without its link, and keeps it.
+        assert_eq!(d.node("form:who").props.text("value"), Some("Wren Marrin"));
+        assert!(!d.panel().unsaved());
+        d.typing("form:words", "It was sound.\n\nI have it in writing.");
+        assert!(d.panel().unsaved());
+        save(w, d);
+        let want = was.replace(
+            "My grandfather's books say the oak was sound.",
+            "It was sound.\nI have it in writing.",
+        );
+        assert_eq!(body(d), want);
+        assert!(!d.panel().unsaved() && d.shows("The line"), "{:?}", d.words());
+    });
+}
+
+#[test]
+fn words_that_would_be_read_as_something_else_are_kept_to_put_right() {
+    on_the_board(&supper(), |w, d| {
+        let was = body(d);
+        let line = key(d, "My grandfather's books");
+        d.click_shape("board", &line);
+        d.click(&line.replace("line", "edit"));
+        d.typing("form:words", "Well.\n## And another thing");
+        save(w, d);
+        assert_eq!(body(d), was);
+        assert!(
+            d.shows("That would be read as something other"),
+            "{:?}",
+            d.words()
+        );
+        // Another note doesn't take the board away from it.
+        d.open_note("Carrow Top");
+        assert_eq!(
+            d.node("form:words").props.text("value"),
+            Some("Well.\n## And another thing")
+        );
+        d.click("cancel");
+        assert!(d.find("form:words").is_none());
+    });
+}
+
+#[test]
+fn a_part_and_a_line_in_it_by_somebody_new() {
+    on_the_board(&supper(), |w, d| {
+        let part = key(d, "Let it pass");
+        d.click_shape("board", &part);
+        d.click("add-part");
+        d.typing("form:name", "The cook comes in");
+        d.typing("form:label", "Ring for more wine");
+        save(w, d);
+        let text = body(d);
+        assert!(
+            text.contains("- [[#The cook comes in|Ring for more wine]]\n"),
+            "{text}"
+        );
+        assert!(text.trim_end().ends_with("## The cook comes in"), "{text}");
+
+        let part = key(d, "The cook comes in");
+        assert!(part.starts_with("part:"), "{part}");
+        d.click(&part.replace("part", "after"));
+        d.typing("form:who", "The cook");
+        d.typing("form:words", "There is none.");
+        save(w, d);
+        assert!(
+            body(d).contains("**The cook:** There is none."),
+            "{:?}",
+            d.words()
+        );
+        // Nobody had said the cook was there.
+        let note = d
+            .vault()
+            .notes
+            .iter()
+            .find(|n| n.stem == "The Memorial Supper")
+            .unwrap();
+        assert!(note.values("present").contains(&"The cook".to_string()));
+        // The line that was added is the one chosen, though the note's fields grew above it.
+        assert!(
+            d.shows("The line") && d.shows("There is none."),
+            "{:?}",
+            d.words()
+        );
+
+        let line = key(d, "There is none.");
+        d.click(&line.replace("line", "remove"));
+        make(w, d);
+        assert!(!body(d).contains("There is none."));
+    });
+}
+
+#[test]
+fn a_choice_back_and_the_script() {
+    on_the_board(&supper(), |w, d| {
+        let part = key(d, "After he has gone");
+        // The first with those words is a choice: the card's own name is its part's.
+        assert!(part.starts_with("way:"));
+        d.click_shape("board", &part);
+        let part = d
+            .shapes("board")
+            .iter()
+            .find(|s| s.text == "After he has gone")
+            .unwrap()
+            .key
+            .clone();
+        d.click(&part.replace("part", "choice"));
+        d.set("form:to", "The toast");
+        d.typing("form:label", "Raise it again");
+        save(w, d);
+        assert!(body(d).trim_end().ends_with("- [[#The toast|Raise it again]]"));
+        assert_eq!(
+            d.shapes("board")
+                .iter()
+                .filter(|s| s.props.get("arrow").is_some())
+                .count(),
+            5
+        );
+        d.set("mode", "script");
+        assert!(d.shows("→ Raise it again: The toast"), "{:?}", d.words());
+        let line = d
+            .tree()
+            .walk()
+            .find(|n| n.key.starts_with("line:"))
+            .unwrap()
+            .key
+            .clone();
+        d.click(&line);
+        assert!(d.shows("The line"));
+    });
+}
+
+#[test]
+fn with_none_open_it_lists_them_and_starts_one() {
+    let w = supper();
+    w.on(vec![&CONVERSATIONS], |v, _| {
+        let spec = CONVERSATIONS.panels().remove(0);
+        let schema = || Some(Schema::load(&w.root().join(".types")).unwrap());
+        let mut d = Driver::open(spec.make, Vault::open(&v.root).unwrap(), schema());
+        assert!(d.shows("The Memorial Supper"), "{:?}", d.words());
+        d.click("new");
+        d.typing("form:name", "Salt Talk");
+        save(&w, &mut d);
+        let new = d.vault().notes.iter().find(|n| n.stem == "Salt Talk").unwrap();
+        assert_eq!(new.value("publish"), Some("false"));
+        d.open_note("Salt Talk");
+        assert!(d.shapes("board").iter().any(|s| s.text == "Opening"));
+
+        // Shut and opened again, it is where it was, with no note open.
+        let saved = d.panel().save();
+        let again = Driver::reopen(
+            CONVERSATIONS.panels().remove(0).make,
+            saved,
+            Vault::open(w.root()).unwrap(),
+            schema(),
+        );
+        assert!(again.shows("Salt Talk") && again.shows("1 part · 0 lines · 1 ending"));
+    });
 }

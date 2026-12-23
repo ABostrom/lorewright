@@ -4,7 +4,7 @@ status: done
 area: "[[Writing and using plugins]]"
 id: conversations
 crate: crates/plugins/conversations
-kind: tool
+kind: view
 default: "off"
 panels: []
 commands:
@@ -83,6 +83,22 @@ tells:: [[The Drowning#^gate-opened]]
 
 Different ways can leave people knowing different things, so what somebody only learns on some of them is
 marked: `not on every way`. It follows every way through, however often the conversation goes round.
+
+## The board
+
+**Views**, then **Conversation**, shows the open note's conversation as a board: a card for each part, with who
+is there and what is said, and an arrow for each choice. What a line gives away is under it, red for a lie
+or something false and green for the truth. **Script** shows the same from top to bottom.
+
+- Click a line to see who hears it and who doesn't. Click a choice to go to the part it leads to.
+- **Hear it as** somebody, and the board has only what they hear. Beside it is what they learn, say and miss.
+- Double-click a line to edit it, or click it and press **Edit**. A line you add goes after the one chosen, or
+  at the end of the part. **Add a part** asks what the choice that leads to it is called.
+- Somebody new who speaks is added to `present`. For people who come and go, write `enters::`, `leaves::` and `listens::` lines in the note.
+
+It changes only the lines you change, and undo takes each change back.
+
+## On the command line
 
 [[lorewright conversation]] has `read` (every line and who hears it, or with `--as <who>` only what one of
 them gets), `learns` (what everybody knows by the end, and what they missed) and `new`.
