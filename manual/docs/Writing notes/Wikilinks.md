@@ -17,7 +17,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 `[[Note]]` links to the note called Note, wherever it lives. Case doesn't matter, and nor does
 how an accented letter is stored (a Mac may write it in a file's name as two characters). Where notes share a name, the
-one at the top of the vault comes first.
+one at the top of the vault comes first, then one in the linking note's own folder or below it.
 
 ## Details
 

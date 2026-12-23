@@ -309,15 +309,47 @@ impl Vault {
             .map(Target::Note)
     }
 
-    /// [`resolve`](Self::resolve) for a link in note `i`, whose folder `[[../Hills/Oak]]` starts from.
+    /// [`resolve`](Self::resolve) for a link in note `i`: `[[../Hills/Oak]]` starts from its folder, and
+    /// where notes share a name, one in that folder or below it is the one meant.
     pub fn resolve_from(&self, i: usize, target: &str) -> Option<Target> {
         let to = self.resolve(target);
         let relative = target.starts_with("./") || target.starts_with("../");
         if !relative || to == Some(Target::File) {
-            return to;
+            return match to {
+                Some(Target::Note(j)) if !target.contains(['/', '\\']) => {
+                    Some(Target::Note(self.nearest(i, j)))
+                }
+                _ => to,
+            };
         }
         let at = self.at_path(i, crate::note::stem_of(target), target);
         at.map(Target::Note)
+    }
+
+    /// The note that a bare link in note `i` means, of those with the name of `first`: one at the top of the
+    /// vault, then one in the folder of note `i` or below it, then `first`.
+    fn nearest(&self, i: usize, first: usize) -> usize {
+        let Some((folder, _)) = self.notes[i].rel.rsplit_once('/') else {
+            return first;
+        };
+        if !self.notes[first].rel.contains('/') {
+            return first;
+        }
+        let same = self.by_stem.get(&folded(&self.notes[first].stem));
+        let below = |j: usize| {
+            self.notes[j]
+                .rel
+                .strip_prefix(folder)
+                .is_some_and(|r| r.starts_with('/'))
+        };
+        let mut near: Vec<usize> = same
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|&j| below(j))
+            .collect();
+        near.sort_by_key(|&j| self.notes[j].rel.matches('/').count());
+        near.first().copied().unwrap_or(first)
     }
 
     /// Notes a frontmatter field links to.
@@ -535,7 +567,7 @@ impl Vault {
             return from_top;
         }
         if !top.contains('/') {
-            return hits.first().copied();
+            return hits.first().map(|&first| self.nearest(i, first));
         }
         let end = format!("/{top}");
         hits.iter().copied().find(|&j| rel(j).ends_with(&end))
@@ -853,6 +885,38 @@ mod resolve_tests {
         // However it came to be there.
         v.put("A/B/README.md", Some(""));
         assert_eq!(at(&v, "README"), "A/B/README.md");
+    }
+
+    #[test]
+    fn a_shared_name_means_the_one_nearby() {
+        let mut v = Vault::empty();
+        v.put_many([
+            ("Publish/Safety.md", Some("")),
+            ("Sync/More/Safety.md", Some("")),
+            ("Sync/Safety.md", Some("")),
+            ("Syncing/One.md", Some("[[Safety]] [x](Safety)")),
+            (
+                "Sync/One.md",
+                Some("[[Safety#Keys]] [x](Safety) [[Publish/Safety]]"),
+            ),
+        ]);
+        let to = |v: &Vault, rel: &str| {
+            let mut out = Vec::new();
+            v.each_linked(v.index_of(rel).unwrap(), |j| out.push(v.notes[j].rel.clone()));
+            out
+        };
+        assert_eq!(
+            to(&v, "Sync/One.md"),
+            ["Sync/Safety.md", "Publish/Safety.md", "Sync/Safety.md"]
+        );
+        assert_eq!(
+            to(&v, "Syncing/One.md"),
+            ["Publish/Safety.md", "Publish/Safety.md"]
+        );
+        v.put("Sync/Safety.md", None);
+        assert_eq!(to(&v, "Sync/One.md")[0], "Sync/More/Safety.md");
+        v.put("Safety.md", Some(""));
+        assert_eq!(to(&v, "Sync/One.md")[0], "Safety.md");
     }
 
     #[test]
