@@ -9,7 +9,7 @@ use gpui_kit::*;
 use super::board::{Board, Button, Spot};
 use super::camera::Space;
 use super::geom::{self, P, Rect};
-use super::shape::{Ends, Item, Kind, Label, Layer, Map, PAPER, Placed, SMALLEST_TEXT, Shift};
+use super::shape::{Ends, Item, Kind, Label, Layer, Map, PAPER, Picture, Placed, SMALLEST_TEXT, Shift};
 use super::{Canvas, Host, mods};
 
 /// How far past the edges labels still make room for each other, so that they don't blink as they
@@ -135,13 +135,18 @@ impl Element for Scene {
 
             let images = pictures
                 .into_iter()
-                .filter_map(|(spot, (name, blob), r, opacity)| {
-                    let source = host.picture(&name, blob, cx)?;
+                .filter_map(|(spot, p, r, opacity)| {
+                    let source = host.picture(&p.name, p.blob, cx)?;
                     let (w, h) = (px(r.w() as f32), px(r.h() as f32));
                     let mut picture = img(source)
                         .w(w)
                         .h(h)
-                        .object_fit(ObjectFit::Fill)
+                        // Without it, the picture's own proportion wins over the height.
+                        .aspect_ratio((r.w().max(1.) / r.h().max(1.)) as f32)
+                        .object_fit(match p.contain {
+                            true => ObjectFit::Contain,
+                            false => ObjectFit::Fill,
+                        })
                         .opacity(opacity)
                         .into_any_element();
                     picture.layout_as_root(size(w, h).map(AvailableSpace::Definite), window, cx);
@@ -245,17 +250,17 @@ fn pin_at(point: P, [w, h]: P, at: Option<&str>, view: &Rect) -> P {
 }
 
 /// The images on screen: which picture each shows, and where it goes.
-fn pictures(board: &Board) -> Vec<(Spot, (SharedString, bool), Rect, f32)> {
+fn pictures(board: &Board) -> Vec<(Spot, Picture, Rect, f32)> {
     let view = whole(board.bounds);
     let mut out = Vec::new();
     for (l, layer, map) in board.shown() {
         for (i, item) in layer.items.iter().enumerate() {
-            if let Kind::Image(name, blob) = &item.kind
+            if let Kind::Image(picture) = &item.kind
                 && board.draws(item)
                 && let Some(Placed::Box(r)) = item.place(&map, board.shift(layer, item))
                 && r.touches(&view)
             {
-                out.push(((l, i), (name.clone(), *blob), r, seen(board, item)));
+                out.push(((l, i), picture.clone(), r, seen(board, item)));
             }
         }
     }

@@ -73,8 +73,9 @@ pub const SHAPES: &[(&str, &[&str])] = &[
             "anchor", "dx", "dy", "strong", "italic", "halo", "cull", "width", "wrap",
         ],
     ),
-    // Two corners; `path` or `blob` as for the image widget.
-    ("image", &["path", "blob"]),
+    // Two corners; `path` or `blob` as for the image widget. `fit`: `fill` (stretched to the corners, the
+    // default) or `contain` (whole and in proportion, in the middle of them).
+    ("image", &["path", "blob", "fit"]),
     // A square grip for editing. With `of` and `vertex` it holds that point of another shape,
     // which follows while it is dragged.
     ("handle", &["of", "vertex"]),
@@ -207,7 +208,9 @@ pub fn handle(at: Point) -> Shape {
 ///
 /// Its props: `zoom` says which axes the wheel zooms (`both`, `x`, `y`, `none`); with one, the other
 /// is in pixels and scrolls, and otherwise one scale serves both. `min-zoom` and `max-zoom` are times the first view. `pan`: `both`, `x`, `y`, `none`.
-/// `keep-inside`: never scroll past the edges. `inset-left`, `inset-top`, `inset-right` and
+/// `keep-inside`: never scroll past the edges. `steady`: once the user has clicked on it or moved it,
+/// another size of the canvas leaves what it shows where it is on screen, so that something opening
+/// beside it at a click doesn't move what the second click is for. `inset-left`, `inset-top`, `inset-right` and
 /// `inset-bottom`: pixels at that side which rulers cover, so the first view, `keep-inside`,
 /// [`crate::Cx::show`], Tab and the names of long bars keep clear of them. `pick`: what dragging bare canvas does, `pan` (as
 /// without it), `box` (choose shapes) or `draw` (sends [`crate::Event::Dragged`] with no key).

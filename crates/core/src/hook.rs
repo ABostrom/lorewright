@@ -95,8 +95,13 @@ pub const NOTE_SAVED: &str = "note.saved";
 /// data kept by note name. `files` is the old path, then the new one ([`HookCx::renamed`]). Unlike
 /// the other events, the edits made here join the rename's own change, so they show in its diff
 /// and one undo takes back both. `vault` is still the vault from before the change; read through
-/// the `Ops` for what is staged. Moving a note to another folder keeps its name, so doesn't fire.
+/// the `Ops` for what is staged. Moving a note to another folder keeps its name, so doesn't fire
+/// ([`NOTE_MOVED`] does).
 pub const NOTE_RENAMED: &str = "note.renamed";
+/// Event as notes are moved to other folders, one by one or many at once, for data that names a note by
+/// its path. `files` is the old and the new path of each in turn ([`HookCx::moved`]). The rest is as at
+/// [`NOTE_RENAMED`].
+pub const NOTE_MOVED: &str = "note.moved";
 /// Pipeline over a note body's Markdown before it becomes HTML (website, exports, handouts).
 pub const RENDER_BODY: &str = "render.body";
 /// The core's own points, in roughly the order a run meets them. Plugins add theirs
@@ -149,6 +154,11 @@ pub const POINTS: &[Point] = &[
         NOTE_RENAMED,
         Kind::Event,
         "as a note is renamed (files: old path, new path): edits here join the same change",
+    ),
+    Point::new(
+        NOTE_MOVED,
+        Kind::Event,
+        "as notes are moved to other folders (files: old path, new path, for each): edits here join the same change",
     ),
     Point::new(
         NOTE_BEFORE_SAVE,
@@ -291,6 +301,14 @@ impl<'a> HookCx<'a> {
             file.strip_suffix(".md").unwrap_or(file)
         };
         (self.point == NOTE_RENAMED).then(|| (stem(old), stem(new)))
+    }
+
+    /// The old and new path of each note at [`NOTE_MOVED`] and [`NOTE_RENAMED`]; none at any other point.
+    pub fn moved(&self) -> impl Iterator<Item = (&'a str, &'a str)> {
+        let there = [NOTE_MOVED, NOTE_RENAMED].contains(&self.point);
+        let files: &'a [String] = if there { self.files } else { &[] };
+        let pairs = files.as_chunks().0.iter();
+        pairs.map(|[old, new]| (old.as_str(), new.as_str()))
     }
 
     /// The answer of a gate that broke: reported, then refused or let through as it declared.
