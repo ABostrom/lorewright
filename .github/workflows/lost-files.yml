@@ -1,4 +1,4 @@
-# TEMPORARY: can one copy of Lorewright lose program files because of another, or of its own updater?
+# TEMPORARY: can the commands or the app remove Lorewright's own program files?
 name: lost-files
 on:
   push:
@@ -10,65 +10,63 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [beside, self-alone, self-held, self-cli, newest]
+        n: [1, 2, 3, 4]
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          CASE: ${{ matrix.case }}
         run: |
           $ErrorActionPreference = 'Continue'
-          function Get-One($tag, $what) { gh release download $tag -R $env:GITHUB_REPOSITORY -p $what -O "$tag-$what" ; "$PWD\$tag-$what" }
-          function Unzip($tag, $to) { Expand-Archive (Get-One $tag 'Lorewright-win-Portable.zip') $to }
-          function Files($at) { Get-ChildItem $at -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($at.Length + 1) + ' ' + $_.Length } | Sort-Object }
-          function Show($name, $at) {
-            $now = Files $at
-            Write-Host "== $name ($(Get-Date -Format HH:mm:ss)): $($now.Count) files, version $(([xml](Get-Content "$at\current\sq.version" -ErrorAction SilentlyContinue)).package.metadata.version)"
-            if ($script:last[$at]) { Compare-Object $script:last[$at] $now | ForEach-Object { "   $($_.SideIndicator) $($_.InputObject)" } | Select-Object -First 90 }
-            $script:last[$at] = $now
-            Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '*orewright*' -or $_.Name -eq 'Update.exe' } | ForEach-Object { "   running: $($_.ProcessId) $($_.ExecutablePath) $($_.CommandLine)" }
-          }
-          function Wait-Package($at) { foreach ($i in 1..120) { if (Get-ChildItem "$at\packages\*-full.nupkg" -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch $script:from }) { break }; Start-Sleep 1 }; Get-ChildItem "$at\packages" -Force -ErrorAction SilentlyContinue | ForEach-Object { "   package: $($_.Name) $($_.Length)" } }
-          function Stop-Mine($at) { Get-Process | Where-Object { $_.Path -like "$at\*" } | Stop-Process -Force; Start-Sleep 2 }
-          $last = @{}
-          $two = 'C:\try\copy'
-          $home1 = "$env:LOCALAPPDATA\Lorewright"
+          gh release download v2.0.34-pre.180 -R $env:GITHUB_REPOSITORY -p Lorewright-win-Setup.exe
+          Start-Process ./Lorewright-win-Setup.exe --silent -Wait; Start-Sleep 4
+          Get-Process Lorewright -ErrorAction SilentlyContinue | Stop-Process -Force
+          gh release download v2.0.37-pre.183 -R $env:GITHUB_REPOSITORY -p Lorewright-win-Portable.zip
+          git config --global user.name Tester; git config --global user.email tester@example.com
+          # Windows writes down which program deletes what.
+          auditpol /set /subcategory:"{0CCE921D-69AE-11D9-BED3-505054503030}" /success:enable
           New-Item -ItemType Directory C:\try | Out-Null
-
-          if ($env:CASE -in 'beside', 'newest') {
-            $from = '2\.0\.34'
-            Start-Process (Get-One 'v2.0.34-pre.180' 'Lorewright-win-Setup.exe') --silent -Wait
-            Start-Sleep 5; Stop-Mine $home1
-            Unzip 'v2.0.37-pre.183' $two
-            Show 'installed 2.0.34' $home1; Show 'copy 2.0.37' $two
-            Start-Process "$two\current\Lorewright.exe"; Start-Sleep 15
-            Show 'copy after its first start' $two
-            Start-Process "$home1\current\Lorewright.exe"
-            if ($env:CASE -eq 'beside') { Wait-Package $home1 } else { Start-Sleep 20 }
-            Show 'installed, running beside it' $home1; Show 'copy' $two
-            Stop-Mine $home1
-            Start-Process "$home1\Lorewright.exe"; Start-Sleep 30
-            Show 'installed after starting again' $home1; Show 'copy' $two
-            Stop-Mine $two; Start-Process "$two\Lorewright.exe"; Start-Sleep 20
-            & "$two\current\lorewright-cli.exe" --version
-            Show 'copy after starting again' $two
-          } else {
-            $from = '2\.0\.36'
-            Unzip 'v2.0.36-pre.182' $two
-            Show 'copy 2.0.36' $two
-            Start-Process "$two\current\Lorewright.exe"
-            Wait-Package $two
-            Show 'copy, left running' $two
-            Stop-Mine $two
-            if ($env:CASE -eq 'self-held') { $held = [IO.File]::Open("$two\current\packages\tables\plugin.toml", 'Open', 'Read', 'Read') }
-            if ($env:CASE -eq 'self-cli') { Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 300' -WorkingDirectory "$two\current\packages" }
-            Start-Process "$two\current\Lorewright.exe"
-            foreach ($i in 1..12) { Start-Sleep 5; Show "copy, $($i * 5) s after starting again" $two }
-            Stop-Mine $two
-            Show 'copy at the end' $two
+          $acl = Get-Acl C:\try -Audit
+          $acl.AddAuditRule([Security.AccessControl.FileSystemAuditRule]::new('Everyone', 'Delete,DeleteSubdirectoriesAndFiles', 'ContainerInherit,ObjectInherit', 'None', 'Success'))
+          Set-Acl C:\try $acl
+          wevtutil sl Security /ms:209715200
+          $lost = 0
+          foreach ($round in 1..5) {
+            $t = "C:\try\r$round"; $c = "$t\portable"; $cli = "$c\current\lorewright-cli.exe"
+            New-Item -ItemType Directory $t | Out-Null
+            & 'C:\Program Files\Git\usr\bin\unzip.exe' -q Lorewright-win-Portable.zip -d $c
+            $before = (Get-ChildItem $c -Recurse -File -Force).FullName | Where-Object { $_ -notmatch 'packages' }
+            New-Item -ItemType Directory $t\one | Out-Null
+            Push-Location $t\one
+            & $cli init | Out-Null; git init -q -b main
+            foreach ($n in 'Millford', 'Greyvale', 'Ash', 'Kell') { & $cli new region $n | Out-Null; Add-Content (Get-ChildItem -Recurse "$n.md").FullName "A quiet place." }
+            git add -A; git commit -qm start; git clone -q --bare . $t\hub.git; git remote add origin $t\hub.git; git fetch -q; git branch -q -u origin/main
+            git clone -q $t\hub.git $t\two
+            foreach ($x in 'one', 'two') { $f = (Get-ChildItem $t\$x -Recurse Millford.md).FullName; (Get-Content $f -Raw).Replace('A quiet place.', "A place for $x.") | Set-Content $f -NoNewline; git -C $t\$x commit -qam $x }
+            git -C $t\two push -q
+            # The commands and the app at once, as it was.
+            $busy = Start-Job { param($cli, $at) Set-Location $at; foreach ($i in 1..12) { & $cli check --summary; & $cli query region; & $cli set Kell status draft; & $cli rename Ash "Ash$i"; & $cli undo; & $cli site --out "$at-site"; & $cli stats } } -ArgumentList $cli, "$t\one"
+            foreach ($i in 1..3) {
+              $p = Start-Process "$c\current\Lorewright.exe" "$t\one" -PassThru; Start-Sleep 9; $null = $p.CloseMainWindow()
+              if (-not $p.WaitForExit(5000)) { $p.Kill() }
+            }
+            Receive-Job $busy -Wait 2>&1 | Select-Object -Last 3
+            git commit -qam more 2>&1 | Out-Null
+            foreach ($a in @('check', '--summary'), @('status'), @('sync'), @('settle'), @('sync'), @('settle', '--mine'), @('sync')) { "-- $a"; & $cli @a 2>&1 | Select-Object -Last 4 }
+            Pop-Location
+            Start-Sleep 12
+            $gone = $before | Where-Object { -not (Test-Path -LiteralPath $_) }
+            "== round ${round}: $($before.Count) files besides the packages, gone: $($gone -join ', ')"
+            if ($gone) { $lost++ }
           }
-          Write-Host '---- logs'
-          Get-ChildItem $two, $home1, $env:TEMP, $env:APPDATA\Lorewright, C:\try -Filter *.log -Recurse -Force -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'elopack|orewright' } | ForEach-Object { "---- $($_.FullName)"; Get-Content $_ -Tail 250 }
+          "== rounds that lost something: $lost"
+          '== deletes in the unzipped copies, by program'
+          Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4663 } -ErrorAction SilentlyContinue | ForEach-Object {
+            $d = @{}; ([xml]$_.ToXml()).Event.EventData.Data | ForEach-Object { $d[$_.Name] = $_.'#text' }
+            if ($d.ObjectName -like '*\portable*') { "$($d.ProcessName)  ->  $($d.ObjectName -replace 'r\d', 'r')" }
+          } | Group-Object | Sort-Object Count -Descending | ForEach-Object { "$($_.Count)  $($_.Name)" } | Select-Object -First 60
+          '== the test of the recorder itself: this delete must show'
+          Set-Content C:\try\r1\portable\probe.txt x; Remove-Item C:\try\r1\portable\probe.txt; Start-Sleep 2
+          Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4663 } -MaxEvents 20 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'probe.txt' } | ForEach-Object { 'seen' }
           exit 0
