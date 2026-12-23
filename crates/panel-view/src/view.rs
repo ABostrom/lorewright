@@ -679,8 +679,8 @@ impl PanelView {
                         r.child(
                             Button::new("afresh")
                                 .small()
-                                .label("Start afresh")
-                                .tooltip("Restart it without how it was left")
+                                .label("Reset")
+                                .tooltip("Restart and clear the panel's state")
                                 .on_click(cx.listener(|v, _, window, cx| v.start(true, window, cx))),
                         )
                     }),

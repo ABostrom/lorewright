@@ -9,7 +9,7 @@ uses:
   - "[[Hiding from the public]]"
   - "[[lorewright site]]"
 ---
-# Publish your wiki
+# Publish a website
 
 ## Before you start
 

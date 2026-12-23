@@ -7,7 +7,7 @@ usage: "lorewright orphans [--names] [--limit <n>] [--only <path>]"
 group: find
 writes: "no"
 see_also:
-  - "[[Keep a vault clean]]"
+  - "[[Fix vault problems]]"
 ---
 # lorewright orphans
 
@@ -33,4 +33,4 @@ lorewright orphans --only Places
 
 ## Notes
 
-See [[Keep a vault clean]].
+See [[Fix vault problems]].

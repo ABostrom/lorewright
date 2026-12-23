@@ -21,15 +21,15 @@ Take the next task, make one, or move one along.
 
 `lorewright task add <title> [--about <note>] [--blocked-by <task>] [--priority <level>] [--owner <who>] [--due <day>] [--tag <tag>] [--text <text>] [--to <column>]`
 
-Make a task.
+Create a task.
 
 | Argument | What |
 |---|---|
-| `<title>` | What there is to do, in a few words: the note's name |
+| `<title>` | The task's name, also the note's name |
 | `--about <note>` | A page it is about; give it again for another |
 | `--blocked-by <task>` | A task that has to be done first; give it again for another |
 | `--priority <level>` | How much it matters |
-| `--owner <who>` | Whose it is |
+| `--owner <who>` | The owner |
 | `--due <day>` | The day it should be done by, as YYYY-MM-DD |
 | `--tag <tag>` | A tag; give it again for another |
 | `--text <text>` | More about it, as Markdown. Lines such as `- [ ] Sketch it` are ticked off on the card |
@@ -41,7 +41,7 @@ Make a task.
 
 `lorewright task done <task>`
 
-Finish a task: move it to the last column, and say what was waiting only for it.
+Finish a task: move it to the last column, and list the tasks it unblocks.
 
 | Argument | What |
 |---|---|
@@ -87,7 +87,7 @@ Start a task: move it to the second column.
 | Argument | What |
 |---|---|
 | `<task>` | The task |
-| `--owner <who>` | Whose it is from now on |
+| `--owner <who>` | The new owner |
 
 *It changes the vault.*
 %% help: end %%

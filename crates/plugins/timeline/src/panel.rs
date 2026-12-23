@@ -413,9 +413,7 @@ impl Panel for TimelinePanel {
         let mut all = vec![self.toolbar(cx), divider()];
         all.extend(self.new_box());
         if tl.marks.is_empty() && tl.ages.is_empty() && tl.loose.is_empty() {
-            all.push(nothing(
-                "Nothing here has a date yet. Give a note a date, or an age, and it shows on the strip.",
-            ));
+            all.push(nothing("No dated notes. Add a date or an age to a note."));
         } else {
             all.push(self.strip());
         }
@@ -521,7 +519,7 @@ impl TimelinePanel {
                 .small()
                 .tip("Show all of history"),
             input("query", self.query.as_str())
-                .prop("placeholder", "Narrow: a query, e.g. event && status == canon")
+                .prop("placeholder", "Filter: a query, e.g. event && status == canon")
                 .prop("live", true)
                 .maybe("error", self.wrong.as_ref().map(|e| shorten(e, 60)))
                 .small()
@@ -592,10 +590,7 @@ impl TimelinePanel {
                 .prop("rounded", 9)
                 .prop("pad-x", 8)
         });
-        let title = format!(
-            "Not placed yet: {} (drag one onto the strip to date it)",
-            loose.len()
-        );
+        let title = format!("Undated: {} (drag onto the timeline to set a date)", loose.len());
         let chips = row(chips).prop("wrap", true).gap(4.).pad(4.);
         let chips = scroll("tray-chips", [chips]).prop("max-height", 120);
         Some(group("tray", title, [chips]).background("surface"))

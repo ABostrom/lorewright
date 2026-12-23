@@ -33,7 +33,7 @@ impl Plugin for SystemMap {
         Info::new(
             ID,
             "System map",
-            "A project's systems and what each uses, drawn from its notes, with those that have fallen behind their code or have open tasks marked",
+            "A diagram of a project's systems and their dependencies, with outdated pages and open tasks marked",
             Kind::View,
         )
         .experimental()
@@ -89,11 +89,11 @@ impl Plugin for SystemMap {
             Setting::new("systems", "Which notes are systems", SettingKind::Text, "").help(
                 "a query. Empty: the notes with the trait system, or without any, every page that covers code",
             ),
-            Setting::new("depends-on", "Fields for what a system uses", SettingKind::Text, DEPENDS_ON)
+            Setting::new("depends-on", "Dependency fields", SettingKind::Text, DEPENDS_ON)
                 .help("fields that link to other systems, with commas between: each link is an arrow"),
-            Setting::new("talks-to", "Headings for what a system uses, and why", SettingKind::Text, TALKS_TO)
+            Setting::new("talks-to", "Dependency headings", SettingKind::Text, TALKS_TO)
                 .help("a list under one says it line by line, `- [[Tides]]: asks how high the water is`: an arrow with words on it"),
-            Setting::new("part-of", "Field for what a system belongs to", SettingKind::Text, PART_OF)
+            Setting::new("part-of", "Parent field", SettingKind::Text, PART_OF)
                 .help("a link to a bigger system or another page, or a plain word: a frame on the map"),
         ]
     }

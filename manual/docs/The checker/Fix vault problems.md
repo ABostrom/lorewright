@@ -11,7 +11,7 @@ uses:
   - "[[Rules file]]"
   - "[[lorewright missing]]"
 ---
-# Keep a vault clean
+# Fix vault problems
 
 ## Steps
 
@@ -23,7 +23,7 @@ uses:
    ```
 
 2. **Mend what can be mended.** In [[Problems]], press the button beside a problem, look at what
-   changes, and make the change. **Fix those…** at the top does all that have one sure answer. The
+   changes, and make the change. **Fix…** at the top does all that have one sure answer. The
    same fixes on the command line:
 
    ```

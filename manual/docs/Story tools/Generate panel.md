@@ -25,11 +25,11 @@ in the lore**.
 ## Using it
 
 1. Open the note it should belong to (a province for a village, a house for a person), or click a
-   spot on the [[Map panel]] and use **Make it at the map point**.
+   spot on the [[Map panel]] and use **Use the map point**.
 2. Press a generator. Read the draft.
-3. **Reroll** a piece, or **Reroll everything**. **Name it** to give a name of your own (**Use this
+3. **Reroll** a piece, or **Reroll everything**. **Set name** to give a name of your own (**Use this
    name**). Switch optional stages off.
-4. **Lock it in** writes every note as one change, and places on the map what belongs there;
+4. **Create notes** writes every note as one change, and places on the map what belongs there;
    **Discard** drops the draft.
 
 A draft is kept while the panel is shut, and is made again when the vault changes, so

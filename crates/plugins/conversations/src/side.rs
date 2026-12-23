@@ -130,53 +130,46 @@ pub fn form(of: &Form, talk: Option<&Conversation>, saving: bool, wrong: Option<
             let people = talk.map(|t| t.people.as_slice()).unwrap_or_default();
             let people = people.iter().map(|p| option(&p.name, &p.name));
             let rows = vec![
-                boxed("Who speaks", line("who", &now.who, "A name").children(people)),
+                boxed("Speaker", line("who", &now.who, "Name").children(people)),
                 boxed(
-                    "How, and to whom",
+                    "Manner and listeners",
                     line("how", &now.how, "e.g. quietly to Linnet"),
                 ),
-                boxed("What they say", lines("words", &now.words, "")),
+                boxed("Text", lines("words", &now.words, "")),
                 boxed(
-                    "What it gives away, one thing on a line",
-                    lines(
-                        "tells",
-                        &now.tells,
-                        "A few words, or a link to a claim: [[Note#^claim]]",
-                    ),
+                    "Reveals (one per line)",
+                    lines("tells", &now.tells, "Text, or a link to a claim: [[Note#^claim]]"),
                 ),
             ];
             let ready = !now.who.trim().is_empty() && of.begun();
-            let title = if *new { "A new line" } else { "Edit the line" };
+            let title = if *new { "New line" } else { "Edit line" };
             (title, rows, if *new { "Add" } else { "Save" }, ready)
         }
         Form::Way { from, to, label } => {
             let to_ = parts.iter().map(|p| option(&p.name, &p.name));
             let rows = vec![
-                small(format!("At the end of {}", named(*from))),
-                boxed(
-                    "What is chosen",
-                    line("label", label, "The part's name, if empty"),
-                ),
+                small(format!("From the end of {}", named(*from))),
+                boxed("Choice text", line("label", label, "Defaults to the part's name")),
                 boxed(
                     "Leads to",
                     select("form:to", to, to_).prop("placeholder", "Choose a part"),
                 ),
             ];
-            ("A new choice", rows, "Add", !to.is_empty())
+            ("New choice", rows, "Add", !to.is_empty())
         }
         Form::Part { from, name, label } => {
             let rows = vec![
-                boxed("What the part is called", line("name", name, "")),
+                boxed("Part name", line("name", name, "")),
                 boxed(
-                    &format!("The choice that leads to it, from {}", named(*from)),
-                    line("label", label, "The part's name, if empty"),
+                    &format!("Choice text, from {}", named(*from)),
+                    line("label", label, "Defaults to the part's name"),
                 ),
             ];
-            ("A new part", rows, "Add", !name.trim().is_empty())
+            ("New part", rows, "Add", !name.trim().is_empty())
         }
         Form::Talk { name } => {
-            let rows = vec![boxed("What to call it", line("name", name, ""))];
-            ("A new conversation", rows, "Start", !name.trim().is_empty())
+            let rows = vec![boxed("Name", line("name", name, ""))];
+            ("New conversation", rows, "Create", !name.trim().is_empty())
         }
     };
     rows.insert(0, heading(3, title));
@@ -221,44 +214,39 @@ impl Shown<'_> {
             false => format!("{}, {}", l.speaker, l.how),
         };
         let mut out = vec![
-            head("The line", Some(edit)),
+            head("Line", Some(edit)),
             small(said),
             text(&l.text).prop("select", true),
         ];
         out.extend(l.tells.iter().map(pill));
-        out.push(section("Hears it"));
+        out.push(section("Heard by"));
         if l.heard_by.is_empty() {
             out.push(small("Nobody"));
         }
         for h in &l.heard_by {
             let (how, colour) = match (h.hidden, l.to.contains(&h.name), h.sometimes) {
                 (true, ..) => ("hidden", "warning"),
-                (_, _, true) => ("if they are there", "muted"),
+                (_, _, true) => ("if present", "muted"),
                 (_, true, _) => ("spoken to", "muted"),
                 _ if l.quiet => ("overhears", "warning"),
-                _ => ("there", "muted"),
+                _ => ("present", "muted"),
             };
             out.push(self.who(&h.name, how, colour));
         }
         if !l.missed_by.is_empty() {
-            out.push(section("Doesn't hear it"));
+            out.push(section("Not heard by"));
             out.extend(
                 l.missed_by
                     .iter()
-                    .map(|n| self.who(n, "there, but it's quiet", "muted")),
+                    .map(|n| self.who(n, "present, too quiet to hear", "muted")),
             );
         }
         out.push(row([
-            button(format!("after:{}", l.line), "Add a line after")
+            button(format!("after:{}", l.line), "Add line after")
                 .small()
                 .icon("plus"),
             space().grow(),
-            icon_button(
-                format!("remove:{}", l.line),
-                "trash",
-                "Take this line out. Undo brings it back",
-            )
-            .small(),
+            icon_button(format!("remove:{}", l.line), "trash", "Delete line").small(),
         ]));
         out
     }
@@ -268,13 +256,13 @@ impl Shown<'_> {
         for h in &p.here {
             let (how, colour) = match (h.hidden, h.sometimes) {
                 (true, _) => ("hidden", "warning"),
-                (_, true) => ("on some ways here", "muted"),
-                _ => ("there", "muted"),
+                (_, true) => ("on some paths", "muted"),
+                _ => ("present", "muted"),
             };
             out.push(self.who(&h.name, how, colour));
         }
         let add = |key: &str, what: &str| button(format!("{key}:{}", p.line), what).small().icon("plus");
-        out.push(row([add("after", "Add a line"), add("choice", "Add a choice")]).prop("wrap", true));
+        out.push(row([add("after", "Add line"), add("choice", "Add choice")]).prop("wrap", true));
         out
     }
 
@@ -299,8 +287,8 @@ impl Shown<'_> {
         }
         if l.sometimes {
             let only = match &l.from[..] {
-                [one] => format!("Only on a way through {}", one.part),
-                _ => "Not on every way".into(),
+                [one] => format!("Only via {}", one.part),
+                _ => "On some paths only".into(),
             };
             out.push(text(only).small().colour("warning"));
         }
@@ -309,7 +297,7 @@ impl Shown<'_> {
 
     /// What each of them knows by the end that they didn't.
     pub fn everyone(&self) -> Vec<Node> {
-        let mut out = vec![section("What each one learns by the end")];
+        let mut out = vec![section("Learned by the end")];
         for p in &self.talk.people {
             let mut rows = vec![text(&p.name).style("strong")];
             rows.extend(p.learns.iter().map(|l| self.learnt(l, false)));
@@ -317,11 +305,11 @@ impl Shown<'_> {
                 rows.push(small("Nothing"));
             }
             let all = card(rows).gap(8.).key(format!("hear:{}", p.name));
-            out.push(all.prop("clicks", true).tip(format!("Hear it as {}", p.name)));
+            out.push(all.prop("clicks", true).tip(format!("Listen as {}", p.name)));
         }
         if self.talk.people.is_empty() {
             out.push(small(
-                "Nobody is in it yet. Add a line, or fill in present on its note.",
+                "No speakers. Add a line, or set the present field on the note.",
             ));
         }
         out
@@ -383,9 +371,9 @@ impl Shown<'_> {
             .filter(|q| !self.unseen.parts.contains(&q.line))
             .count();
         let hidden = (reached.flat_map(|q| &q.here)).any(|h| h.name == p.name && h.hidden);
-        let how = if hidden { "Listening in secret" } else { "There" };
+        let how = if hidden { "Hidden listener" } else { "Present" };
         match there {
-            0 => "Never there".into(),
+            0 => "Not present".into(),
             _ if there == all => format!("{how} in every part"),
             _ => format!("{how} in {there} of {all} parts"),
         }

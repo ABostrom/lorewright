@@ -37,7 +37,7 @@ impl Plugin for Conversations {
         Info::new(
             ID,
             "Conversations",
-            "Branching conversations between several people: who hears each line, and what each of them learns from it",
+            "Branching conversations between characters, with the listeners of each line and what they learn",
             Kind::View,
         )
         .experimental()
@@ -74,8 +74,8 @@ impl Plugin for Conversations {
 
     fn uses(&self) -> Vec<Use> {
         vec![
-            CLAIMS.used("Whether what is said is a lie"),
-            HOLDS.used("What each listener already believes"),
+            CLAIMS.used("Marks lies in conversations"),
+            HOLDS.used("Shows each listener's existing beliefs"),
         ]
     }
 

@@ -69,7 +69,7 @@ impl Browser {
     fn views(&self, cx: &Cx, all: &mut Vec<Node>) {
         let views = cx.saved_views();
         if views.list.is_empty() {
-            let hint = text("None yet. Narrow, then Save view.").style("small");
+            let hint = text("No saved views.").style("small");
             all.push(hint.muted().prop("pad-x", 8));
         }
         for (k, v) in views.list.iter().enumerate() {
@@ -84,7 +84,7 @@ impl Browser {
             let act = |id: &str, label: &str| button(format!("{id}:{k}"), label).style("ghost").small();
             let update = act("v-upd", "Update")
                 .style(if changed { "primary" } else { "ghost" })
-                .tip("Write the current view over this one");
+                .tip("Replace with the current view");
             let rest = [
                 act("v-ren", "Rename"),
                 act("v-cln", "Clone"),

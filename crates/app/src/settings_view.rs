@@ -864,7 +864,7 @@ impl Render for SettingsView {
                             Button::new("spelling-words")
                                 .small()
                                 .outline()
-                                .label("Edit the words you added")
+                                .label("Edit custom words")
                                 .on_click(move |_, _, cx| cx.open_with_system(&path)),
                         ),
                     )
@@ -892,7 +892,7 @@ impl Render for SettingsView {
                             .small()
                             .map(|b| if c == ch { b.primary() } else { b.outline() })
                             .label(match c {
-                                crate::config::Channel::Latest => "Every new build",
+                                crate::config::Channel::Latest => "All builds",
                                 crate::config::Channel::Stable => "Tagged releases only",
                             })
                             .on_click(cx.listener(move |_, _, _, cx| {
@@ -950,7 +950,7 @@ impl Render for SettingsView {
             ))
             .child(section("Highlighting colours", heading.clone(), cx).child(colours).child(trait_colours).child(
                 div().text_xs().text_color(theme.muted_foreground).child(
-                    "Links take the colour of the kind of note they reach, which its .types file sets. Type #rrggbb and press Enter; empty means the default.",
+                    "Links take the colour of the linked note's type, set in its .types file. Type #rrggbb and press Enter; empty means the default.",
                 ),
             ))
             .child(

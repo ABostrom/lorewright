@@ -15,7 +15,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 ## What it shows
 
-**Top bar**: ☰ (the menu), the vault's name (click it to swap to another vault), **Views** (the panels plugins bring: Map, Timeline,
+**Top bar**: ☰ (the menu), the vault's name (click it to switch vault), **Views** (the panels plugins bring: Map, Timeline,
 Family, Claims...), **Restart to update** when an update is ready, **Go to
 note**, and ^ to hide the bar.
 
@@ -31,7 +31,7 @@ channel (click for [[Settings]]).
 
 - The vault's name lists the vaults opened on this computer, the last used first. Click one to swap
   to it: what you typed is saved first, and each vault keeps the notes it had open in tabs. The ×
-  takes a vault off the list and leaves its folder alone.
+  removes a vault from the list and leaves its folder alone.
 - Drag a panel's tab to move it to another dock, beside another panel, or into a tab group.
   Drag a dock's edge to resize it.
 - Each side has a button that hides it, at the window's edge on its own tab bar. Click the same

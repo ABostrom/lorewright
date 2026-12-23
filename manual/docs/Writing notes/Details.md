@@ -41,7 +41,7 @@ From the top:
    how it can be mended, in the [[Problems]] panel.
 4. **Linked from**: every note that links here, through a field or in its text.
 5. **Unlinked mentions**: notes that name this one (or an alias) in plain text without a link.
-   **Link it** turns one into a link ([[Link unlinked mentions]]).
+   **Link** turns one into a link ([[Link unlinked mentions]]).
 
 ## Using it
 

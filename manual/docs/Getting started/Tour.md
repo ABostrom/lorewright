@@ -12,9 +12,9 @@ uses:
   - "[[Go to note]]"
   - "[[Command palette]]"
   - "[[Workspaces]]"
-next: "[[Make your first typed note]]"
+next: "[[Create a typed note]]"
 ---
-# Take the tour
+# Tour
 
 ## Before you start
 
@@ -49,4 +49,4 @@ to look round: **Try the example world** on the first screen, or ☰, **Example 
 
 ## What next
 
-[[Make your first typed note]].
+[[Create a typed note]].

@@ -32,7 +32,7 @@ wait in the **Not placed yet** tray.
   pans; **Fit** shows everything.
 - **Lanes**: by `timelines` tag, by kind, by place, by group, or one lane. Click a lane's name to
   fold it; ▲ ▼ move it.
-- **Narrow** with a query: only matching notes are drawn. The [[Content Browser]]'s **Show on
+- **Filter** with a query: only matching notes are drawn. The [[Content Browser]]'s **Show on
   timeline** hands its narrowing over; **Show in browser** hands it back.
 - **Nesting**: an event `part_of` another hides inside it until the parent's bar is wide enough,
   then opens out beneath it. A parent with hidden events shows `+N`.

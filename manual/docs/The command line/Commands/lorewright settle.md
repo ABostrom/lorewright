@@ -1,16 +1,16 @@
 ---
 components: [command]
 status: done
-summary: "Choose what to keep where a file changed both here and on the remote"
+summary: "Resolve files that changed both here and on the remote"
 area: "[[The command line]]"
 plugin: "[[Publish plugin]]"
 usage: "lorewright settle [<file>=<picks>...] [--mine | --theirs]"
 group: share
 writes: "yes"
-in_app: "[[Settle clashes]]"
+in_app: "[[Resolve sync conflicts]]"
 see_also:
-  - "[[Settle clashes]]"
-  - "[[Work on two computers]]"
+  - "[[Resolve sync conflicts]]"
+  - "[[Sync between computers]]"
 ---
 # lorewright settle
 
@@ -27,7 +27,7 @@ Choose what to keep where a file changed both here and on the remote.
 | `--mine` | keep this side's version of everything not named |
 | `--theirs` | take the other side's version of everything not named |
 
-Without arguments, lists what clashes, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Changes that don't clash are in either way. A safety ref is left first, and both versions stay in git's history.
+Without arguments, lists the conflicts, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Other changes are merged either way. A safety ref is left first, and both versions stay in git's history. Exits 1 if it couldn't be pushed.
 
 *It runs git.*
 %% help: end %%
@@ -42,4 +42,4 @@ lorewright settle Greyfen=mine --theirs
 
 ## Notes
 
-See [[Settle clashes]], [[Work on two computers]].
+See [[Resolve sync conflicts]], [[Sync between computers]].

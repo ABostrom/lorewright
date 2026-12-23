@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "The vault's whiteboards, and what is on them"
+summary: "The vault's whiteboards and their cards"
 area: "[[The command line]]"
 plugin: "[[Whiteboard]]"
 usage: "lorewright whiteboards [--with <note>]"

@@ -11,6 +11,7 @@ pub mod glob;
 pub mod hook;
 pub mod mdlink;
 pub mod merge;
+pub mod misspelt;
 pub mod note;
 pub mod ops;
 pub mod query;

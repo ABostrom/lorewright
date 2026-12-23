@@ -67,7 +67,7 @@ struct MapsArgs {
 enum MapCmd {
     /// Every map, nested under the map it sits in, with how many places each has.
     List,
-    /// Give a place a map of its own from a picture: copies it to images/maps/ and starts
+    /// Add a map to a place from a picture: copies it to images/maps/ and starts
     /// maps/<place>.json (same format as the world map, keyed by note name).
     New {
         /// The note the map is of.

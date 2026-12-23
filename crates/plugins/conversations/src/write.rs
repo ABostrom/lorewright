@@ -261,7 +261,7 @@ impl<'a> Text<'a> {
     pub fn add_way(&mut self, line: usize, to: &str, label: &str) -> Result<(), String> {
         let label = label.trim();
         if label.contains(['[', ']', '|', '\n']) {
-            return Err("What is chosen can't have [, ] or | in it".into());
+            return Err("Choice text can't contain [, ] or |".into());
         }
         let part = self.part(line).ok_or("That part isn't in the note any more")?;
         let way = match label.is_empty() || label == to {

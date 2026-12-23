@@ -24,7 +24,7 @@ pub fn commands() -> Vec<Command> {
     vec![
         Command::new(
             "whiteboards",
-            "[--with note]: the vault's whiteboards (.canvas files), and what is on them",
+            "[--with note]: the vault's whiteboards (.canvas files) and their cards",
             &list,
         )
         .group(HEADING)
@@ -40,7 +40,7 @@ pub fn commands() -> Vec<Command> {
     ]
 }
 
-/// The vault's whiteboards, and what is on them.
+/// The vault's whiteboards and their cards.
 #[derive(Parser)]
 #[command(
     name = "whiteboards",
@@ -65,17 +65,17 @@ struct OneArgs {
 
 #[derive(Subcommand)]
 enum Action {
-    /// Its groups with the cards in them, and its arrows.
+    /// A whiteboard's groups, cards and arrows.
     Read {
         /// The board's name.
         board: String,
     },
-    /// Start an empty board.
+    /// Create an empty whiteboard.
     New {
-        /// What to call it.
+        /// The name.
         name: String,
     },
-    /// Put a card on it: a note, words, a web page, or an empty group.
+    /// Add a card: a note, text, a web page, or an empty group.
     Add {
         /// The board's name.
         board: String,
@@ -101,7 +101,7 @@ enum Action {
         #[arg(long, value_name = "x,y", allow_hyphen_values = true)]
         at: Option<String>,
     },
-    /// Draw an arrow from one card to another, or say something else on the one there is.
+    /// Add an arrow between two cards, or change its label.
     Join {
         /// The board's name.
         board: String,
@@ -109,14 +109,14 @@ enum Action {
         from: String,
         /// The card it points to.
         to: String,
-        /// What it says.
+        /// The label.
         #[arg(long, value_name = "words")]
         label: Option<String>,
         /// red, orange, yellow, green, cyan, purple or one like #6fb36f.
         #[arg(long, value_name = "colour")]
         colour: Option<String>,
     },
-    /// Take a card off, with its arrows. A note it shows stays in the vault, and so do the cards in a group.
+    /// Remove a card and its arrows. A note it shows stays in the vault, and so do the cards in a group.
     Remove {
         /// The board's name.
         board: String,

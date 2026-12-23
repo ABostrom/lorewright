@@ -25,12 +25,12 @@ fn small(t: impl Into<String>) -> Node {
 
 pub fn form(of: &Form, wrong: Option<&str>) -> Node {
     let (title, name, does) = match of {
-        Form::New { name } => ("New board", name, "Start"),
-        Form::Rename { name } => ("Rename the board", name, "Rename"),
+        Form::New { name } => ("New board", name, "Create"),
+        Form::Rename { name } => ("Rename board", name, "Rename"),
     };
     let mut col = vec![
         heading(3, title),
-        small("What to call it"),
+        small("Name"),
         input("form:name", name)
             .prop("live", true)
             .prop("placeholder", "e.g. The next chapter"),
@@ -69,10 +69,7 @@ fn colours(now: Option<&str>) -> Vec<Node> {
 }
 
 fn off(what: &str) -> Vec<Node> {
-    let away = button("remove", what)
-        .small()
-        .icon("trash")
-        .tip("Also with the Delete key. Undo brings it back");
+    let away = button("remove", what).small().icon("trash").tip("Delete key");
     vec![space().height(4.), row([away])]
 }
 
@@ -104,13 +101,13 @@ fn several(board: &Board, ids: &[String]) -> Node {
     let first = colour.next();
     let same = first.filter(|f| colour.all(|c| c == *f));
     let mut col = vec![head(&format!("{} chosen", ids.len()), [])];
-    col.push(small("Drag one of them to move them all"));
+    col.push(small("Drag to move the selection"));
     col.extend(colours(same));
     if cards > 0 {
         col.push(section("Group"));
-        col.push(row([button("group", "Put a group round them").small()]));
+        col.push(row([button("group", "Group").small()]));
     }
-    col.extend(off("Take them off the board"));
+    col.extend(off("Remove from board"));
     side("many", col)
 }
 
@@ -124,24 +121,21 @@ fn card(vault: &Vault, board: &Board, n: &Obj) -> Node {
     let mut col = match n.kind() {
         Kind::Text(t) => vec![
             head("Card", []),
-            lines("text", t).prop("placeholder", "Write something"),
-            row([button("into-note", "Make it a note")
+            lines("text", t).prop("placeholder", "Text"),
+            row([button("into-note", "Convert to note")
                 .small()
                 .icon("file-plus")
                 .disabled(t.trim().is_empty())
-                .tip("A note called what its first line says, with the rest as its text")]),
+                .tip("Creates a note named after the first line")]),
         ],
         Kind::Group(name) => vec![
             head("Group", []),
             input(format!("label:{id}"), name)
                 .prop("live", true)
-                .prop("placeholder", "What it is called"),
+                .prop("placeholder", "Name"),
             small(match board.inside(id).len() {
-                0 => "Nothing is in it yet. Drag cards on to it".into(),
-                n => format!(
-                    "{} in it. Drag it by its name or its edge, and all of it goes along",
-                    count(n, "card")
-                ),
+                0 => "Empty. Drag cards into it".into(),
+                n => format!("{}. Drag the name or an edge to move the group", count(n, "card")),
             }),
         ],
         Kind::Link(url) => vec![
@@ -201,12 +195,12 @@ fn card(vault: &Vault, board: &Board, n: &Obj) -> Node {
                     small(word),
                     go(vault, e.id(), other),
                     space().grow(),
-                    icon_button(format!("cut:{}", e.id()), "x", "Take this arrow off").small(),
+                    icon_button(format!("cut:{}", e.id()), "x", "Remove arrow").small(),
                 ]),
                 input(format!("label:{}", e.id()), e.text("label"))
                     .prop("small", true)
                     .prop("live", true)
-                    .prop("placeholder", "What it says"),
+                    .prop("placeholder", "Label"),
             ])
             .gap(2.),
         );
@@ -218,16 +212,16 @@ fn card(vault: &Vault, board: &Board, n: &Obj) -> Node {
 
     let linked = linked(vault, board, n);
     if !linked.is_empty() {
-        col.push(section("Linked, and on this board"));
+        col.push(section("Linked notes on this board"));
         col.extend(linked.into_iter().map(|(other, _)| {
             row([
                 go(vault, "linked", other),
                 space().grow(),
-                button(format!("join:{}", other.id()), "Draw the arrow").small(),
+                button(format!("join:{}", other.id()), "Add arrow").small(),
             ])
         }));
     }
-    col.extend(off("Take it off the board"));
+    col.extend(off("Remove from board"));
     side(id, col)
 }
 
@@ -274,7 +268,7 @@ fn arrow(vault: &Vault, board: &Board, e: &Obj) -> Node {
         head("Arrow", []),
         input(format!("label:{id}"), e.text("label"))
             .prop("live", true)
-            .prop("placeholder", "What it says"),
+            .prop("placeholder", "Label"),
     ];
     for (word, end) in [("From", e.from()), ("To", e.to())] {
         if let Some(n) = board.node(end) {
@@ -286,7 +280,7 @@ fn arrow(vault: &Vault, board: &Board, e: &Obj) -> Node {
         (true, true) => "both",
         _ => "one",
     };
-    col.push(section("Heads"));
+    col.push(section("Arrowheads"));
     col.push(row([
         choice(
             "heads",
@@ -298,9 +292,9 @@ fn arrow(vault: &Vault, board: &Board, e: &Obj) -> Node {
             ],
         )
         .prop("small", true),
-        button("turn", "Turn it round").small(),
+        button("turn", "Reverse").small(),
     ]));
     col.extend(colours(Some(e.text("color"))));
-    col.extend(off("Take it off the board"));
+    col.extend(off("Remove from board"));
     side(id, col)
 }

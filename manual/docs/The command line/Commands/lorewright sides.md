@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Who stands with it; with two, who stands with both and kin across"
+summary: "Members and allies; with two, those shared by both and kin across"
 area: "[[The command line]]"
 plugin: "[[Ties]]"
 usage: "lorewright sides <faction> [<faction>]"

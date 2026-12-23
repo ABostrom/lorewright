@@ -15,7 +15,7 @@ covers:
   - crates/app/src/editor/embeds.rs
 verified_at: e04ee5d15e0ec90df5d0110b3bb160d594224f36
 ---
-# Views on every note of a kind
+# Views for a type
 
 ## Before you start
 

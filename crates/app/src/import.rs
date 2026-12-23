@@ -456,7 +456,7 @@ impl Import {
 
 /// How it went, in a sentence or two.
 fn said(notes: &str, from: &str, pictures: usize, failed: &[(String, String)]) -> String {
-    let undo = "Undo last change takes the notes back";
+    let undo = "Undo last change removes the imported notes";
     let mut out = match pictures {
         0 => format!("{notes} came in from {from}. {undo}."),
         _ => format!("{notes} came in from {from}. {undo}; the pictures stay in the images folder."),
@@ -480,7 +480,7 @@ impl Import {
             n => format!(", with {}", count(n, "picture")),
         };
         let head = match p.coming() {
-            0 => "Nothing new to bring in".to_string(),
+            0 => "Nothing new to import".to_string(),
             n => format!("{} will come in{pictures}", count(n, "note")),
         };
         let update = self.update;
@@ -559,7 +559,7 @@ impl Import {
                     .left_out
                     .iter()
                     .map(|(name, why)| quiet(format!("{name}: {why}")));
-                d.child(div().text_sm().child("Left out:")).child(
+                d.child(div().text_sm().child("Skipped:")).child(
                     v_flex()
                         .id("import-left-out")
                         .max_h(px(90.))
@@ -587,7 +587,7 @@ impl Import {
             return h_flex()
                 .gap_2()
                 .child(quiet(
-                    "The notes come in plain. Set the vault up first to say what they are: people, places.",
+                    "Notes are imported without traits. Set up the vault first to assign them.",
                 ))
                 .child(
                     Button::new("import-setup")
@@ -648,7 +648,7 @@ impl Import {
             .child(
                 div()
                     .text_sm()
-                    .child("What are the notes in these folders? They come in plain if you don't say."),
+                    .child("Choose a trait for the notes in each folder (optional)."),
             )
             .child(
                 v_flex()
@@ -760,21 +760,22 @@ impl Render for Import {
         let coming = self.preview.as_ref().map_or(0, Preview::coming);
         let named = !self.path.read(cx).value().trim().is_empty();
         let busy = match (self.reading, self.writing) {
-            (_, true) => Some("Bringing them in…"),
+            (_, true) => Some("Importing…"),
             (true, _) => Some("Reading…"),
             _ => None,
         };
         v_flex()
             .gap_3()
             .child(match self.formats.is_empty() {
-                true => quiet("No import format is switched on. Switch on “Import formats” on the Plugins page.".into())
-                    .into_any_element(),
+                true => quiet(
+                    "No import format is switched on. Switch on “Import formats” on the Plugins page.".into(),
+                )
+                .into_any_element(),
                 false => formats.into_any_element(),
             })
             .when(self.format.is_none() && !self.formats.is_empty(), |d| {
                 d.child(quiet(
-                    "Where are your notes now? You see what will come in before anything is added to the vault."
-                        .into(),
+                    "Choose a source. You can preview the import before anything is added.".into(),
                 ))
             })
             .children(source)
@@ -803,7 +804,7 @@ impl Render for Import {
                             .on_click(cx.listener(|this, _, window, cx| this.go(window, cx))),
                         false => Button::new("import-look")
                             .primary()
-                            .label("See what comes in")
+                            .label("Preview")
                             .disabled(!named || format.is_none() || busy.is_some())
                             .on_click(cx.listener(|this, _, _, cx| this.read(cx))),
                     }),

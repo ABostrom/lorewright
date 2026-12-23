@@ -109,7 +109,7 @@ impl Browser {
         if f == "+fields" {
             let fields = (self.out.columns.iter())
                 .map(|c| button(format!("narrow:{}", c.field), c.label.clone()).small());
-            return Some(strip([caption("Narrow by")].into_iter().chain(fields).collect()));
+            return Some(strip([caption("Filter by")].into_iter().chain(fields).collect()));
         }
         let traits = f == "traits";
         let mut all = vec![caption(if traits {

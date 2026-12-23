@@ -18,7 +18,7 @@ impl Plugin for RolesPlugin {
         Info::new(
             "roles",
             "Roles",
-            "Characters' titles, worded from their role, what it's of and .lorewright/roles.toml",
+            "Characters' titles, from their role and .lorewright/roles.toml",
             Kind::Tool,
         )
     }

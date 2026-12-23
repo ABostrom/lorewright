@@ -355,11 +355,11 @@ fn card(part: &Part, left: &[String], look: &Look) -> Card {
         .map(|w| format!("{w} isn't there for this"))
         .unwrap_or_default();
     let line: Vec<Words> = if !part.reached {
-        vec![words("No choice leads here", "warning")]
+        vec![words("Unreachable", "warning")]
     } else if look.unseen.parts.contains(&part.line) {
         vec![words(&absent, "muted")]
     } else if here.is_empty() {
-        vec![words("Nobody is there", "muted")]
+        vec![words("Nobody present", "muted")]
     } else {
         here.iter().map(|(w, hue)| words(w, hue)).collect()
     };
@@ -378,7 +378,7 @@ fn card(part: &Part, left: &[String], look: &Look) -> Card {
             Beat::Enters { who } => (moves(who, "comes in", "come in"), "accent"),
             Beat::Leaves { who } => (moves(who, "leaves", "leave"), "accent"),
             Beat::Listens { who } => (
-                moves(who, "starts to listen in secret", "start to listen in secret"),
+                moves(who, "starts listening, hidden", "start listening, hidden"),
                 "warning",
             ),
         };
@@ -406,7 +406,7 @@ fn foot(card: &mut Card, ways: &[Way]) {
     let top = card.height;
     card.shapes.push(rule(at(0., top), at(WIDE, top)));
     if ways.is_empty() {
-        card.line(PAD, top + FOOT / 2., &words("Ends here", "muted"), NORMAL, "");
+        card.line(PAD, top + FOOT / 2., &words("End", "muted"), NORMAL, "");
         card.height += FOOT;
         return;
     }

@@ -10,9 +10,9 @@ uses:
   - "[[Two-way links]]"
   - "[[GM notes]]"
   - "[[Undo and the journal]]"
-next: "[[Put your world on a map]]"
+next: "[[Place notes on a map]]"
 ---
-# Bring a world from Kanka
+# Import from Kanka
 
 ## Before you start
 
@@ -47,7 +47,7 @@ gives items, buildings and the like their traits.
 
 The zip or the folder it unzips to both work.
 
-**What becomes what**
+**Mapping**
 
 | On Kanka | Here |
 |---|---|
@@ -68,7 +68,7 @@ The zip or the folder it unzips to both work.
 | `flat=yes` | file notes where their trait usually lives, not in a folder for each module |
 | `unpublished=yes` | give every note `publish: false`, to look through before you share anything |
 
-**What stays hidden**
+**Hidden content**
 
 - Private entries get `publish: false`, and other notes don't name them outside the GM's part.
 - Posts, relations, attributes and the rest that aren't visible to everybody go in a last section, "Behind
@@ -77,7 +77,7 @@ The zip or the folder it unzips to both work.
 Kanka's export doesn't say which roles or players may see an entry. If you hid things that way rather
 than with "private", import with `--opt unpublished=yes`.
 
-**What doesn't come**
+**Not imported**
 
 - The campaign's own description, family trees, dashboards, bookmarks, dice rolls, conversations and
   whiteboards.
@@ -89,4 +89,4 @@ puts Kanka's text back over yours.
 
 ## What next
 
-`lorewright check` lists anything left to mend ([[The checker]]). Then [[Put your world on a map]].
+`lorewright check` lists anything left to mend ([[The checker]]). Then [[Place notes on a map]].

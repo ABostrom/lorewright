@@ -22,14 +22,14 @@ pub fn commands() -> Vec<Command> {
     vec![
         Command::new(
             "conversations",
-            "[--with who]: the vault's conversations, and who is in them",
+            "[--with who]: list conversations and their characters",
             &list,
         )
         .group(GROUP)
         .args(Args::new(&ListArgs::command)),
         Command::new(
             "conversation",
-            "<read|learns|new>: a branching conversation, who hears each line, and what they learn",
+            "<read|learns|new>: read or start a branching conversation, with the listeners of each line",
             &one,
         )
         .effect(Effect::Writes)
@@ -38,14 +38,14 @@ pub fn commands() -> Vec<Command> {
     ]
 }
 
-/// The vault's conversations, and who is in them.
+/// The vault's conversations and their characters.
 #[derive(Parser)]
 #[command(
     name = "conversations",
     after_help = "Examples:\n  lorewright conversations\n  lorewright conversations --with \"Tobias Quill\" --json"
 )]
 struct ListArgs {
-    /// Only those this person or group is in.
+    /// Only conversations with this person or group.
     #[arg(long, value_name = "who")]
     with: Option<String>,
 }
@@ -63,7 +63,7 @@ struct OneArgs {
 
 #[derive(Subcommand)]
 enum Action {
-    /// Every part: its lines, who hears each, what they give away, and the ways on.
+    /// Every part, with its lines, their listeners, what they reveal, and the choices.
     Read {
         /// The conversation's note.
         note: String,
@@ -71,7 +71,7 @@ enum Action {
         #[arg(long = "as", value_name = "who")]
         as_: Option<String>,
     },
-    /// What everybody has learned by the end, and what they missed.
+    /// What each character learns and misses.
     Learns {
         /// The conversation's note.
         note: String,
@@ -79,9 +79,9 @@ enum Action {
         #[arg(long, value_name = "who")]
         who: Option<String>,
     },
-    /// Start a conversation: a note with who is there, and an empty first part.
+    /// Create a conversation note with its characters and an empty first part.
     New {
-        /// What to call it.
+        /// The name.
         title: String,
         /// Somebody who is there; give it again for another.
         #[arg(long, value_name = "who")]
@@ -89,10 +89,10 @@ enum Action {
         /// Somebody who hears it without the others knowing; give it again for another.
         #[arg(long, value_name = "who")]
         listening: Vec<String>,
-        /// Where it takes place.
+        /// The location.
         #[arg(long, value_name = "place")]
         location: Option<String>,
-        /// What the first part is called.
+        /// The first part's name.
         #[arg(long, value_name = "name", default_value = "Opening")]
         part: String,
     },
@@ -259,7 +259,7 @@ fn script(c: &Conversation, heard: bool) -> String {
             match step {
                 Beat::Text { text } => out.push_str(&format!("{text}\n")),
                 Beat::Enters { who } => out.push_str(&format!("+ {} enters\n", who.join(", "))),
-                Beat::Listens { who } => out.push_str(&format!("+ {} listens in secret\n", who.join(", "))),
+                Beat::Listens { who } => out.push_str(&format!("+ {} listens, hidden\n", who.join(", "))),
                 Beat::Leaves { who } => out.push_str(&format!("- {} leaves\n", who.join(", "))),
                 Beat::Line(l) => out.push_str(&line(l, heard)),
             }
@@ -308,7 +308,7 @@ fn learnt(l: &Learnt) -> String {
         .collect();
     let mut notes = vec![format!("from {}", from.join(", "))];
     if l.sometimes {
-        notes.push("not on every way".into());
+        notes.push("on some paths only".into());
     }
     if let Some(already) = &l.already {
         let already = match already.as_str() {

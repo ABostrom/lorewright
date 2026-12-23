@@ -53,7 +53,7 @@ impl Peek {
                 let opening = lorewright_core::footnotes::without(&opening);
                 let mut excerpt = crate::wikilinks::words(&plain_links(&opening));
                 if excerpt.trim().is_empty() {
-                    excerpt = "*Nothing written yet.*".into();
+                    excerpt = "*Empty note.*".into();
                 }
                 Some(Peek {
                     title,
@@ -64,7 +64,7 @@ impl Peek {
             Some(_) => None,
             None => Some(Peek {
                 title: name.to_string(),
-                about: "No note yet".into(),
+                about: "No note".into(),
                 excerpt: "*Click the link to make it.*".into(),
             }),
         }

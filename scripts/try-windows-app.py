@@ -301,14 +301,14 @@ def stop():
     time.sleep(1)
 
 
-def start(*args, fresh=True):
+def start(*args, fresh=True, app=APP):
     """Open the app and wait for its first window. `fresh`: as on a computer that never had it."""
     stop()
     if fresh:
         shutil.rmtree(SETTINGS, ignore_errors=True)
     elif LOG.exists():
         LOG.unlink()
-    subprocess.Popen([str(APP), *map(str, args)])
+    subprocess.Popen([str(app), *map(str, args)])
     until("the app drew nothing", drawn, 60)
     w = until("the app has no window", app_window)
     w.maximize()
@@ -628,7 +628,7 @@ def part_plugins():
 
     def tables():
         view("Table")
-        press("Pick a kind of note", box=(280, 90, 700, 125))
+        press("Choose a type", box=(280, 90, 700, 125))
         press("character", box=(280, 90, 700, 700))
         shot("tables")
         # A field typed in the table reaches its note.
@@ -729,6 +729,34 @@ def part_update():
     time.sleep(2)
     shot("new-version")
     print(cli(vault, "check", "--summary").stdout)
+
+
+def part_unzipped():
+    """A copy from the zip never fetches an update; the same copy without the zip's mark does."""
+    for mark in (False, True):
+        copy = WORK / ("Unzipped" if mark else "Not unzipped")
+        shutil.rmtree(copy, ignore_errors=True)
+        shutil.copytree(INSTALLED, copy, ignore=lambda at, _: ["packages"] if Path(at) == INSTALLED else [])
+        about = copy / "current" / "sq.version"
+        old, n = re.subn(r"<version>.*?</version>", "<version>2.0.0</version>", about.read_text("utf-8"))
+        assert n == 1, "sq.version has no version"
+        about.write_text(old, "utf-8")
+        if mark:
+            (copy / ".portable").touch()
+        start(app=copy / "current" / "Lorewright.exe")
+
+        def fetched():
+            return list((copy / "packages").glob("*"))
+
+        if not mark:
+            until("a copy without the mark fetched nothing, so this shows nothing", fetched, 60)
+            continue
+        time.sleep(25)
+        shot("unzipped")
+        if fetched():
+            raise Missing(f"a copy from the zip fetched {fetched()}")
+        stop()
+        start(app=copy / "current" / "Lorewright.exe")  # it must open again too
 
 
 SUPPER = """---

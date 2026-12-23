@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Bring generated parts up to date: runs each switched-on plugin's build steps (lorewright plugins lists them), then the vault's own (.lorewright/build.toml), as one checked change"
+summary: "Update generated content: runs each switched-on plugin's build steps (lorewright plugins lists them), then the vault's own (.lorewright/build.toml), as one checked change"
 area: "[[The command line]]"
 usage: "lorewright build [--steps <a,b>] [--note <notes>]"
 group: build

@@ -922,7 +922,7 @@ impl Table {
             "" => label(&plural(&one_of(&self.spec))),
             t => t.into(),
         };
-        let narrow = button("narrowing", "Narrow")
+        let narrow = button("narrowing", "Filter")
             .style("ghost")
             .small()
             .selected(self.narrowing);
@@ -940,7 +940,7 @@ impl Table {
             option(t, title)
         });
         let from = select("from", from, kinds)
-            .prop("placeholder", "Pick a kind of note…")
+            .prop("placeholder", "Choose a type…")
             .prop("search", true)
             .prop("small", true)
             .width(170.);
@@ -971,7 +971,7 @@ impl Table {
                 said.push(self.spec.query.clone());
             }
             let chip = button("unfilter", said.join(", ")).icon("x").small();
-            all.push(chip.tip("Take the filter off").prop("max-width", 320));
+            all.push(chip.tip("Clear filter").prop("max-width", 320));
         }
         all.push(self.narrow_box());
         all.extend(self.pickers(cx));
@@ -1015,7 +1015,7 @@ impl Table {
             said.push(quiet("Delete clears"));
         } else if self.chosen.as_ref().is_some_and(|(a, _)| a.row == NEW) {
             said.push(quiet(
-                "Type a name, or paste rows from a spreadsheet to make a note of each",
+                "Type a name, or paste rows from a spreadsheet to create notes",
             ));
         }
         if let Some(what) = &self.undo {
@@ -1037,7 +1037,7 @@ impl Table {
             .prop("enter", true)
             .disabled(name.trim().is_empty());
         let boxed = input("view-name", name).prop("live", true).prop("focus", true);
-        let about = text("It is in the Content Browser too, and in this table's Views.")
+        let about = text("Saved views are listed in Views and in the Content Browser.")
             .small()
             .muted();
         let buttons = row([button("no-save", "Cancel"), save])
@@ -1094,14 +1094,12 @@ impl Panel for Table {
             all.push(divider());
         }
         if self.spec == Spec::default() && self.problem.is_none() {
-            all.push(nothing(
-                "Pick a kind of note to see them all in a table, or open a saved view.",
-            ));
+            all.push(nothing("Choose a type, or open a saved view."));
             return column(all);
         }
         if self.problem.is_none() {
             if self.lines.is_empty() {
-                all.push(nothing("Nothing here."));
+                all.push(nothing("No notes."));
             } else {
                 all.push(self.table());
             }

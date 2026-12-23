@@ -24,8 +24,10 @@ use part::Part;
 use clap::{Parser, Subcommand};
 use lorewright_core::fm::list_items;
 use lorewright_core::mdlink::md_links;
+use lorewright_core::misspelt::misspelt_mentions;
 use lorewright_core::note::{Note, links, wikilinks};
 use lorewright_core::ops::Ops;
+use lorewright_core::search::{AllNames, Mention, all_unlinked_mentions, unlinked_mentions_in};
 use lorewright_core::vault::Target;
 use lorewright_core::{Gate, Journal, Schema, Vault, check};
 use serde_json::{Value as Json, json};
@@ -69,13 +71,13 @@ enum Cmd {
         /// Only this command (`get`, `maps place`), in full, or a group's (`graph`, `timeline`), a line each.
         name: Vec<String>,
     },
-    /// Start a vault: a few traits in .types/, and for a wiki the worldbuilding plugins switched off.
+    /// Create a vault: a few traits in .types/, and for a wiki the worldbuilding plugins switched off.
     /// The folder may hold notes already, in docs/ or at its top level; they stay where they are.
     #[command(
         after_help = "Presets:\n  lore  character, event, faction, house, region, settlement\n  wiki  page, decision, guide, for documentation and notes on software\n\nExamples:\n  lorewright init\n  lorewright init --preset wiki --type page\n  lorewright --root ../handbook init --preset wiki --dry-run"
     )]
     Init {
-        /// What the vault is for: lore or wiki.
+        /// The preset: lore or wiki.
         #[arg(long, default_value = "lore", value_name = "lore|wiki")]
         preset: String,
         /// Give this trait to every note that has none (`lorewright undo` takes it back).
@@ -120,7 +122,7 @@ enum Cmd {
         #[arg(long)]
         profile: bool,
     },
-    /// Read a note: its fields, or just some of them, or one section of its body.
+    /// Read a note: all fields, chosen fields, or one section of its body.
     #[command(
         after_help = "Examples:\n  lorewright get Millford --json\n  lorewright get Millford --fields province,size\n  lorewright get Millford --fields province.ruler --names\n  lorewright get \"Aldric Vey\" --fields parents --follow 3 --names\n  lorewright get Millford Greyvale \"House Vey\" --fields status\n  lorewright get Millford --section History\n  lorewright get Millford --section History --brief\n  lorewright get Millford --section History --limit 20000 --from 212"
     )]
@@ -160,7 +162,7 @@ enum Cmd {
         /// The note's name.
         note: String,
     },
-    /// Everything around a note in one go: fields, outline, links out, links in.
+    /// A note's fields, outline, outgoing links and incoming links.
     #[command(after_help = "Examples:\n  lorewright context Millford --json")]
     Context {
         /// The note's name.
@@ -312,7 +314,7 @@ enum Cmd {
         /// The text (Markdown). `-` or left out: read it from stdin.
         text: Option<String>,
     },
-    /// Add or drop traits.
+    /// Add or remove traits.
     #[command(
         after_help = "Examples:\n  lorewright retype Millford --add landmark\n  lorewright retype --drop feature --where 'region && feature'"
     )]
@@ -344,7 +346,7 @@ enum Cmd {
         /// The JSON-lines file, or `-` for stdin.
         file: String,
     },
-    /// Link targets with no note yet, most-linked first: the to-do list.
+    /// Link targets with no note, most-linked first.
     #[command(after_help = "Examples:\n  lorewright missing --limit 10 --json\n  lorewright missing --names")]
     Missing {
         /// How many to list (30 unless given, 0: all).
@@ -370,7 +372,7 @@ enum Cmd {
     /// Notes that name this one (or an alias) in plain text without linking it. With --all, every
     /// note named somewhere without a link, most-mentioned first: the links still to make.
     #[command(
-        after_help = "Examples:\n  lorewright mentions Greyvale\n  lorewright mentions Greyvale --names\n  lorewright mentions Greyvale --first --link --dry-run\n  lorewright mentions --all --limit 20"
+        after_help = "Examples:\n  lorewright mentions Greyvale\n  lorewright mentions Greyvale --names\n  lorewright mentions \"Aldric Vey\" --misspelt\n  lorewright mentions Greyvale --first --link --dry-run\n  lorewright mentions --all --limit 20"
     )]
     Mentions {
         /// The note whose name to look for (leave out with --all).
@@ -390,6 +392,9 @@ enum Cmd {
         /// Only the names of the notes, one a line and all of them.
         #[arg(long, conflicts_with = "link")]
         names: bool,
+        /// Also names with one mistake: a letter missing, extra or wrong, two swapped, or a space left out.
+        #[arg(long, conflicts_with_all = ["all", "link"])]
+        misspelt: bool,
         /// How many to list (50 unless given, 0: all).
         #[arg(long, value_name = "n")]
         limit: Option<usize>,
@@ -413,7 +418,7 @@ enum Cmd {
         #[arg(long, conflicts_with_all = ["on", "off"])]
         check: bool,
     },
-    /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
+    /// Every checker rule, its id and its level in this vault (.lorewright/rules.toml).
     #[command(
         after_help = "Set levels in .lorewright/rules.toml, by id, as off, warning or error:\n  [rules]\n  broken-link-body = \"off\"\n\nExamples:\n  lorewright rules --json"
     )]
@@ -451,7 +456,7 @@ enum Cmd {
     /// A command a plugin adds (`lorewright plugins` lists them).
     #[command(external_subcommand)]
     Plugin(Vec<String>),
-    /// Bring generated parts up to date: runs each switched-on plugin's build steps
+    /// Update generated content: runs each switched-on plugin's build steps
     /// (`lorewright plugins` lists them), then the vault's own (.lorewright/build.toml), as one
     /// checked change.
     #[command(after_help = "Examples:\n  lorewright build --dry-run\n  lorewright build --steps scripts")]
@@ -496,7 +501,7 @@ enum Cmd {
         #[arg(long, value_name = "path")]
         out: Option<PathBuf>,
     },
-    /// Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first
+    /// Fix checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first
     /// fix, `fix one-way-link:3f9a2c1b=unlist` picks one, and `=write-it:settlement` answers what a fix
     /// asks. `--all` mends every finding with a sure answer and leaves the ones where the fix is a guess.
     /// With --dry-run, shows the diff only.
@@ -1080,13 +1085,15 @@ fn run(cli: Cli) -> Res<ExitCode> {
             first,
             limit: n,
             names,
+            misspelt,
             ..
         } => {
             let note = note.unwrap_or_default();
+            let which = Find { first, misspelt };
             if names {
-                return cmd_mentions_names(&cx, &note, first, limit(n, 50, names));
+                return cmd_mentions_names(&cx, &note, which, limit(n, 50, names));
             }
-            cmd_mentions(&cx, &note, link, first, limit(n, 50, false))
+            cmd_mentions(&cx, &note, link, which, limit(n, 50, false))
         }
         Cmd::Stats => cmd_stats(&cx),
         Cmd::Plugins { on, off, .. } => cmd_plugins(&cx, &on, &off),
@@ -1891,42 +1898,50 @@ fn cmd_orphans(cx: &Ctx, only: &str, names: bool, limit: usize) -> Res<ExitCode>
     Ok(ExitCode::SUCCESS)
 }
 
-/// Unlinked mentions of note `i`; with `first`, only the first in each note that doesn't link `i`
-/// anywhere yet.
-fn mentions_of(
-    vault: &lorewright_core::Vault,
-    names: &lorewright_core::search::AllNames,
-    i: usize,
+/// Which mentions `mentions` lists.
+#[derive(Clone, Copy)]
+struct Find {
+    /// The first in each note only.
     first: bool,
-    limit: usize,
-) -> Vec<lorewright_core::search::Mention> {
-    let all = lorewright_core::search::unlinked_mentions_in(
-        vault,
-        names,
-        i,
-        if first { usize::MAX } else { limit },
-    );
-    match first {
-        true => first_in_each(vault, all, i, limit),
-        false => all,
+    /// Those with a mistake in the name too.
+    misspelt: bool,
+}
+
+/// The unlinked mentions of note `i`, and whether each has a mistake in the name.
+fn mentions_of(vault: &Vault, i: usize, which: Find, limit: usize) -> Vec<(Mention, bool)> {
+    let names = AllNames::of(vault);
+    let most = if which.first || which.misspelt {
+        usize::MAX
+    } else {
+        limit
+    };
+    let mut all: Vec<(Mention, bool)> = Vec::new();
+    let right = unlinked_mentions_in(vault, &names, i, most);
+    all.extend(right.into_iter().map(|m| (m, false)));
+    if which.misspelt {
+        let wrong = misspelt_mentions(vault, &names, i);
+        all.extend(wrong.into_iter().map(|m| (m, true)));
+        // One a line, the right name before the wrong one.
+        all.sort_by_key(|(m, wrong)| (m.hit.note, m.hit.line, *wrong));
+        all.dedup_by_key(|(m, _)| (m.hit.note, m.hit.line));
     }
+    if which.first {
+        all = first_in_each(vault, all, i);
+    }
+    all.truncate(limit);
+    all
 }
 
 /// The first mention of note `i` in each note that doesn't link it anywhere yet.
-fn first_in_each(
-    vault: &lorewright_core::Vault,
-    all: Vec<lorewright_core::search::Mention>,
-    i: usize,
-    limit: usize,
-) -> Vec<lorewright_core::search::Mention> {
+fn first_in_each(vault: &Vault, all: Vec<(Mention, bool)>, i: usize) -> Vec<(Mention, bool)> {
     // Linking by habit is for names, so "map" or "nature" in lower case is left alone.
     let all: Vec<_> = all
         .into_iter()
-        .filter(|m| m.said.chars().next().is_some_and(char::is_uppercase))
+        .filter(|(m, _)| m.said.chars().next().is_some_and(char::is_uppercase))
         .collect();
     let mut done = std::collections::BTreeSet::new();
     all.into_iter()
-        .filter(|m| {
+        .filter(|(m, _)| {
             let n = &vault.notes[m.hit.note];
             let links_it = std::iter::once(n.body.as_str())
                 .chain(n.meta.iter().map(|(_, val)| val.as_str()))
@@ -1934,22 +1949,21 @@ fn first_in_each(
                 .any(|t| vault.resolve(&t) == Some(Target::Note(i)));
             !links_it && done.insert(m.hit.note)
         })
-        .take(limit)
         .collect()
 }
 
 fn cmd_mentions_all(cx: &Ctx, first: bool, limit: usize, only_names: bool) -> Res<ExitCode> {
     let v = &cx.vault;
-    let every = lorewright_core::search::all_unlinked_mentions(v);
+    let every = all_unlinked_mentions(v);
     let mut rows: Vec<(usize, usize, usize)> = (every.into_iter().enumerate())
         .filter_map(|(i, all)| {
-            let all = if first {
-                first_in_each(v, all, i, usize::MAX)
-            } else {
-                all
-            };
+            let mut all: Vec<_> = all.into_iter().map(|m| (m, false)).collect();
+            if first {
+                all = first_in_each(v, all, i);
+            }
             let found: Vec<_> = all
                 .into_iter()
+                .map(|(m, _)| m)
                 .filter(|m| m.said.chars().next().is_some_and(char::is_uppercase))
                 .collect();
             let notes: std::collections::BTreeSet<usize> = found.iter().map(|m| m.hit.note).collect();
@@ -1991,25 +2005,25 @@ fn cmd_mentions_all(cx: &Ctx, first: bool, limit: usize, only_names: bool) -> Re
     Ok(ExitCode::SUCCESS)
 }
 
-fn cmd_mentions_names(cx: &Ctx, name: &str, first: bool, limit: usize) -> Res<ExitCode> {
+fn cmd_mentions_names(cx: &Ctx, name: &str, which: Find, limit: usize) -> Res<ExitCode> {
     let note = find(cx, name)?;
     let i = cx.vault.index_of(&note.rel).ok_or("note not found")?;
-    let names = lorewright_core::search::AllNames::of(&cx.vault);
-    let found = mentions_of(&cx.vault, &names, i, first, usize::MAX);
-    let notes = found.iter().map(|m| cx.vault.notes[m.hit.note].stem.as_str());
+    let found = mentions_of(&cx.vault, i, which, usize::MAX);
+    let notes = found
+        .iter()
+        .map(|(m, _)| cx.vault.notes[m.hit.note].stem.as_str());
     print_names(cx, notes, limit);
     Ok(ExitCode::SUCCESS)
 }
 
-fn cmd_mentions(cx: &Ctx, name: &str, link: bool, first: bool, limit: usize) -> Res<ExitCode> {
+fn cmd_mentions(cx: &Ctx, name: &str, link: bool, which: Find, limit: usize) -> Res<ExitCode> {
     let note = find(cx, name)?;
     let i = cx.vault.index_of(&note.rel).ok_or("note not found")?;
-    let names = lorewright_core::search::AllNames::of(&cx.vault);
-    let found = mentions_of(&cx.vault, &names, i, first, limit);
+    let found = mentions_of(&cx.vault, i, which, limit);
     if link {
         let target = note.stem.clone();
         return change(cx, &format!("link mentions of {target}"), |ops| {
-            for m in &found {
+            for (m, _) in &found {
                 let rel = cx.vault.notes[m.hit.note].rel.clone();
                 ops.link_mention(&rel, m.hit.line, &m.said, &target)?;
             }
@@ -2019,19 +2033,34 @@ fn cmd_mentions(cx: &Ctx, name: &str, link: bool, first: bool, limit: usize) -> 
     if cx.json {
         let o: Vec<Json> = found
             .iter()
-            .map(|m| {
+            .map(|(m, wrong)| {
                 let n = &cx.vault.notes[m.hit.note];
-                json!({"name": n.stem, "path": n.rel, "line": m.hit.line, "said": m.said, "text": m.hit.text})
+                let mut o = json!({"name": n.stem, "path": n.rel, "line": m.hit.line, "said": m.said, "text": m.hit.text});
+                if which.misspelt {
+                    o["misspelt"] = json!(wrong);
+                }
+                o
             })
             .collect();
         println!("{}", Json::Array(o));
     } else {
-        for m in &found {
+        for (m, wrong) in &found {
             let n = &cx.vault.notes[m.hit.note];
-            println!("{}:{}  {}", n.stem, m.hit.line, m.hit.text);
+            let spelt = if *wrong {
+                format!("  [{}]", m.said)
+            } else {
+                String::new()
+            };
+            println!("{}:{}  {}{spelt}", n.stem, m.hit.line, m.hit.text);
         }
         if !cx.quiet {
-            println!("{} unlinked mentions", found.len());
+            let wrong = found.iter().filter(|(_, wrong)| *wrong).count();
+            let wrong = if which.misspelt {
+                format!(", {wrong} misspelt")
+            } else {
+                String::new()
+            };
+            println!("{} unlinked mentions{wrong}", found.len());
         }
     }
     Ok(ExitCode::SUCCESS)

@@ -10,7 +10,7 @@ writes: "no"
 in_app: "[[Timeline]]"
 see_also:
   - "[[Dates]]"
-  - "[[Date your history]]"
+  - "[[Add dates to events]]"
 ---
 # lorewright timeline
 
@@ -37,4 +37,4 @@ lorewright timeline --where event --from 100 --to 215
 
 ## Notes
 
-See [[Dates]], [[Date your history]].
+See [[Dates]], [[Add dates to events]].

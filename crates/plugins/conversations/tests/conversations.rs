@@ -385,7 +385,7 @@ fn the_board_has_a_card_for_each_part_and_an_arrow_for_each_choice() {
             "The toast",
             "To those the rotten oak took from us.",
             "The gate was rotten · lie",
-            "Ends here",
+            "End",
         ] {
             assert!(shapes.iter().any(|s| s.text == words), "{words}");
         }
@@ -416,11 +416,11 @@ fn a_line_chosen_says_who_hears_it() {
         let line = key(d, "Have those books");
         d.click_shape("board", &line);
         for words in [
-            "The line",
-            "Hears it",
+            "Line",
+            "Heard by",
             "spoken to",
             "hidden",
-            "there, but it's quiet",
+            "present, too quiet to hear",
         ] {
             assert!(d.shows(words), "{words}: {:?}", d.words());
         }
@@ -433,7 +433,7 @@ fn a_line_chosen_says_who_hears_it() {
         // A choice leads on to its part.
         let way = key(d, "→ Press him");
         d.click_shape("board", &way);
-        assert!(d.shows("Add a choice"));
+        assert!(d.shows("Add choice"));
         assert!(d.shows("Press him about the books"));
     });
 }
@@ -447,12 +447,12 @@ fn heard_as_one_of_them_it_keeps_what_they_miss_from_them() {
         for secret in ["Have those books", "Tobias wants the gate", "travellers"] {
             assert!(!texts.iter().any(|t| t.contains(secret)), "{secret}");
         }
-        for words in ["Learns", "Says", "Misses", "There in every part"] {
+        for words in ["Learns", "Says", "Misses", "Present in every part"] {
             assert!(d.shows(words), "{words}: {:?}", d.words());
         }
         // Tobias isn't there for the end, and the card stays in its place.
         d.set("hear", "Tobias Quill");
-        assert!(d.shows("There in 3 of 4 parts"), "{:?}", d.words());
+        assert!(d.shows("Present in 3 of 4 parts"), "{:?}", d.words());
         assert!(
             d.shapes("board")
                 .iter()
@@ -479,7 +479,7 @@ fn a_line_is_changed_where_it_stands() {
             "It was sound.\nI have it in writing.",
         );
         assert_eq!(body(d), want);
-        assert!(!d.panel().unsaved() && d.shows("The line"), "{:?}", d.words());
+        assert!(!d.panel().unsaved() && d.shows("Line"), "{:?}", d.words());
     });
 }
 
@@ -545,11 +545,7 @@ fn a_part_and_a_line_in_it_by_somebody_new() {
             .unwrap();
         assert!(note.values("present").contains(&"The cook".to_string()));
         // The line that was added is the one chosen, though the note's fields grew above it.
-        assert!(
-            d.shows("The line") && d.shows("There is none."),
-            "{:?}",
-            d.words()
-        );
+        assert!(d.shows("Line") && d.shows("There is none."), "{:?}", d.words());
 
         let line = key(d, "There is none.");
         d.click(&line.replace("line", "remove"));
@@ -594,7 +590,7 @@ fn a_choice_back_and_the_script() {
             .key
             .clone();
         d.click(&line);
-        assert!(d.shows("The line"));
+        assert!(d.shows("Line"));
     });
 }
 
@@ -650,7 +646,7 @@ fn a_block_shows_a_conversation_in_a_note() {
         // Another note opened, it still shows its own.
         d.open_note("Wren Marrin");
         let line = key(&d, "My grandfather's");
-        assert!(d.find("tab").is_some() && !d.shows("Hear it as"));
+        assert!(d.find("tab").is_some() && !d.shows("Listen as"));
         // What is known of a line is under it, and it is edited there.
         d.click_shape("board", &line);
         assert!(d.shows("Edit"), "{:?}", d.words());
@@ -672,7 +668,7 @@ fn a_block_shows_a_conversation_in_a_note() {
         // In the conversation's own note it needn't be named.
         let d = block(&w, "The Memorial Supper", "as: Wren\nshow: script");
         assert!(
-            d.shows("Can't be heard") && !d.shows("Have those books"),
+            d.shows("Not heard") && !d.shows("Have those books"),
             "{:?}",
             d.words()
         );

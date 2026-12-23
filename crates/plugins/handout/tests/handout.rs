@@ -105,7 +105,7 @@ fn open(v: &Vault, note: &str) -> Driver {
     std::fs::write(types.path().join("handout.toml"), TYPE).unwrap();
     let schema = Schema::load(types.path()).unwrap();
     let mut p = Driver::open(HANDOUT.panels()[0].make, v.clone(), Some(schema));
-    assert!(p.shows("Open a handout note to see it as the players will."));
+    assert!(p.shows("Open a handout note to preview it."));
     p.open_note(note);
     p
 }
@@ -273,7 +273,7 @@ fn a_session_exports_the_handouts_it_links_to() {
         let mut p = open(&v, "Session 1");
         assert!(p.shows("Session 1 isn't a handout."));
         assert!(p.shows("Session 1 links to 2 handouts: "));
-        assert!(p.shows("Export them all as PDFs (2)"));
+        assert!(p.shows("Export all as PDFs (2)"));
         p.click("export-linked");
         assert!(p.node("export-linked").props.flag("disabled"));
         assert_eq!(run_job(&mut p, &v), 2);
@@ -322,7 +322,7 @@ fn any_note_can_become_a_handout() {
             [Request::OpenNote { note, .. }] if note == "Story/Embers/Handouts/Tamsin handout.md"
         ));
         p.open_note("Tamsin handout");
-        assert!(p.shows("Made Tamsin handout. Trim its text to what the players should see."));
+        assert!(p.shows("Made Tamsin handout. Remove anything the players shouldn't see."));
 
         // The name is taken now.
         p.open_note("Tamsin");

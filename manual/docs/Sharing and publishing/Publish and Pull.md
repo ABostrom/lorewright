@@ -31,7 +31,7 @@ app (or by a Lorewright command), unticked when another program changed it.
   remote moved on.
 - **Pull** brings in commits made elsewhere. Changes to different parts of one note are put
   together. Where both sides changed the same words, nothing is brought in, and **Choose what to
-  keep** opens [[Settle clashes]].
+  keep** opens [[Resolve sync conflicts]].
 - **Sync automatically** pulls when the vault opens and runs a [[Sync]] round every few minutes.
   **Sync now** runs one at once.
 - Backups and leftovers never show: `.sync-backup*` folders, merge leftovers (`*.orig`,

@@ -20,7 +20,7 @@ impl Plugin for Generate {
         Info::new(
             "generate",
             "Generate",
-            "Draft villages, people and buildings from the vault's generators, then lock them in",
+            "Draft villages, people and buildings from the vault's generators, then create the notes",
             Kind::Tool,
         )
     }

@@ -5,7 +5,7 @@ summary: What is so, who believes it, and why they say it; lies worked out, neve
 area: "[[Story tools]]"
 see_also:
   - "[[Claims panel]]"
-  - "[[Keep secrets with claims]]"
+  - "[[Record secrets and lies]]"
   - "[[Beliefs]]"
 covers:
   - crates/plugins/knowledge/**

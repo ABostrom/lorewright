@@ -188,7 +188,7 @@ fn everything_dated_is_on_the_strip() {
     assert!(d.shows("8 on the strip"), "{:?}", d.words());
     assert!(d.shows("The First Age") && d.shows("The Third Age  ·  order only"));
     assert!(d.shows("Present day · 2A 480"));
-    assert!(d.shows("Not placed yet: 1"));
+    assert!(d.shows("Undated: 1"));
     assert_eq!(
         d.node("loose:Lost/The Omen.md").props.text("tip"),
         Some("no date or age")
@@ -579,7 +579,7 @@ fn a_broken_calendar_is_said_and_done_without() {
 #[test]
 fn an_empty_vault_says_so() {
     let d = Driver::open(TIMELINE.panels()[0].make, Vault::empty(), None);
-    assert!(d.shows("Nothing here has a date yet"));
+    assert!(d.shows("No dated notes"));
 }
 
 #[test]

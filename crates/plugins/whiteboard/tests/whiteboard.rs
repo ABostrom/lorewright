@@ -297,7 +297,7 @@ fn notes_that_link_are_offered_an_arrow() {
     w.on(|| {
         let mut d = w.board();
         d.click_shape(CANVAS, "card:mill");
-        assert!(d.shows("Linked, and on this board"));
+        assert!(d.shows("Linked notes on this board"));
         d.click("join:tobias");
         save(&w, &mut d);
         let b = w.json(&["whiteboard", "read", "The gate"]);
@@ -306,7 +306,7 @@ fn notes_that_link_are_offered_an_arrow() {
             (&b["arrows"][1]["from"], &b["arrows"][1]["to"]),
             (&"tobias".into(), &"mill".into())
         );
-        assert!(!d.shows("Linked, and on this board"));
+        assert!(!d.shows("Linked notes on this board"));
     });
 }
 
@@ -390,7 +390,7 @@ fn boards_are_started_renamed_and_deleted() {
         d.click("name");
         save(&w, &mut d);
         assert!(w.root().join("docs/Boards/Next.canvas").exists());
-        assert!(d.shows("No cards yet"));
+        assert!(d.shows("No cards"));
         d.set("board", "Boards/The gate.canvas");
         with_words(&d, "Tobias");
         d.set("more", "rename");
@@ -407,7 +407,7 @@ fn boards_are_started_renamed_and_deleted() {
         d.click("delete");
         save(&w, &mut d);
         assert!(!w.root().join("docs/Boards/The long gate.canvas").exists());
-        assert!(d.shows("No cards yet"));
+        assert!(d.shows("No cards"));
     });
 }
 

@@ -39,7 +39,7 @@ impl Plugin for ClaimTools {
         Info::new(
             "claim-tools",
             "Claim tools (experimental)",
-            "Right-click selected words to make them a false claim, a secret truth or an open question",
+            "Right-click selected text to mark it as a false claim, a secret or an open question",
             Kind::Tool,
         )
         .experimental()
@@ -54,17 +54,17 @@ impl Plugin for ClaimTools {
         vec![
             one(
                 "claim-false",
-                "Make it a false claim",
+                "Mark as false claim",
                 "The selected words become a [!claim] callout with truth:: false, ready for who tells it",
             ),
             one(
                 "claim-secret",
-                "Make it a secret truth",
+                "Mark as secret",
                 "The selected words become a [!truth] callout, kept from the players",
             ),
             one(
                 "claim-open",
-                "Make it an open question",
+                "Mark as open question",
                 "The selected words become a [!claim] callout with truth:: open, never settled",
             ),
         ]
@@ -76,7 +76,7 @@ impl Plugin for KnowledgePlugin {
         Info::new(
             "knowledge",
             "Knowledge",
-            "Claims, truth and who believes what: lies and false beliefs worked out",
+            "Claims, secrets, lies and beliefs",
             Kind::Tool,
         )
     }

@@ -347,7 +347,7 @@ pub fn clashes(root: &Path) -> Result<Clashes, String> {
 pub fn settle(root: &Path, ask: &Settle) -> Result<Report, String> {
     let written = live().get(root).map(|l| l.written.clone()).unwrap_or_default();
     let push = settings::load(root).push;
-    work(root, "Settling…", || {
+    work(root, "Resolving…", || {
         let done = settle_now(root, ask, &written, push);
         if let (Ok(report), Some(l)) = (&done, live().get_mut(root)) {
             l.state.last = Some(report.clone());
@@ -382,7 +382,7 @@ fn settle_now(root: &Path, ask: &Settle, written: &BTreeSet<String>, push: bool)
     }
     let met = clash::meet(root, &theirs)?;
     if met.clashing().is_none() {
-        return Err("Nothing clashes any more. Sync brings the changes in.".into());
+        return Err("No conflicts left. Sync pulls the changes.".into());
     }
     met.settled_by(&ask.choices)?;
     let before = round::fresh_safety_ref(root);

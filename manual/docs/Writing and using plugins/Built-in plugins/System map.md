@@ -43,7 +43,7 @@ a code wiki has a map before anything is done for it. A setting takes a query in
 - Point at a system to light up what it uses and what uses it.
 - Click one to see, beside the map, the files that changed, its open tasks (with [[Task board]] on) and
   its pages. Double-click to open its note, or hold Ctrl and click to open it in a new tab.
-- **Needs work** leaves only what is behind its code or has open tasks. **Narrow** takes words, or a query.
+- **Needs work** leaves only what is behind its code or has open tasks. **Filter** takes words, or a query.
 - **Mentions** adds a dashed arrow for any other link in a page's text.
 - **Mark as checked** says the page was read against its code as it is now. Tick a task to finish it.
   Ctrl Z takes back the last of these.

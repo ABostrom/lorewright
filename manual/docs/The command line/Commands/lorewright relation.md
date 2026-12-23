@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "What a is to b (\"first cousin once removed\") and the chain of links"
+summary: "How a is related to b (\"first cousin once removed\"), with the links between them"
 area: "[[The command line]]"
 plugin: "[[Ties]]"
 usage: "lorewright relation <a> <b>"

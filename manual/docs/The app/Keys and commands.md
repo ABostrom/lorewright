@@ -28,7 +28,7 @@ The app's named actions and their default keys. On a Mac, Ctrl reads Cmd.
 | Save | Ctrl S |
 | Preview, Live, Split or Markdown | Ctrl E |
 | Go to a heading | Ctrl Shift O |
-| Turn selected text into a note | Ctrl Shift N |
+| Create note from selection | Ctrl Shift N |
 | Open this note in a new tab | Ctrl T |
 | Close this note tab | Ctrl W |
 | Move to the next / previous panel | F6 / Shift F6 |

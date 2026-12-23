@@ -21,7 +21,7 @@ impl Plugin for Graph {
         Info::new(
             "graph",
             "Graph",
-            "The notes around the current one, who refers to it, and the chains of links between notes",
+            "Links around the current note, references to it, and paths between notes",
             Kind::View,
         )
     }
@@ -38,7 +38,7 @@ impl Plugin for Graph {
         r#"lorewright refs "One note" --names            # who links to it (two: who links to both)
 lorewright refs "One note"                    # the same with the field, or the sentence, of each link
 lorewright around "One note" --depth 2 --names # everything within two links of it
-lorewright chains "One note" "Another"        # how they are linked; --count: only how far apart
+lorewright chains "One note" "Second note"        # how they are linked; --count: only how far apart
 lorewright find "two words" --names           # notes with these words; without --names, the lines
 lorewright find who betrayed the reeve        # no such line? the notes that come nearest
 lorewright around "One note" --depth 1        # the rest is often one link from the best match"#

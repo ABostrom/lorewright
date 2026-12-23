@@ -92,7 +92,7 @@ fn it_shows_the_note_its_fields_and_its_links() {
         "humankind",
         "Riding",
         "odd",
-        "STILL TO FILL",
+        "EMPTY",
         "home",
         "LINKED FROM (1)",
         "UNLINKED MENTIONS (1)",

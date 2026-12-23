@@ -173,7 +173,7 @@ tab** hands the panel of its own a query with `cx.hand`. The system map and Conv
 The built-in panels are put together from the same few pieces, so that they look and behave alike:
 
 - `crates/parts` has the bar above and the foot below, the side that tells about the thing chosen, the
-  heading and **Open as tab** of a block in a note, the **Narrow** box (words, or a query), **Open note**
+  heading and **Open as tab** of a block in a note, the **Filter** box (words, or a query), **Open note**
   with its menu, and Ctrl Z.
 - `crates/drawing` lays out boxes and arrows, and its `look` draws them: their corners, their colours, and
   what is chosen.
@@ -185,7 +185,7 @@ And these habits:
   button, or Ctrl and a click, opens the note in a new tab.
 - Ctrl Z, outside a text box, takes back the last change made in that panel, and a notice says what it was.
   So name a change for what it did and to what: `Saves lose the weather to Done`.
-- One word for one thing: **Open note**, **Narrow**, **Open as tab**.
+- One word for one thing: **Open note**, **Filter**, **Open as tab**.
 
 ## How it is drawn
 

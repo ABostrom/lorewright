@@ -164,7 +164,8 @@ fn new_index(root: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = dir.canonicalize().map_err(|e| e.to_string())?;
+    // Not `canonicalize`: on Windows that starts with `\\?\`, and git can't write to such a path.
+    let dir = std::path::absolute(dir).map_err(|e| e.to_string())?;
     Ok(dir.join(format!("index-{}-{n}", std::process::id())))
 }
 
@@ -586,7 +587,7 @@ mod tests {
         }
 
         fn has(&self, file: &str) -> String {
-            std::fs::read_to_string(self.here.join(file)).unwrap()
+            read(&self.here, file)
         }
 
         /// The vault is as it was, and git has nothing half done.
@@ -606,6 +607,13 @@ mod tests {
             let choices = picks.iter().map(choice).collect();
             live::settle(&self.here, &Settle { choices })
         }
+    }
+
+    /// A file's text, whichever line ends this machine's git gives it.
+    fn read(d: &Path, file: &str) -> String {
+        std::fs::read_to_string(d.join(file))
+            .unwrap()
+            .replace("\r\n", "\n")
     }
 
     fn put(d: &Path, file: &str, text: &[u8]) {
@@ -768,10 +776,7 @@ mod tests {
         assert_eq!(sh(&two.here, &["rev-parse", &report.safety_ref.unwrap()]), at);
         // The other computer gets it without being asked anything.
         git::pull(&two.there).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(two.there.join("Kell.md")).unwrap(),
-            two.has("Kell.md")
-        );
+        assert_eq!(read(&two.there, "Kell.md"), two.has("Kell.md"));
         // Both versions are still known, to choose again.
         let known = live::clashes(&two.here).unwrap();
         assert!(known.files.is_empty());

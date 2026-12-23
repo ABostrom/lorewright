@@ -35,7 +35,7 @@ fn chips(field: &str, t: &str, notes: &[String], choose: Node) -> Node {
             icon_button(
                 format!("unlink:{field}:{t}>{n}"),
                 "x",
-                format!("Take off {}", named(n)),
+                format!("Remove {}", named(n)),
             )
             .small()
             .no_tab(),
@@ -143,7 +143,7 @@ pub fn view(cx: &Cx, board: &Board, c: &Card, draft: Option<&Draft>) -> Node {
             "Owner",
             match control(cx, page, "owner") {
                 Control::Text => input(format!("owner:{n}"), &t.owner)
-                    .prop("placeholder", "Nobody yet")
+                    .prop("placeholder", "Unassigned")
                     .children(owners),
                 _ => field_box(cx, page, "owner", draft),
             },
@@ -156,7 +156,7 @@ pub fn view(cx: &Cx, board: &Board, c: &Card, draft: Option<&Draft>) -> Node {
         "about",
         n,
         &t.about,
-        pick_note(format!("link:about:{n}"), "Add a page", "What is it about?")
+        pick_note(format!("link:about:{n}"), "Add a page", "Link a page")
             .small()
             .icon("plus"),
     );
@@ -167,7 +167,7 @@ pub fn view(cx: &Cx, board: &Board, c: &Card, draft: Option<&Draft>) -> Node {
         pick_note(
             format!("link:blocked_by:{n}"),
             "Add a task",
-            "What has to be done first?",
+            "Add a blocking task",
         )
         .prop("traits", vec![TASK.to_string()])
         .small()
@@ -187,7 +187,7 @@ pub fn view(cx: &Cx, board: &Board, c: &Card, draft: Option<&Draft>) -> Node {
     let others: Vec<Node> = others.collect();
     let boxes = ticks(&page.body);
     let boxes = (!boxes.is_empty()).then(|| {
-        let name = format!("To tick off: {} of {}", c.ticks.0, c.ticks.1);
+        let name = format!("Checklist: {} of {}", c.ticks.0, c.ticks.1);
         let each = |b: crate::board::Tick| {
             let words = lorewright_core::note::plain_links(&b.text);
             checkbox(format!("tick:{}:{n}", b.line), words, b.done)
@@ -201,17 +201,17 @@ pub fn view(cx: &Cx, board: &Board, c: &Card, draft: Option<&Draft>) -> Node {
     let holds: Vec<Node> = (board.held_up_by(n))
         .map(|h| note(&h.task.note).prop("text", h.task.name.as_str()))
         .collect();
-    let holds = (!t.done && !holds.is_empty())
-        .then(|| part("Waiting for this", [row(holds).prop("wrap", true).gap(10.)]));
+    let holds =
+        (!t.done && !holds.is_empty()).then(|| part("Blocking", [row(holds).prop("wrap", true).gap(10.)]));
     let body = (labels.into_iter())
         .chain([facts])
         .chain(others)
-        .chain([part("About", [about]), part("Waits for", [blocked])])
+        .chain([part("About", [about]), part("Blocked by", [blocked])])
         .chain(holds)
         .chain(boxes)
         .chain(said);
     let finish = match t.done {
-        true => button(format!("reopen:{n}"), "Not done after all").icon("rotate-ccw"),
+        true => button(format!("reopen:{n}"), "Reopen").icon("rotate-ccw"),
         false => button(format!("finish:{n}"), "Done")
             .style("primary")
             .icon("check"),

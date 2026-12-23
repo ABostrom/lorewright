@@ -8,7 +8,7 @@ group: other
 writes: "no"
 see_also:
   - "[[Use Lorewright from scripts and agents]]"
-  - "[[Keep this manual up to date]]"
+  - "[[Update this manual]]"
 ---
 # lorewright commands
 
@@ -36,4 +36,4 @@ lorewright commands get --json
 
 ## Notes
 
-See [[Use Lorewright from scripts and agents]], [[Keep this manual up to date]].
+See [[Use Lorewright from scripts and agents]], [[Update this manual]].

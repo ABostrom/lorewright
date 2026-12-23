@@ -7,7 +7,7 @@ pages:
   - "[[Ages]]"
   - "[[Calendar file]]"
   - "[[Calendar]]"
-  - "[[Date your history]]"
+  - "[[Add dates to events]]"
   - "[[Dates]]"
   - "[[Set up a calendar]]"
   - "[[Timeline]]"
@@ -23,5 +23,5 @@ on any day ([[Calendar]]).
 
 ## Start here
 
-[[Dates]] and [[Ages]], then [[Date your history]] and [[Set up a calendar]]. The one file both
+[[Dates]] and [[Ages]], then [[Add dates to events]] and [[Set up a calendar]]. The one file both
 read is the [[Calendar file]].

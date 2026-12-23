@@ -40,7 +40,7 @@ impl MapPanel {
                         .small()
                         .when(!last, |b| b.style("ghost"))
                         .tip(if last {
-                            "The map showing"
+                            "Current map"
                         } else {
                             "Go back to this map"
                         }),
@@ -71,7 +71,7 @@ impl MapPanel {
                 .small()
                 .tip("Drag places to move them; select a river or region to reshape it"),
             input("narrow", self.narrow.as_str())
-                .prop("placeholder", "Narrow: a query, e.g. settlement")
+                .prop("placeholder", "Filter: a query, e.g. settlement")
                 .prop("live", true)
                 .prop("clear", true)
                 .maybe(
@@ -139,14 +139,14 @@ impl MapPanel {
             lines.push(small(note.traits.join(", ")).muted());
         }
         lines.push(match words.is_empty() {
-            true => text("Nothing written yet.").prop("italic", true).muted(),
+            true => text("This note is empty.").prop("italic", true).muted(),
             false => text(words),
         });
         let mut ways = vec![
             button("card-read", "Read note")
                 .style("primary")
                 .small()
-                .tip("Bring the note to the front"),
+                .tip("Show the note"),
         ];
         ways.extend(inner.map(|k| button(format!("card-map:{k}"), "Open its map").small()));
         lines.push(row(ways).gap(8.));
@@ -210,7 +210,7 @@ impl MapPanel {
                     )
                     .small()
                     .style(if self.follow { "primary" } else { "plain" })
-                    .tip("Between clicks, the line follows the painted map (a river's channel, a road)"),
+                    .tip("Trace painted rivers and roads between clicks"),
                 );
             }
             tools.push(small(self.hint()).colour("accent"));
@@ -283,7 +283,7 @@ impl MapPanel {
                 {
                     out.push(quiet("delete-corner", "Delete corner"));
                     if is_line && (i == 0 || i + 1 == piece.len()) {
-                        out.push(quiet("draw-on", "Draw on from here"));
+                        out.push(quiet("draw-on", "Continue from here"));
                     }
                     if parts(f).len() > 1 {
                         let what = if is_line {
@@ -306,19 +306,21 @@ impl MapPanel {
                     out.push(quiet("branch", what));
                 }
                 out.push(quiet("redraw", format!("Redraw {name}")));
-                out.push(quiet("take-off", "Take off the map"));
+                out.push(quiet("take-off", "Remove from map"));
             }
         }
         let is_place = cx.schema.is_some_and(|s| s.is_place(traits));
         if usual == Shape::Area || is_place {
-            out.push(quiet("fill", format!("Fill {name} from a click")).tip(
-                "Smart region fill: click inside its painted region and the outline follows the painting",
-            ));
+            out.push(
+                quiet("fill", format!("Fill {name}"))
+                    .tip("Click inside the painted region to trace its outline"),
+            );
         }
         if is_place && self.atlas.of_place(name).is_none() {
-            out.push(quiet("give-map", format!("Give {name} a map…")).tip(
-                "Pick a picture (a city plan, a district): it becomes this place's own map, under this one",
-            ));
+            out.push(
+                quiet("give-map", format!("Add a map for {name}…"))
+                    .tip("Choose a picture to use as this place's map"),
+            );
         }
         out
     }

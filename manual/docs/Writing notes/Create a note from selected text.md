@@ -8,12 +8,12 @@ uses:
   - "[[Note editor]]"
   - "[[New note dialog]]"
 ---
-# Turn selected text into a note
+# Create a note from selected text
 
 ## Steps
 
 1. In the [[Note editor]], select the words, say *the Carrow Ford*.
-2. Press **Ctrl Shift N** (palette: **Turn selected text into a note**).
+2. Press **Ctrl Shift N** (palette: **Create note from selection**).
 3. A picker opens with the selection as its search: pick a note that already exists to link to
    it, or make a new one (type `settlement: Carrow Ford` to choose its kind).
 4. The selection becomes `[[Carrow Ford|the Carrow Ford]]`, or `[[Carrow Ford]]` when the words

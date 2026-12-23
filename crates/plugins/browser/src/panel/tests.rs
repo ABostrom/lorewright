@@ -261,7 +261,7 @@ fn the_query_bar_and_the_controls_are_one() {
 fn the_sentence_opens_each_fields_options() {
     let (_f, mut d) = people("sentence");
     d.click("add-filter");
-    assert!(d.shows("Narrow by"));
+    assert!(d.shows("Filter by"));
     d.click("narrow:fate");
     d.click("opt:dead");
     assert_eq!(results(&mut d), ["Borin", "Tam"]);
@@ -396,7 +396,7 @@ fn clicking_picks_and_double_clicking_opens() {
     );
     d.click_as(&person("Tam"), held(true, false));
     assert_eq!(picked(&d), ["Edda", "Tam"]);
-    assert!(d.shows("2 notes picked"));
+    assert!(d.shows("2 notes selected"));
     d.click(&person("Borin"));
     d.click_as(&person("Mira"), held(false, true));
     assert_eq!(picked(&d), ["Borin", "Edda", "Mira"]);
@@ -461,7 +461,7 @@ fn views(d: &mut Driver) -> Vec<String> {
 #[test]
 fn views_are_saved_loaded_changed_and_put_back() {
     let (_f, mut d) = people("views");
-    assert!(d.shows("None yet. Narrow, then Save view."));
+    assert!(d.shows("No saved views."));
     d.click("try:house:House Vey");
     d.click("sort:age");
     d.click("save-view");
@@ -676,7 +676,7 @@ fn deleting_asks_first() {
 
     d.choose("results", &[&person("Edda"), &person("Mira")]);
     d.send(command("delete"));
-    assert!(d.shows("Delete 2 notes?") && d.shows("Nothing else links to them."));
+    assert!(d.shows("Delete 2 notes?") && d.shows("No other notes link to them."));
     d.asked();
     d.click("dialog-ok");
     write(&f, &mut d);
@@ -685,7 +685,7 @@ fn deleting_asks_first() {
     assert!(picked(&d).is_empty() && d.find("details").is_none());
     let asked = d.asked();
     assert!(
-        matches!(&asked[..], [Request::Say { line, error: false }] if line.ends_with("brings them back.")),
+        matches!(&asked[..], [Request::Say { line, error: false }] if line.ends_with("Undo with Ctrl Alt Z.")),
         "{asked:?}"
     );
 }

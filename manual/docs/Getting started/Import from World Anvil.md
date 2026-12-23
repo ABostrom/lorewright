@@ -10,9 +10,9 @@ uses:
   - "[[Two-way links]]"
   - "[[GM notes]]"
   - "[[Undo and the journal]]"
-next: "[[Put your world on a map]]"
+next: "[[Place notes on a map]]"
 ---
-# Bring a world from World Anvil
+# Import from World Anvil
 
 ## Before you start
 
@@ -52,7 +52,7 @@ gives items, buildings and the like their traits.
 The zip or the folder it unzips to both work. `--opt flat=yes` leaves World Anvil's categories out of
 the folders, and `--opt trait=<trait>` gives a trait to articles that no trait in your vault fits.
 
-**What becomes what**
+**Mapping**
 
 | On World Anvil | Here |
 |---|---|
@@ -63,13 +63,13 @@ the folders, and `--opt trait=<trait>` gives a trait to articles that no trait i
 | BBCode | Markdown: headings, lists, tables, quotes, spoilers as folded callouts |
 | Tags and other names | `tags:` and `aliases:` |
 
-**What stays hidden**
+**Hidden content**
 
 - Private articles, drafts and articles for subscriber groups get `publish: false`.
 - Secrets, text for subscriber groups, comments, the scrapbook, storyteller seeds and author's notes
   go in a last section, "Behind the screen", which readers never get ([[Hiding from the public]]).
 
-**What doesn't come**
+**Not imported**
 
 - **Pictures** still come from World Anvil's address: the export lists them but doesn't hold them. Save
   the ones you want to keep into `images/` before you close your account there.
@@ -80,4 +80,4 @@ puts World Anvil's text back over yours.
 
 ## What next
 
-`lorewright check` lists anything left to mend ([[The checker]]). Then [[Put your world on a map]].
+`lorewright check` lists anything left to mend ([[The checker]]). Then [[Place notes on a map]].

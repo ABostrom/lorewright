@@ -73,27 +73,27 @@ tells:: [[The Drowning#^gate-opened]]
   note carries on there. A heading with no lines that nothing leads to, such as `## Notes`, is left alone.
 - **Lines.** A name in bold, a colon and the words. Part of a name will do (`Tobias`) when only one person
   there has it. Anything else is what happens, in plain words.
-- **Who hears it.** Everybody who is there, unless the brackets say it is said `quietly`, `aside` or
+- **Listeners.** Everybody who is there, unless the brackets say it is said `quietly`, `aside` or
   `whispered`. Then only those it is said `to` hear it, and whoever it is `overheard by`.
-- **Coming and going.** `present` and `listening` say who is there at the start. `enters::`, `leaves::` and
+- **Entrances and exits.** `present` and `listening` say who is there at the start. `enters::`, `leaves::` and
   `listens::` lines change that from there on. Whoever is listening isn't known to the others, until they
   speak up.
-- **What it gives away.** `tells::` below a line links a claim ([[Claims and truth]]), or says it in words.
+- **Revealed claims.** `tells::` below a line links a claim ([[Claims and truth]]), or says it in words.
   With [[Knowledge]] on, you see whether it is a lie, and whether each listener believes or doubts it already.
 
 Different ways can leave people knowing different things, so what somebody only learns on some of them is
-marked: `not on every way`. It follows every way through, however often the conversation goes round.
+marked: `on some paths only`. It follows every way through, however often the conversation goes round.
 
 ## The board
 
 **Views**, then **Conversation**, shows the open note's conversation as a board: a card for each part, with who
-is there and what is said, and an arrow for each choice. What a line gives away is under it, red for a lie
+is present and what is said, and an arrow for each choice. What a line reveals is under it, red for a lie
 or something false and green for the truth. **Script** shows the same from top to bottom.
 
 - Click a line to see who hears it and who doesn't. Click a choice to go to the part it leads to.
-- **Hear it as** somebody, and the board has only what they hear. Beside it is what they learn, say and miss.
+- **Listen as** somebody, and the board has only what they hear. Beside it is what they learn, say and miss.
 - Double-click a line to edit it, or click it and press **Edit**. A line you add goes after the one chosen, or
-  at the end of the part. Double-click a part's name to open the note there. **Add a part** asks what the choice that leads to it is called.
+  at the end of the part. Double-click a part's name to open the note there. **Add part** asks what the choice that leads to it is called.
 - Somebody new who speaks is added to `present`. For people who come and go, write `enters::`, `leaves::` and `listens::` lines in the note.
 
 It changes only the lines you change, and Ctrl Z takes each change back.

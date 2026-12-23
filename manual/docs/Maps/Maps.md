@@ -5,13 +5,13 @@ summary: The world map, maps of places, placing things and filling regions
 order: 6
 pages:
   - "[[Build file]]"
-  - "[[Give a place its own map]]"
+  - "[[Add a map to a place]]"
   - "[[Map files]]"
   - "[[Map panel]]"
   - "[[Map points]]"
   - "[[Nested maps]]"
   - "[[Place maps]]"
-  - "[[Put your world on a map]]"
+  - "[[Place notes on a map]]"
   - "[[Region fill]]"
 ---
 # Maps
@@ -29,5 +29,5 @@ generator knows at a point ([[Map points]]).
 
 ## Start here
 
-[[Put your world on a map]], then [[Give a place its own map]]. Reference: [[Map files]],
+[[Place notes on a map]], then [[Add a map to a place]]. Reference: [[Map files]],
 [[Build file]], [[Nested maps]], [[Region fill]], [[Map plugin]].
