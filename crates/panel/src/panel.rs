@@ -170,6 +170,12 @@ pub struct PanelSpec {
     /// Keys the panel answers while it has the keyboard: (`ctrl-z`, `undo`) sends
     /// [`Event::Command`] with `undo`. The user can change them. Keys typed in an input stay the input's.
     pub keys: &'static [(&'static str, &'static str)],
+    /// The language of a code block this panel stands in for inside a note (`table`): the app shows
+    /// the panel there, live, in place of the block. It is made with the block's text as `block` and
+    /// the path of the note it is in as `note` in [`Saved::shared`], and is as tall as what it shows.
+    /// Everywhere else that shows notes asks the plugin for Markdown (the contract
+    /// `lorewright.note-view`). Empty for a panel that is only a panel.
+    pub block: &'static str,
     /// The names panels had before roles, so saved layouts still find them.
     pub was: &'static [&'static str],
     pub make: Make,
@@ -186,6 +192,7 @@ impl PanelSpec {
             slots: Vec::new(),
             takes: None,
             keys: &[],
+            block: "",
             was: &[],
             make,
         }
@@ -218,6 +225,12 @@ impl PanelSpec {
     /// Its keyboard commands: the keys, and the name each is sent by.
     pub const fn keys(mut self, keys: &'static [(&'static str, &'static str)]) -> Self {
         self.keys = keys;
+        self
+    }
+
+    /// It also stands in for code blocks of this language in notes ([`PanelSpec::block`]).
+    pub const fn block(mut self, lang: &'static str) -> Self {
+        self.block = lang;
         self
     }
 
@@ -468,6 +481,21 @@ impl<'a> Cx<'a> {
         f: impl FnOnce(&mut Ops) -> Result<(), String>,
     ) -> Result<(), String> {
         self.change_as(key, label, false, f)
+    }
+
+    /// [`Cx::change`], staying on the note that is open: one the change makes isn't opened.
+    pub fn change_here(
+        &mut self,
+        key: &str,
+        label: &str,
+        f: impl FnOnce(&mut Ops) -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.change_as(key, label, false, f)?;
+        if let Some(Request::Change { change, .. }) = self.requests.last_mut() {
+            // The app goes to the first note a change says it made.
+            change.created.clear();
+        }
+        Ok(())
     }
 
     /// [`Cx::change`] when a dialog of the panel's own has said what it breaks and the user agreed:

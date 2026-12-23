@@ -1,0 +1,10 @@
+[package]
+name = "lorewright-tasks-api"
+description = "The contract lorewright.tasks: a vault's tasks, and how each one stands"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-plugin = { path = "../../../plugin" }
+serde.workspace = true

@@ -5,6 +5,8 @@
   report  REPORT.md and charts from a results folder
   all     run + perf + report into one folder (the full study; about an hour on a laptop)
   archive the named datasets (vaults, questions, answers) and MANIFEST.tsv
+  try     run methods, or your own tool, on any part of the archive (see lwbench/trial.py)
+  score   score answers made elsewhere, such as a model's
   meaning search by meaning on public question sets (see lwbench/meaning.py)
   quick   a small run that fails if the Lorewright arm is not exactly right (used by CI)
 """
@@ -14,7 +16,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import archive, arms, meaning, perf, report, run
+from . import archive, arms, meaning, perf, report, run, trial
 from .profiles import PROFILES
 
 
@@ -50,6 +52,8 @@ def main():
         report.main(rest)
     elif cmd == "archive":
         archive.main(rest)
+    elif cmd in ("try", "score"):
+        trial.main(rest, scoring=cmd == "score")
     elif cmd == "meaning":
         meaning.main(rest)
     elif cmd == "quick":

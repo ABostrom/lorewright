@@ -283,6 +283,7 @@ pub use lorewright_core::hook::{Handler, Hook, HookCx, OnFailure, Point};
 pub mod config;
 pub mod contract;
 pub mod manifest;
+pub mod note_view;
 pub mod write;
 
 /// Folders of the vault a plugin uses besides the notes, by path from the vault's root (`maps`,
@@ -460,9 +461,10 @@ pub use config::{Setting, SettingKind};
 pub use write::{Applied, Disk, Outcome, Terms, Writer};
 
 pub use lorewright_core::action::{Action, ActionCx};
-use lorewright_core::crash;
+use lorewright_core::render::LiveBlock;
 use lorewright_core::snapshot::{self, Snapshot};
 pub use lorewright_core::visibility::{Hidden, Trust};
+use lorewright_core::{Vault, crash};
 
 /// A callout type a plugin brings: `> [!name] Title`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1718,7 +1720,9 @@ impl Plugins {
             points,
             hooks,
             renderers,
+            live_blocks: live_blocks(&on),
             completers: owned(&on, |p| p.completions()),
+            setting: Some(config::value),
             host: None,
         };
         Installed {
@@ -1749,6 +1753,33 @@ impl Plugins {
             .filter(|id| self.get(id).is_none())
             .collect()
     }
+}
+
+/// The code blocks that panels stand in for, each drawn as Markdown by its own plugin's
+/// [`note_view`].
+fn live_blocks(on: &[&'static dyn Plugin]) -> Vec<(&'static str, LiveBlock)> {
+    let mut out = Vec::new();
+    for p in on {
+        let langs = p.panels().into_iter().map(|s| s.block).filter(|b| !b.is_empty());
+        for lang in langs.collect::<Vec<_>>() {
+            let drawer = p.contracts().into_iter().find(|c| c.name == note_view::NAME);
+            let draw = move |vault: &Vault, reader: Trust, note: Option<usize>, text: &str| {
+                let drawer = drawer.as_ref().ok_or("its plugin only draws it in the app")?;
+                let ask = note_view::Block {
+                    lang: lang.into(),
+                    text: text.into(),
+                    note: note.map(|i| vault.notes[i].rel.clone()),
+                };
+                let ask = serde_json::to_string(&ask).map_err(|e| e.to_string())?;
+                let schema = lorewright_core::Schema::load(&vault.root.join(".types")).ok();
+                let seat = contract::Seat::new(vault, schema.as_ref()).reader(reader);
+                let said = drawer.run(&seat, "draw", &ask).map_err(|e| e.to_string())?;
+                serde_json::from_str(&said).map_err(|e| e.to_string())
+            };
+            out.push((p.info().id, LiveBlock::new(lang, Arc::new(draw))));
+        }
+    }
+    out
 }
 
 /// What each plugin gives, with the id of the plugin it came from.

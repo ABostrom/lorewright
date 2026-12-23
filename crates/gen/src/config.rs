@@ -41,7 +41,7 @@ pub struct Preset {
     #[serde(default)]
     pub status: Option<String>,
     /// Where the note goes: `same` (beside the note it started from), or a folder with `{field}`s
-    /// filled from the draft (`Realms/Renascita/Geography/{continent}/Locations`). Default: the
+    /// filled from the draft (`Realms/Overworld/Geography/{continent}/Locations`). Default: the
     /// built-in context's folder, else where most notes of the trait live.
     #[serde(default)]
     pub folder: Option<String>,
@@ -62,7 +62,7 @@ pub struct List {
     /// Weights by value (default 1).
     #[serde(default)]
     pub weights: BTreeMap<String, f64>,
-    /// Named groups of notes or values, for the `group` picker (`Imperial = ["Firebrand Empire"]`).
+    /// Named groups of notes or values, for the `group` picker (`Lowland = ["Fernbrook Empire"]`).
     #[serde(default)]
     pub groups: BTreeMap<String, Vec<String>>,
 }
@@ -111,7 +111,7 @@ pub struct Grammar {
     #[serde(default)]
     pub rules: Rules,
     /// Other names this grammar answers to: the cultures, factions or places whose people it names
-    /// (`for = ["Thraysian Magocracy", "Sultanate of Zahirah"]`).
+    /// (`for = ["Thornish Magocracy", "Southreach of Zelford"]`).
     #[serde(default, rename = "for")]
     pub serves: Vec<String>,
     /// Part -> value -> what it becomes, for parts given outright: `[lookup.trade] smith = "Ferrier"`

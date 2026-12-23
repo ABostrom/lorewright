@@ -20,6 +20,11 @@ pub(crate) struct PanelCommand {
     escape: bool,
 }
 
+actions!(lorewright_cells, [NextCell, CellBefore]);
+
+/// What a table one types in binds Tab in.
+pub(crate) const CELLS: &str = "PanelCells";
+
 /// The roles whose keys are bound: once each, however often their panel is made.
 #[derive(Default)]
 struct Bound(BTreeSet<&'static str>);
@@ -39,7 +44,10 @@ pub(crate) fn bind(spec: &PanelSpec, cx: &mut App) {
         return;
     }
     let context = context(spec.role);
-    let mut bindings = Vec::new();
+    let mut bindings = vec![
+        KeyBinding::new("tab", NextCell, Some(CELLS)),
+        KeyBinding::new("shift-tab", CellBefore, Some(CELLS)),
+    ];
     for (keys, command) in spec.keys {
         // A panel says Ctrl for the key that is Cmd on a Mac. Kept for good, once for each role.
         let keys: &'static str = if cfg!(target_os = "macos") {

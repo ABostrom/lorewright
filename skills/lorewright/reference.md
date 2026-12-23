@@ -1104,7 +1104,7 @@ Options:
   --body        only the text, not frontmatter fields
   --limit n     at most n lines (default 60)
 Lines come grouped by note, the best match first, each under the heading it sits beneath; a
-frontmatter hit shows as its field. Apostrophes don't matter: lions finds Lion's. When no
+frontmatter hit shows as its field. Apostrophes don't matter: larks finds Lark's. When no
 line has all the words, up to ten notes that come nearest follow instead (`close` in the
 JSON, never in `hits`): there word endings don't matter and small typos are forgiven, so a
 half-remembered description will do. Use it for prose nothing links to; `refs` and `chains`
@@ -1228,7 +1228,7 @@ Arguments:
 
 ```
 lorewright sides "House Vey"
-lorewright sides "House Vey" "House Orien" --json
+lorewright sides "House Vey" "House Orrin" --json
 ```
 
 Changes: nothing (read only). From: plugin ties.
@@ -1266,7 +1266,7 @@ Arguments:
   <note>      the person the chart is centred on
 Options:
   --steps N   how many links out from them to draw (default 3)
-Prints a ```mermaid block to paste into a note; Obsidian and Lorewright draw it.
+Prints a ```mermaid block to paste into a note; Obsidian draws it, and Lorewright with the Diagrams plugin on.
 ```
 
 ```

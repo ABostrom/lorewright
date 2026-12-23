@@ -7,8 +7,27 @@ colour = { dark = "#86CF86", light = "#2A692A" }
 [fields]
 province = { type = "link", to = ["region"], inherit = true, place = true }
 size = { type = "enum", values = ["hamlet", "village", "town", "city"] }
-controlled_by = { type = "link", to = ["faction"] }
+controlled_by = { type = "link", to = ["faction", "house"] }
 
 # A town names its region here; the region's list is kept in step.
 [relations]
 province = { inverse = "region.settlements" }
+
+# Lists shown under every settlement, never written in the notes; the Tables plugin draws them. To switch
+# one off, put `off = true` under its title.
+[[views]]
+title = "Who lives here"
+table = """
+from: character
+via: location
+columns: affiliation, living_status
+"""
+
+[[views]]
+title = "What happened here"
+table = """
+from: event
+via: location
+sort: date
+columns: date, participants
+"""

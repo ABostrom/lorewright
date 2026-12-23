@@ -563,11 +563,11 @@ mod tests {
     #[test]
     fn names_that_are_never_published() {
         for p in [
-            ".sync-backup-2026-12-21/renascitur.bundle",
+            ".sync-backup-2026-12-21/vault.bundle",
             "docs/.sync-backup/A.md",
             "docs/A.md.orig",
             "docs/A_BACKUP_1234.md",
-            "maps/renascita.json.tmp",
+            "maps/world.json.tmp",
             "docs/Thumbs.db",
             "docs/sub/DESKTOP.INI",
             "docs/~$Notes.docx",

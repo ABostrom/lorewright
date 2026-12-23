@@ -6,7 +6,7 @@ place = true
 colour = { dark = "#86CF86", light = "#2A692A" }
 
 [fields]
-realm = { type = "link", to = ["realm"], note = "only outside Renascita, e.g. Elementis Aqua", inherit = true }
+realm = { type = "link", to = ["realm"], note = "only outside the main world, e.g. the Undersea", inherit = true }
 continent = { type = "link", to = ["continent"], inherit = true }
 province = { type = "link", to = ["region"], inherit = true, place = true }
 size = { type = "enum", values = ["hamlet", "village", "town", "city", "great-city", "hold"] }

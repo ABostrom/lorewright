@@ -56,6 +56,6 @@ pub struct Tension {
     pub b: String,
     /// What they are to each other: "spouse", "parent", "sibling", "friends".
     pub tie: String,
-    /// Why it pulls: "House Orien and House Vadalis are rivals".
+    /// Why it pulls: "House Orrin and House Vennick are rivals".
     pub why: String,
 }

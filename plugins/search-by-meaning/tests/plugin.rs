@@ -19,8 +19,8 @@ fn vault() -> Vault {
             "# Greyvale\nA market town on the river, known for its cheese and its floods.",
         ),
         (
-            "The Emberwrights.md",
-            "# The Emberwrights\nAn order of smiths who treat the forge as a temple and every blade as a prayer.",
+            "The Forgewrights.md",
+            "# The Forgewrights\nAn order of smiths who treat the forge as a temple and every blade as a prayer.",
         ),
         (
             "Sister Oona.md",
@@ -46,7 +46,7 @@ fn first(query: &str) -> (String, String) {
 #[test]
 fn finds_notes_that_use_other_words() {
     assert_eq!(first("the traitor who betrayed the king").0, "Aldric Vane");
-    assert_eq!(first("holy blacksmiths").0, "The Emberwrights");
+    assert_eq!(first("holy blacksmiths").0, "The Forgewrights");
     assert_eq!(first("village that gets flooded").0, "Greyvale");
     assert_eq!(
         first("doctor for hurt soldiers"),
@@ -89,12 +89,12 @@ fn the_panel_answers_while_typing_and_opens_notes() {
     assert!(d.shows("Say what a note is about"));
 
     d.typing("words", "holy blacksmiths");
-    assert_eq!(d.row_keys("hits")[0], "The Emberwrights.md");
-    d.click("The Emberwrights.md");
+    assert_eq!(d.row_keys("hits")[0], "The Forgewrights.md");
+    d.click("The Forgewrights.md");
     assert!(
         d.asked()
             .iter()
-            .any(|r| matches!(r, Request::OpenNote { note, .. } if note == "The Emberwrights.md"))
+            .any(|r| matches!(r, Request::OpenNote { note, .. } if note == "The Forgewrights.md"))
     );
 
     // With an empty box: the notes most like the open one, and not that one itself.
@@ -107,5 +107,5 @@ fn the_panel_answers_while_typing_and_opens_notes() {
     assert!(d.shows("Say what a note is about"), "it has no text to compare");
 
     let mut d = Driver::reopen(make, Saved::own("holy blacksmiths"), vault(), None);
-    assert_eq!(d.row_keys("hits")[0], "The Emberwrights.md", "as it was left");
+    assert_eq!(d.row_keys("hits")[0], "The Forgewrights.md", "as it was left");
 }

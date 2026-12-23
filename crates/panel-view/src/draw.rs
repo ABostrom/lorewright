@@ -52,6 +52,15 @@ impl Place {
         }
     }
 
+    /// The whole panel, in a note.
+    pub fn inside_note() -> Self {
+        Place {
+            across: false,
+            room: false,
+            at: 1,
+        }
+    }
+
     pub fn inside_dialog() -> Self {
         Place {
             across: false,
@@ -120,6 +129,11 @@ fn fills(node: &Node) -> bool {
     }
 }
 
+/// Whether something that could take all the height is only to be as tall as what is in it.
+fn fits(node: &Node) -> bool {
+    node.props.flag("fit")
+}
+
 /// A widget that isn't drawn where it stands in the tree.
 fn elsewhere(node: &Node) -> bool {
     matches!(node.kind.as_str(), "dialog" | "context-menu" | "pin" | "layer")
@@ -177,7 +191,9 @@ impl PanelView {
         };
         // Its share of the room.
         let sized = |p: &str| node.props.number(p).is_some();
-        if fills(node) && place.room {
+        if fills(node) && place.room && fits(node) {
+            d = d.min_h_0().flex_shrink(1.);
+        } else if fills(node) && place.room {
             d = d.min_h_0();
             d = match place.across {
                 true if sized("width") => d.h_full(),
@@ -269,7 +285,10 @@ impl PanelView {
                 Value::Texts(t) => t.clone(),
                 other => vec![words(Some(other))],
             };
-            d = carry(d, Carried { items });
+            d = match node.kind.as_str() {
+                "card" if !node.key.is_empty() => self.carry_card(d, node, Carried { items }, cx),
+                _ => carry(d, Carried { items }),
+            };
         }
         if p.get("accept").is_some() {
             d = self.accept(d, node, cx);
@@ -287,6 +306,40 @@ impl PanelView {
         d
     }
 
+    /// Let a card be dragged: it follows the pointer as it looks, and leaves an empty place behind.
+    fn carry_card(
+        &mut self,
+        d: Stateful<Div>,
+        node: &Node,
+        what: Carried,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let (me, key) = (cx.entity().downgrade(), node.key.clone());
+        let gone = cx.has_active_drag() && self.over.lifted.as_ref() == Some(&key);
+        let theme = cx.theme();
+        let place = div()
+            .absolute()
+            .inset_0()
+            .rounded(theme.radius)
+            .bg(theme.background)
+            .child(div().size_full().rounded(theme.radius).bg(theme.drop_target));
+        d.when(gone, |d| {
+            d.relative()
+                .border_dashed()
+                .border_color(theme.primary)
+                .child(place)
+        })
+        .on_drag(what, move |_, _, _, cx| {
+            let lifted = me.update(cx, |v, cx| {
+                v.over.lifted = Some(key.clone());
+                cx.notify();
+                v.tree().walk().find(|n| n.key == key).cloned()
+            });
+            let (node, me) = (lifted.ok().flatten(), me.clone());
+            cx.new(|_| Lifted { node, me })
+        })
+    }
+
     /// Take what is dropped, of the kinds the widget lists.
     fn accept(&mut self, d: Stateful<Div>, node: &Node, cx: &mut Context<Self>) -> Stateful<Div> {
         let kinds: Arc<[String]> = match node.props.get("accept") {
@@ -296,6 +349,13 @@ impl PanelView {
         let files = kinds.iter().any(|k| k == "file");
         let key = node.key.clone();
         let (k, over) = (kinds.clone(), cx.theme().drop_target);
+        // A box that fits its cards lights up for the empty room under it, which doesn't by itself.
+        const ROUND: &str = "round-a-fitting-box";
+        let round = |n: &Node| fits(n) && n.props.get("accept").is_some();
+        let lit = !node.children.iter().any(round);
+        let d = d.when(!lit, |d| d.group(ROUND)).when(round(node), |d| {
+            d.group_drag_over::<Carried>(ROUND, move |s| s.bg(over))
+        });
         let mut d = d
             .can_drop({
                 let kinds = kinds.clone();
@@ -304,9 +364,9 @@ impl PanelView {
                     None => files && what.is::<ExternalPaths>(),
                 }
             })
-            .drag_over::<Carried>(move |s, c, _, _| match c.of_kinds(&k).is_empty() {
-                true => s,
-                false => s.bg(over),
+            .drag_over::<Carried>(move |s, c, _, _| match lit && !c.of_kinds(&k).is_empty() {
+                false => s,
+                true => s.bg(over),
             })
             .on_drop(cx.listener({
                 let key = key.clone();
@@ -688,11 +748,13 @@ impl PanelView {
         let mut inner = div()
             .id("scroll")
             .track_scroll(&handle)
-            .size_full()
+            .w_full()
+            .map(|d| if fits(node) { d.min_h_0() } else { d.h_full() })
             .flex()
             .flex_col()
             .gap(pixels(node, "gap").unwrap_or(px(GAP)))
-            .children(self.draw_children(node, at.across(false).room(false), window, cx));
+            // One that only scrolls sideways has a height for what is in it to fill.
+            .children(self.draw_children(node, at.across(false).room(axis == "x" && at.room), window, cx));
         inner = match axis {
             "x" => inner.overflow_x_scroll().restrict_scroll_to_axis(),
             "both" => inner.overflow_scroll(),
@@ -770,9 +832,19 @@ impl PanelView {
         };
         let root = vault.root.clone();
         let fold = turn.clone();
+        let open: crate::callouts::Open = {
+            let me = me.clone();
+            Arc::new(move |url, tab, window, cx| match wikilinks::target_of(url) {
+                Some(target) => {
+                    let _ = me.update(cx, |v, cx| v.follow(&target, "", tab, window, cx));
+                }
+                None => crate::ask::open_url(url, window, cx),
+            })
+        };
+        let follow = open.clone();
         // The text's links and pictures, which a callout's title has too.
         let links = move |view: TextView| {
-            let (me, root, fold) = (me.clone(), root.clone(), fold.clone());
+            let (root, fold, follow) = (root.clone(), fold.clone(), follow.clone());
             view.image_source(move |uri| {
                 // Only the vault's own. A picture from the web would say who is reading.
                 let path = wikilinks::image_path(uri.as_ref());
@@ -784,13 +856,7 @@ impl PanelView {
                 if let Some(key) = wikilinks::fold_of(url) {
                     return fold(&key, window, cx);
                 }
-                match wikilinks::target_of(url) {
-                    Some(target) => {
-                        let tab = ev.modifiers().secondary(cx);
-                        let _ = me.update(cx, |v, cx| v.follow(&target, "", tab, window, cx));
-                    }
-                    None => crate::ask::open_url(url, window, cx),
-                }
+                follow(url, ev.modifiers().secondary(cx), window, cx);
             })
         };
         let text = crate::safe::no_html(&shown.text).into_owned();
@@ -802,7 +868,9 @@ impl PanelView {
         let how = crate::callouts::Dress {
             title: Arc::new(links),
             turn,
+            open,
             other: cx.theme().link,
+            live: Arc::default(),
         };
         let view = crate::callouts::dress(view, &callouts, how);
         Drawn::of(div().text_sm().min_w_0().child(view))
@@ -1056,6 +1124,9 @@ impl PanelView {
             TextState::Line(s) => {
                 let mut i = Input::new(s).disabled(off).cleanable(p.flag("clear"));
                 i = if small { i.xsmall() } else { i.small() };
+                if p.text("style") == Some("plain") {
+                    i = i.appearance(false).text_sm();
+                }
                 if p.text("mode") == Some("search") {
                     i = i.prefix(icon("search").size(px(14.)).text_color(theme.muted_foreground));
                 }
@@ -1149,6 +1220,36 @@ fn menu_owner(node: &Node) -> String {
     match (node.key.is_empty(), menu) {
         (true, Some(m)) => m.key.clone(),
         _ => node.key.clone(),
+    }
+}
+
+/// A card on its way somewhere, under the pointer.
+struct Lifted {
+    node: Option<Node>,
+    me: WeakEntity<PanelView>,
+}
+
+/// How wide a card is while it is carried, whatever it was where it lay.
+const LIFTED: f32 = 260.;
+
+impl Render for Lifted {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let (primary, words, radius) = (theme.primary, theme.foreground, theme.radius);
+        let card = self.node.as_ref().and_then(|n| {
+            let draw = |v: &mut PanelView, cx: &mut Context<PanelView>| {
+                v.widget(n, Place::row(0).across(false), window, cx)
+            };
+            match self.me.update(cx, draw).ok()? {
+                Drawn::Around(d) => Some(d),
+                Drawn::In(_) => None,
+            }
+        });
+        div()
+            .w(px(LIFTED))
+            .text_sm()
+            .text_color(words)
+            .children(card.map(|d| d.border_color(primary).rounded(radius).shadow_lg()))
     }
 }
 

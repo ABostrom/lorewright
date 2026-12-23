@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
-use gpui_kit::component::text::{MarkdownExtensions, MarkdownNode, TextView};
+use gpui_kit::component::text::{MarkdownExtensions, MarkdownNode, TextView, markdown_ast::Node};
 use gpui_kit::component::{ActiveTheme as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -188,6 +188,9 @@ fn look(kind: &str, other: Hsla, cx: &App) -> Look {
 /// Told the key of a callout whose title was clicked.
 pub type Turn = Arc<dyn Fn(&str, &mut Window, &mut App) + Send + Sync>;
 
+/// Told the address of a link to follow, and whether in a new tab.
+pub type Open = Arc<dyn Fn(&str, bool, &mut Window, &mut App) + Send + Sync>;
+
 /// What [`dress`] needs of whoever shows the text.
 #[derive(Clone)]
 pub struct Dress {
@@ -195,19 +198,53 @@ pub struct Dress {
     pub title: Arc<dyn Fn(TextView) -> TextView + Send + Sync>,
     /// A callout's title was clicked: [`Folds::turn`] it.
     pub turn: Turn,
+    /// A box in a drawing was clicked that leads somewhere. The address is as the text's links have it.
+    pub open: Open,
     /// The colour of a kind of callout nothing says more about.
     pub other: Hsla,
+    /// The panels that stand in for blocks of the text.
+    pub live: Arc<[Live]>,
 }
 
-/// `view`, which shows a [`Shown`](crate::wikilinks::Shown)'s text, with the boxes of its callouts and
-/// its maths.
+/// A panel that is shown in place of a fenced block.
+#[derive(Clone)]
+pub struct Live {
+    pub lang: String,
+    pub text: String,
+    /// Where the block starts in the Markdown.
+    pub at: usize,
+    pub panel: Entity<crate::PanelView>,
+}
+
+const LIVE: &str = "lorewright-live";
+
+/// `view`, which shows a [`Shown`](crate::wikilinks::Shown)'s text, with the boxes of its callouts,
+/// its drawings and its maths.
 pub fn dress(view: TextView, callouts: &[Callout], how: Dress) -> TextView {
     let mut boxes = MarkdownExtensions::default()
         .block_parser(|node, cx| {
             let nothing = cx.node_source(node).is_some_and(|s| s == NOTHING);
             nothing.then(|| MarkdownNode::new(NOTHING, ()))
         })
-        .block_renderer(NOTHING, |_, _, _| div());
+        .block_renderer(NOTHING, |_, _, _| div())
+        .plugin(crate::drawings::Drawings(how.open.clone()));
+    if !how.live.is_empty() {
+        let (found, shown) = (how.live.clone(), how.live.clone());
+        boxes = boxes
+            .block_parser(move |node, _| {
+                let Node::Code(code) = node else { return None };
+                let lang = code.lang.as_deref()?;
+                let its = |l: &&Live| l.lang.eq_ignore_ascii_case(lang) && l.text == code.value;
+                found.iter().find(its)?;
+                Some(MarkdownNode::new(LIVE, code.value.clone()))
+            })
+            .block_renderer(LIVE, move |node, _, _| {
+                let at = node.source_range().map_or(0, |r| r.start);
+                let alike = shown.iter().filter(|l| Some(&l.text) == node.data::<String>());
+                let panel = alike.min_by_key(|l| l.at.abs_diff(at)).map(|l| l.panel.clone());
+                div().w_full().py_1().children(panel)
+            });
+    }
     for (i, c) in callouts.iter().enumerate() {
         let (c, how) = (c.clone(), how.clone());
         boxes = boxes.block_surface(name(i), move |_, cx| draw(i, &c, &how, cx));

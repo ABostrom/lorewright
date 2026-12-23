@@ -1,12 +1,11 @@
 //! Details: the current note's traits, fields, problems, backlinks and unlinked mentions, as a form.
 //!
 //! A core panel, on by default, and a plugin like any other: a vault can switch it off in
-//! `.lorewright/plugins.toml`. What it shows is worked out in [`form`] and `lorewright-core`. [`panel`]
-//! draws it.
+//! `.lorewright/plugins.toml`. How each field is edited is `lorewright-fields`, which other
+//! panels share. [`panel`] draws it.
 
 use lorewright_plugin::{Info, Kind, Plugin};
 
-pub mod form;
 pub mod panel;
 
 pub struct Details;

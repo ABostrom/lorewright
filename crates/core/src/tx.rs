@@ -180,7 +180,7 @@ impl<'a> Tx<'a> {
             .map(|(r, _)| r.clone())
             .collect();
         for (rel, after) in std::mem::take(&mut self.staged) {
-            // Renaming `leonford` to `Leonford`: on Windows and macOS both names are one file, which
+            // Renaming `larkford` to `Larkford`: on Windows and macOS both names are one file, which
             // already holds the text. Treat the new name as new, so the write isn't dropped and
             // only the old name's delete left (which would delete the note).
             let before = if after.is_some() && case_twin(&rel, &deleted) {

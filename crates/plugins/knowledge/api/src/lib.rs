@@ -27,7 +27,7 @@ pub struct Of {
 /// One claim, as `lorewright claims --json` prints it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Claim {
-    /// What a link to it says: `Kas#^kas-chose`.
+    /// What a link to it says: `Kip#^kip-chose`.
     pub claim: String,
     pub title: String,
     /// `true`, `false`, `partly` or `open`.

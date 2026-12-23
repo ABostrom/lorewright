@@ -157,18 +157,18 @@ mod tests {
     fn alias_clashes() {
         let (v, root) = vault(&[
             (
-                "Lion's Rest",
-                "---\naliases:\n  - Lions Rest\n  - The Rest\n---\n",
+                "Lark's Rest",
+                "---\naliases:\n  - Larks Rest\n  - The Rest\n---\n",
             ),
             ("The Rest", "---\naliases: []\n---\n"),
-            ("Lions Den", "---\naliases:\n  - Lions Rest\n---\n"),
+            ("Larks Den", "---\naliases:\n  - Larks Rest\n---\n"),
         ]);
         assert_eq!(
             found(&AliasClash, &v),
             [
-                "Lion's Rest.md: alias 'Lions Rest' is also an alias of Lions Den.md",
-                "Lion's Rest.md: alias 'The Rest' is the name of The Rest.md",
-                "Lions Den.md: alias 'Lions Rest' is also an alias of Lion's Rest.md",
+                "Lark's Rest.md: alias 'Larks Rest' is also an alias of Larks Den.md",
+                "Lark's Rest.md: alias 'The Rest' is the name of The Rest.md",
+                "Larks Den.md: alias 'Larks Rest' is also an alias of Lark's Rest.md",
             ]
         );
         let _ = std::fs::remove_dir_all(root);

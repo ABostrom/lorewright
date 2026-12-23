@@ -231,6 +231,16 @@ impl Lore {
         Ok(())
     }
 
+    /// After a plugin's setting changed: the types may take a field's values from it.
+    pub fn settings_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(root) = self.root() {
+            self.schema = Schema::load(&root.join(".types")).ok().map(Arc::new);
+            self.recheck_soon(cx);
+        }
+        cx.emit(LoreEvent::PluginSettings);
+        cx.notify();
+    }
+
     /// After a plugin was switched, installed, updated or removed: let types, rules and panels follow.
     pub fn plugins_changed(&mut self, cx: &mut Context<Self>) {
         if let Some(root) = self.root() {
@@ -680,8 +690,8 @@ mod written_tests {
         let (root, docs) = (Path::new("/v"), Path::new("/v/docs"));
         assert_eq!(root_rel(root, docs, "R/A b.md").as_deref(), Some("docs/R/A b.md"));
         assert_eq!(
-            root_rel(root, docs, "../maps/renascita.json").as_deref(),
-            Some("maps/renascita.json")
+            root_rel(root, docs, "../maps/world.json").as_deref(),
+            Some("maps/world.json")
         );
         assert_eq!(root_rel(root, docs, "../../elsewhere.md"), None);
     }

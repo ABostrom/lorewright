@@ -311,6 +311,31 @@ fn renderers(&self) -> Vec<Renderer> {
 }
 ```
 
+### Live blocks
+
+A block that shows the vault as it is, and may be edited, is a panel with `PanelSpec::block`
+([Panels.md](Panels.md#in-a-note)). In the app the panel stands in the note. For the website, exports and
+handouts the plugin gives the same as Markdown, through the contract `lorewright.note-view`:
+
+```rust
+fn contracts(&self) -> Vec<Contract> {
+    vec![
+        Contract::new(note_view::NAME, note_view::VERSION, "Writes a table block out as Markdown")
+            .answer(&note_view::DRAW, |seat, block| draw(&block.text, seat.vault, seat.schema)),
+    ]
+}
+```
+
+![The note of a house, with a table of its members under the text](images/house-members.webp)
+
+`seat.vault` holds only what the reader may see. Draw nothing when there is nothing to show.
+
+A trait can carry such blocks, and Dataview queries, for every note of its kind: `[[views]]` in its
+file, a plugin's own types included. A vault's view of the same title stands in for the plugin's, and `off = true`
+switches it off.
+
+### Completions
+
 A completer suggests text while typing in the editor, beside the app's own link, heading and
 field completions. It gets the line up to the cursor and answers with what to put in place of
 its end:
@@ -320,6 +345,12 @@ fn completions(&self) -> Vec<Completer> {
     vec![Completer::new("callout types", &callout_types)]   // fn(&CompleteCx) -> Vec<Completion>
 }
 ```
+
+A picture is Markdown too: `lorewright_drawing::Drawing` holds canvas shapes ([Panels](Panels.md)) and its
+`markdown()` is a code block that the app draws on a canvas and a page shows as SVG, both in the
+theme's colours. A shape's key makes it a link: `note:` and a note's name, or a web address. The crate's
+`layout` sets boxes, groups and lines out in ranks. `crates/plugins/diagrams` (Diagrams, experimental, off by
+default) draws ```` ```mermaid ```` flowcharts and sequence diagrams with both.
 
 `crates/plugins/writing-aids` (Writing aids, experimental, off by default) has both: ```` ```dice ````
 roll tables and callout types after `> [!`.
@@ -425,6 +456,7 @@ none were installed; asking a contract needs no such check.
 | `lorewright.print` | `lorewright-print-api` | an HTML page as a PDF or a picture | Handouts |
 | `lorewright.claims` | `lorewright-knowledge-api` | every claim or one note's, and links known only from secrets; nothing to readers below `Full` | the website (GM only), Lineage |
 | `lorewright.ties` | `lorewright-ties-api` | every parent, child and partner tie; who stands with a house or faction; ties across rival sides | Lineage, which reads the fields itself while nobody provides it |
+| `lorewright.tasks` | `lorewright-tasks-api` | every task of the Task board: its status, owner, the pages it is about, what it waits for and whether it is ready; all of them, a page's, or only the open ones | nobody yet |
 | `lorewright.families` | `lorewright-lineage-api` | the kin of some notes, or of all, in words | the website |
 
 **Names.** `lorewright.<thing>` is one of ours: its crate is in this repository, and any plugin may
@@ -480,8 +512,9 @@ packaged plugin sees and may do.
 `Info::experimental` marks a plugin still being tried out: the Plugins page and `lorewright
 plugins` say so. Ship these off by default, for the user to switch on and test.
 
-Today: `stamp` (Updated dates), `writing-aids` (dice tables, callout completions), `history`
-(note history from git) and `claim-tools` (right-click claims).
+Today: `stamp` (Updated dates), `writing-aids` (dice tables, callout completions), `diagrams` (Mermaid
+flowcharts and sequence diagrams), `tables` (notes edited like a spreadsheet), `history` (note history
+from git) and `claim-tools` (right-click claims).
 
 ## Moving features out of the core
 
@@ -498,7 +531,9 @@ One at a time, each as its own change:
 | Export (new) | tool | `lorewright export` is native (`crates/exchange`); `crates/plugins/export` brings its formats (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
 | Timeline | view | moved: `crates/plugins/timeline`, the panel and the commands, over the model in `crates/calendar-model` (dates, ages, layout). Its `cli.rs` is the `timeline`, `when`, `between`, `alive`, `date` and `dates` commands, and the website's strip reads the same model without the plugin |
+| Task board | view | new, `crates/plugins/tasks` (id `tasks`, experimental, off by default): tasks as notes with a `task` trait, the board and list (Tasks), the open page's tasks (Page tasks), the `tasks` and `task` commands, two actions, two rules and the contract `lorewright.tasks`. Its columns are a setting, which its `status` field takes its values from (`values_from`) |
 | Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
+| Diagrams | tool | new, `crates/plugins/diagrams` (experimental, off by default): Mermaid flowcharts and sequence diagrams read by its own reader, laid out by `dugong` (a Rust port of dagre, the layout Mermaid uses) and drawn as canvas shapes by `crates/drawing` |
 | Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage asks for the ties by the contract `lorewright.ties`, so another plugin can say who is whose kin; with Ties off it reads them itself |
 | Roles | tool | moved: `crates/plugins/roles` (the role wording that was `core::roles`: `role` + `role_of` + `.lorewright/roles.toml` give "Reeve of Millford"), and the CLI's `titles` |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
