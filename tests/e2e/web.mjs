@@ -2,7 +2,7 @@
 // by a headless Chromium. Run: node tests/e2e/web.mjs [--update]  (after cargo build -p lorewright
 // and scripts/build-web.sh).
 import { createServer } from "node:http";
-import { readFileSync, existsSync, statSync } from "node:fs";
+import { readFileSync, existsSync, statSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, extname } from "node:path";
 import { createRequire } from "node:module";
 // Playwright from wherever node finds it (a global install, or `npm i playwright` here).
@@ -152,6 +152,34 @@ await test("exports a handout for the players, without the GM's parts", async ()
   const small = join(out, "letter-small.png");
   sh("convert", [png, "-resize", "25%", small]);
   shot(small, "handout-letter");
+});
+
+await test("notes that share a name each have a page, and the plain address stays with the first", async () => {
+  const at = join(out, "web-twins");
+  rmSync(at, { recursive: true, force: true });
+  for (const [rel, text] of [
+    ["README.md", "Start here, or see the [mill](Mill/README.md)."],
+    ["Mill/README.md", "---\nnear: \"[[Hill/README]]\"\n---\nThe wheel turns."],
+    ["Hill/README.md", "The oak stands."],
+  ]) {
+    mkdirSync(join(at, "docs", rel, ".."), { recursive: true });
+    writeFileSync(join(at, "docs", rel), text);
+  }
+  sh(cli, ["--root", at, "site", "--out", join(at, "site")]);
+  const server = await serve(join(at, "site"));
+  servers.push(server);
+  const there = `http://127.0.0.1:${server.address().port}/`;
+  await page.goto(there + "#/n/README");
+  await page.click("#main a:text('mill')");
+  await page.waitForSelector("#main :text('The wheel turns')");
+  assert(page.url().endsWith("#/n/Mill%2FREADME"), page.url());
+  await page.click("#right .fields a:text('Hill/README')");
+  await page.waitForSelector("#main :text('The oak stands')");
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("readme");
+  const found = await page.locator("#found a").allInnerTexts();
+  assert(found.length === 3 && new Set(found).size === 3, found.join(" | "));
+  await page.keyboard.press("Escape");
 });
 
 await test("no script errors on any page", async () => {
