@@ -4,7 +4,7 @@ status: done
 summary: Choose what to keep when a note changed on two computers
 area: "[[Sharing and publishing]]"
 plugin: "[[Publish plugin]]"
-opens_with: '"to settle" in the bottom bar, or Choose what to keep in Publish'
+opens_with: '"to settle" in the bottom bar, Choose what to keep in Publish, or the Views menu'
 dock: centre
 on_web: "no"
 commands:
@@ -37,6 +37,7 @@ and the words that differ marked.
 ## Changing your mind
 
 Nothing in the vault changes until you press **Settle and sync**, and clashes can wait as long as
-you like. Both versions are kept: click a note under **Settled lately**, choose something else, and
-press **Change the note**. What you wrote in it since stays. That is a change like any other, so
-Ctrl Alt Z takes it back. The list keeps the last 30, on this computer.
+you like. Both versions are kept: open Settle clashes from the **Views** menu, click a note under
+**Settled lately**, choose something else, and press **Change the note**. What you wrote in it since
+stays. That is a change like any other, so Ctrl Alt Z takes it back. The list keeps the last 30, on
+this computer.
