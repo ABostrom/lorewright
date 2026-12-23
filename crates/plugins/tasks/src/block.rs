@@ -14,8 +14,9 @@ use std::collections::HashMap;
 use lorewright_core::{Schema, Vault};
 use lorewright_fields::name_in_link;
 use lorewright_note_block::{Spec, words};
+use lorewright_tasks_api::day;
 
-use crate::board::{Board, Card, TASK, day};
+use crate::board::{Board, Card, TASK};
 use crate::{names, title_case};
 
 /// The language of a board's block.

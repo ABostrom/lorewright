@@ -7,6 +7,8 @@ use lorewright_panel::{
     Node, badge, button, card, column, heading, icon_button, input, note, option, row, select, space, text,
 };
 
+use lorewright_parts::{head, open_note, section};
+
 use crate::board::{Unseen, hue, told};
 use crate::hear::{Beat, Conversation, Learnt, Line, Part, Person, Told};
 use crate::write::Typed;
@@ -82,23 +84,11 @@ fn small(t: impl Into<String>) -> Node {
     text(t).small().muted()
 }
 
-fn section(t: &str) -> Node {
-    text(t).style("strong").muted().prop("pad-y", 5)
-}
-
 fn pill(t: &Told) -> Node {
     let p = badge(told(t));
     // Without a colour it is a plain one.
     let p = if hue(t) == "muted" { p } else { p.colour(hue(t)) };
     row([p, space().grow()])
-}
-
-/// A title with a button that closes what it heads.
-fn head(title: &str, more: Option<Node>) -> Node {
-    row([heading(3, title).grow()]
-        .into_iter()
-        .chain(more)
-        .chain([icon_button("shut", "x", "Close").small()]))
 }
 
 /// The two buttons under a form, and what is wrong with it.
@@ -362,10 +352,7 @@ impl Shown<'_> {
 
     /// One of them: what they learn, say and miss.
     pub fn one(&self, p: &Person) -> Vec<Node> {
-        let open = p
-            .note
-            .as_ref()
-            .map(|n| button(format!("open:{n}"), "Open note").small());
+        let open = p.note.as_ref().map(|n| open_note(n));
         let mut out = vec![head(&p.name, open), small(self.while_there(p))];
         let boxes = |rows: Vec<Node>| card(rows).gap(8.);
         out.push(section("Learns"));

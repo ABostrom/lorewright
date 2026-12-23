@@ -38,8 +38,9 @@ A task is **ready** when it is in the first column and everything in `blocked_by
 ## In the app
 
 **Tasks** is the board. Drag a card to another column, or between two others; drop a page on a card to
-say the task is about it. A click opens the card: its fields, its text and its ticks. The bar above narrows
-the board to what is ready, to one person or by a query, and switches to the same tasks as a list.
+say the task is about it. A click opens the card: its fields, its text and its ticks. Ctrl and a
+click opens its note in a new tab. The bar above narrows the board to what is ready, to one person, or by
+words or a query, and switches to the same tasks as a list. Ctrl Z takes back the last change made there.
 Cards nobody dragged lie by priority, then by the day they are due.
 
 **Page tasks** has the open page's tasks beside it, with a box to add one.

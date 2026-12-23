@@ -1,14 +1,17 @@
 //! What is still to be done on the open page: the tasks about it, beside it.
 
 use lorewright_panel::{
-    Cx, Dock, Event, Node, Panel, PanelSpec, Slot, Value, button, column, group, input, note, nothing, row,
-    scroll, text,
+    Cx, Dock, Event, Node, Panel, PanelSpec, Slot, Value, button, column, group, input, nothing, row, scroll,
+    text,
 };
 
-use crate::board::{Board, Card, day};
-use crate::panel::{checkbox, shift, waits};
+use lorewright_fields::name_in_link;
+use lorewright_parts::{UNDO, undo, undone};
+
+use crate::board::{Board, Card};
+use crate::count;
+use crate::panel::shift;
 use crate::write::{self, New, Spot};
-use crate::{count, title_case};
 
 pub fn spec() -> PanelSpec {
     PanelSpec::new("tasks.here", "Page tasks", Dock::Right, &|_, _| {
@@ -16,6 +19,7 @@ pub fn spec() -> PanelSpec {
     })
     .tip("What is still to be done on the open page")
     .icon("list-todo")
+    .keys(&UNDO)
     .slots(vec![Slot::new("Everything", Dock::Right).order(9)])
 }
 
@@ -25,38 +29,8 @@ struct HerePanel {
     refused: Option<(String, String)>,
 }
 
-/// A task as a line, with a box to tick.
 fn line(c: &Card) -> Node {
-    let t = &c.task;
-    let mut about = vec![match t.done {
-        true => format!("Done {}", day(&t.finished)).trim_end().to_string(),
-        false => t.status.clone(),
-    }];
-    if !t.done && t.priority != "normal" {
-        about.push(title_case(&t.priority));
-    }
-    if !t.owner.is_empty() {
-        about.push(t.owner.clone());
-    }
-    if !t.done && !t.due.is_empty() {
-        about.push(format!("due {}", day(&t.due)));
-    }
-    let tip = if t.done { "Not done after all" } else { "Done" };
-    let hue = if c.late() { "danger" } else { "muted" };
-    let words = [
-        note(&t.note)
-            .prop("text", t.name.as_str())
-            .colour(if t.done { "muted" } else { "text" })
-            .prop("strike", t.done),
-        text(about.join(" · ")).small().colour(hue),
-    ];
-    row([
-        checkbox(format!("tick:{}", t.note), String::new(), t.done)
-            .tip(tip)
-            .prop("pad-y", 3),
-        column(words.into_iter().chain(waits(c))).gap(2.).grow(),
-    ])
-    .align("start")
+    lorewright_tasks_api::line(&c.task)
 }
 
 impl Panel for HerePanel {
@@ -138,12 +112,16 @@ impl Panel for HerePanel {
             },
             Event::Clicked(c) if c.key == "board" => {
                 if let Some(page) = cx.note {
-                    let link = format!("[[{}]]", page.stem);
+                    let link = format!("[[{}]]", name_in_link(cx.vault, &page.rel));
                     cx.hand("tasks.board", format!("about == {link}"));
                 }
             }
+            Event::Command { name, .. } if name == "undo" => undo(cx),
             Event::NoteOpened => self.refused = None,
             Event::Started | Event::VaultChanged | Event::SettingsChanged => {}
+            Event::Done {
+                key, result: Ok(a), ..
+            } if key == "undo" => undone(cx, &a),
             Event::Done { result: Err(why), .. } => cx.say_error(why),
             _ => cx.same(),
         }

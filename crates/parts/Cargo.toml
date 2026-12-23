@@ -1,0 +1,10 @@
+[package]
+name = "lorewright-parts"
+description = "Pieces of a panel that several plugins share, so that they look and behave as one"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../core" }
+lorewright-panel = { path = "../panel" }

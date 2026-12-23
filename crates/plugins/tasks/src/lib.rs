@@ -18,10 +18,11 @@ use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::note;
 use lorewright_core::ops::Ops;
 use lorewright_panel::PanelSpec;
+use lorewright_parts::{count, name_of as named, title_case};
 use lorewright_plugin::config::{Setting, SettingKind};
 use lorewright_plugin::contract::{Contract, Seat};
 use lorewright_plugin::{CheckRule, Command, Info, Kind, Plugin, note_view};
-use lorewright_tasks_api::{FINISH, LIST, TASKS, Tasks, Which};
+use lorewright_tasks_api::{FINISH, LIST, TASKS, Tasks, Which, names};
 
 use board::{Board, TASK};
 use write::{New, Spot};
@@ -202,28 +203,4 @@ impl Rule for Circles {
             out.push(Finding::new(&card.task.note, why));
         }
     }
-}
-
-/// `1 task`, `2 tasks`.
-fn count(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
-}
-
-/// A note's name, from its path.
-fn named(path: &str) -> &str {
-    let file = path.rsplit('/').next().unwrap_or(path);
-    file.trim_end_matches(".md")
-}
-
-/// Notes by name, with commas between.
-fn names(paths: &[String]) -> String {
-    let names: Vec<&str> = paths.iter().map(|p| named(p)).collect();
-    names.join(", ")
-}
-
-/// `urgent` as a label says it.
-fn title_case(word: &str) -> String {
-    let mut letters = word.chars();
-    let first = letters.next().map(|c| c.to_uppercase().to_string());
-    first.unwrap_or_default() + letters.as_str()
 }

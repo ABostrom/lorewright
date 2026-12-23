@@ -7,10 +7,10 @@ use lorewright_plugin::clap::{self, CommandFactory, Parser};
 use lorewright_plugin::{Args, Command, CommandCx};
 use serde_json::{Value as Json, json};
 
-use crate::count;
 use crate::facts::{self, Code, Fact};
 use crate::model::{Fields, Systems, title};
 use crate::plan::on_an_arrow;
+use lorewright_parts::count;
 
 type Res = Result<String, String>;
 

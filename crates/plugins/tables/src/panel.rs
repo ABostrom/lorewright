@@ -6,12 +6,14 @@
 use std::collections::BTreeSet;
 
 use lorewright_core::browse::{self, Ctx, Mode, Sort, State, label};
-use lorewright_core::query;
 use lorewright_core::views::{Edit, View};
 use lorewright_core::{Note, Vault};
 use lorewright_fields::{self as fields, Control, Row, name_in_link};
 use lorewright_note_block::{Spec, rewrite};
 use lorewright_panel::*;
+use lorewright_parts::{
+    self as parts, Narrow, UNDO, as_tab, bar, cant_show, copied, copy_block, open_options,
+};
 
 use crate::grid::{Block, Cell, Line, NAME, NEW, read_rows, write_rows};
 use crate::markdown::group_title;
@@ -29,8 +31,8 @@ pub fn spec() -> PanelSpec {
         .takes(Takes::new("in table", "Edit these notes in a table"))
         .block(LANG)
         .keys(&[
-            ("ctrl-z", "undo"),
-            ("cmd-z", "undo"),
+            UNDO[0],
+            UNDO[1],
             ("ctrl-c", "copy"),
             ("cmd-c", "copy"),
             ("ctrl-d", "fill"),
@@ -78,7 +80,7 @@ struct Table {
     /// Why it can't be shown.
     problem: Option<String>,
     /// What the box over it says: a query, or words to look for.
-    narrow: String,
+    narrow: Narrow,
     narrowing: bool,
     lines: Vec<Line>,
     columns: Vec<Column>,
@@ -94,11 +96,6 @@ struct Table {
     naming: Option<String>,
     /// Counts what changed, so that the rows are asked for again.
     turn: u32,
-}
-
-/// Whether words are a query rather than something to look for.
-fn is_query(s: &str) -> bool {
-    s.contains(['=', '<', '>', '&', '|', '!', '(']) || s.contains(" contains ") || s.contains(" in [")
 }
 
 impl Table {
@@ -118,7 +115,7 @@ impl Table {
             None => (None, text),
         };
         self.this = this;
-        self.narrow.clear();
+        self.narrow = Narrow::default();
         (self.chosen, self.editing) = (None, None);
         self.read(block);
     }
@@ -167,21 +164,13 @@ impl Table {
                 }
             })
             .collect();
-        let narrow = self.narrow.trim().to_lowercase();
-        let ask = match is_query(&narrow) {
-            true => query::parse(self.narrow.trim()).ok(),
-            false => None,
-        };
+        let narrow = self.narrow.fits(cx.schema);
         let fits = |i: usize| {
             let n = &v.notes[i];
-            if is_query(&narrow) {
-                // One still being typed narrows nothing.
-                return ask.as_ref().is_none_or(|q| query::matches(q, n, cx.schema));
-            }
-            let mut said = vec![n.stem.clone()];
-            said.extend(self.columns.iter().flat_map(|c| browse::cell_values(n, &c.field)));
-            let said = said.join("\n").to_lowercase();
-            narrow.split_whitespace().all(|w| said.contains(w))
+            narrow(n, &|| {
+                let cells = self.columns.iter().flat_map(|c| browse::cell_values(n, &c.field));
+                std::iter::once(n.stem.clone()).chain(cells).collect()
+            })
         };
         let limit = self.spec.own("limit").parse().unwrap_or(usize::MAX);
         for g in &picked.groups {
@@ -358,7 +347,7 @@ impl Table {
         }
         let label = match notes.as_slice() {
             [] => return Ok(()),
-            [(name, ..)] => format!("new {} {name}", one_of(&self.spec)),
+            [(name, ..)] => format!("new {}: {name}", one_of(&self.spec)),
             many => format!("{} new notes", many.len()),
         };
         cx.change_here("write", &label, |ops| {
@@ -588,7 +577,7 @@ impl Table {
         if name == "undo" {
             self.undo = None;
             self.status = None;
-            return cx.request(Request::Undo { key: "undo".into() });
+            return parts::undo(cx);
         }
         let Some(block) = self.chosen_cells() else { return };
         match name {
@@ -732,7 +721,7 @@ impl Table {
             }
             "narrowing" => {
                 self.narrowing = !self.narrowing;
-                self.narrow.clear();
+                self.narrow = Narrow::default();
             }
             "tab" => cx.hand(ROLE, format!("```table\n{}", self.text())),
             "unfilter" => {
@@ -747,8 +736,7 @@ impl Table {
                     spec.query = self.query(cx).1.query;
                     spec.via.clear();
                 }
-                cx.copy(format!("```{LANG}\n{}```\n", spec.text()));
-                cx.say("Copied. Paste it in any note, and the table is there.");
+                copied(cx, "table", LANG, &spec.text());
             }
             "save" => self.save_view(cx),
             "no-save" => self.naming = None,
@@ -831,9 +819,10 @@ impl Table {
                 what.into()
             }
         };
+        let [open, tab] = open_options();
         Node::new("context-menu").key("menu").children([
-            option("open", "Open the note"),
-            option("tab", "Open it in a new tab"),
+            open,
+            tab,
             divider(),
             option("copy", of("Copy")).prop("keys", "Ctrl C"),
             option("fill", "Fill down").prop("keys", "Ctrl D").disabled(n < 2),
@@ -929,29 +918,16 @@ impl Table {
 
     /// The bar over a table in a note.
     fn caption(&self, cx: &Cx) -> Node {
-        let title = match self.spec.title.as_str() {
+        let title: String = match self.spec.title.as_str() {
             "" => label(&plural(&one_of(&self.spec))),
             t => t.into(),
         };
-        let narrow = button("narrowing", "Filter")
+        let narrow = button("narrowing", "Narrow")
             .style("ghost")
             .small()
             .selected(self.narrowing);
-        let tab = button("tab", "Open as tab")
-            .icon("arrow-up-right")
-            .style("ghost")
-            .small();
         let [columns, group] = self.pickers(cx);
-        row([
-            text(title).style("strong").prop("lines", 1),
-            text(self.about(cx.vault)).small().muted().prop("lines", 1).grow(),
-            row([narrow, columns, group, tab]).gap(8.).align("center"),
-        ])
-        .prop("wrap", true)
-        .gap(8.)
-        .align("center")
-        .prop("pad-x", 10)
-        .prop("pad-y", 5)
+        parts::caption(&title, self.about(cx.vault), [narrow, columns, group, as_tab()])
     }
 
     /// The bar over a table in its own tab.
@@ -966,8 +942,9 @@ impl Table {
         let from = select("from", from, kinds)
             .prop("placeholder", "Pick a kind of note…")
             .prop("search", true)
+            .prop("small", true)
             .width(170.);
-        let mut bar = vec![from];
+        let mut all = vec![from];
         let views = cx.saved_views().list.iter().map(|v| option(&v.name, &v.name));
         let mut views: Vec<Node> = views.collect();
         let shows = self.spec != Spec::default();
@@ -978,10 +955,10 @@ impl Table {
             views.push(option("+", "Save this view…").prop("icon", "plus"));
         }
         if !views.is_empty() {
-            bar.push(menu("views", "Views", views).small());
+            all.push(menu("views", "Views", views).small());
         }
         if !shows {
-            return bar_of(bar);
+            return bar(all);
         }
         let filtered = !self.spec.via.is_empty() || !self.spec.query.is_empty();
         if filtered {
@@ -994,37 +971,24 @@ impl Table {
                 said.push(self.spec.query.clone());
             }
             let chip = button("unfilter", said.join(", ")).icon("x").small();
-            bar.push(chip.tip("Take the filter off").prop("max-width", 320));
+            all.push(chip.tip("Take the filter off").prop("max-width", 320));
         }
-        bar.push(self.narrow_box().grow().prop("min-width", 170));
-        bar.extend(self.pickers(cx));
-        let copy = icon_button(
-            "for-note",
-            "copy",
-            "Copy this table as a block to paste in a note",
-        );
-        bar.push(copy.small());
+        all.push(self.narrow_box());
+        all.extend(self.pickers(cx));
+        all.push(copy_block("table"));
         if self.kind().is_some() {
-            bar.push(
-                button("new", format!("+ New {}", one_of(&self.spec)))
+            all.push(
+                button("new", format!("New {}", one_of(&self.spec)))
+                    .icon("plus")
                     .style("primary")
                     .small(),
             );
         }
-        bar_of(bar)
+        bar(all)
     }
 
     fn narrow_box(&self) -> Node {
-        let wrong = is_query(&self.narrow)
-            .then(|| query::parse(self.narrow.trim()).err())
-            .flatten();
-        input("narrow", &self.narrow)
-            .prop("mode", "search")
-            .prop("live", true)
-            .prop("clear", true)
-            .prop("placeholder", "Narrow it: words, or a query like age > 30")
-            .maybe("tip", wrong)
-            .small()
+        self.narrow.view("narrow", "age > 30")
     }
 
     /// The bar under it: what is chosen and what one can do with it, and the last change.
@@ -1058,11 +1022,7 @@ impl Table {
             let undo = button("undo", format!("Undo: {what}")).small().tip("Ctrl Z");
             said.extend([space().grow(), undo]);
         }
-        let bar = row(said.clone())
-            .gap(14.)
-            .align("center")
-            .prop("pad-x", 12)
-            .prop("pad-y", 6);
+        let bar = parts::foot(said.clone());
         // Always there in a tab, so that the rows don't move when one is chosen.
         (self.block.is_none() || !said.is_empty()).then(|| match self.block {
             None => bar.prop("min-height", 38),
@@ -1091,15 +1051,6 @@ impl Table {
     }
 }
 
-fn bar_of(parts: Vec<Node>) -> Node {
-    row(parts)
-        .prop("wrap", true)
-        .gap(8.)
-        .align("center")
-        .prop("pad-x", 12)
-        .prop("pad-y", 8)
-}
-
 /// "Lives in on 3 notes", for a change's name.
 fn on_notes(field: &str, n: usize) -> String {
     match n {
@@ -1123,51 +1074,45 @@ impl Panel for Table {
     fn view(&mut self, cx: &Cx) -> Node {
         self.turn += 1;
         let in_note = self.block.is_some();
-        let mut parts = Vec::new();
+        let mut all = Vec::new();
         if let Some(why) = &self.problem {
-            let line = text(format!("This table can't be shown: {why}"))
-                .colour("warning")
-                .pad(12.);
+            let line = cant_show("table", why);
             if in_note {
                 return line;
             }
-            parts.push(line);
+            all.push(line);
         }
         if !in_note {
-            parts.insert(0, self.toolbar(cx));
-            parts.push(divider());
+            all.insert(0, self.toolbar(cx));
+            all.push(divider());
         } else {
-            parts.push(self.caption(cx));
+            all.push(self.caption(cx));
             if self.narrowing {
                 let find = self.narrow_box().prop("focus", true);
-                parts.push(row([find.grow()]).prop("pad-x", 10).prop("pad-y", 4));
+                all.push(row([find]).prop("pad-x", 10).prop("pad-y", 4));
             }
-            parts.push(divider());
+            all.push(divider());
         }
         if self.spec == Spec::default() && self.problem.is_none() {
-            parts.push(nothing(
+            all.push(nothing(
                 "Pick a kind of note to see them all in a table, or open a saved view.",
             ));
-            return column(parts);
+            return column(all);
         }
         if self.problem.is_none() {
             if self.lines.is_empty() {
-                parts.push(nothing("Nothing here."));
+                all.push(nothing("Nothing here."));
             } else {
-                parts.push(self.table());
+                all.push(self.table());
             }
             if let Some(f) = self.footer() {
-                parts.extend([divider(), f]);
+                all.extend([divider(), f]);
             }
         }
-        parts.extend(self.asks_name());
-        let all = column(parts).gap(0.);
+        all.extend(self.asks_name());
         match in_note {
-            true => all
-                .prop("border", "border")
-                .prop("rounded", 6)
-                .background("surface"),
-            false => all,
+            true => parts::block(all),
+            false => column(all).gap(0.),
         }
     }
 
@@ -1268,7 +1213,9 @@ impl Panel for Table {
                     return;
                 }
                 match key.as_str() {
-                    "narrow" => self.narrow = said,
+                    "narrow" => {
+                        self.narrow.typed(said, done);
+                    }
                     "view-name" => {
                         self.naming = Some(said);
                         return;
@@ -1322,7 +1269,7 @@ impl Panel for Table {
 /// of". Nothing for a field whose name makes no sentence of itself, such as `participants`.
 fn linked_by(fields: &[String]) -> Option<String> {
     match fields {
-        [one] if one.ends_with(" by") => Some(one.clone()),
+        [one] if one == "about" || one.ends_with(" by") => Some(one.clone()),
         [one] if one.ends_with(" of") => Some(format!("that are {one}")),
         [one] if one.ends_with('s') && !one.ends_with("ss") => None,
         any => Some(format!("whose {} is", either(any))),
@@ -1347,6 +1294,7 @@ mod tests {
         let is = |fields: &[&str], words: &str| assert_eq!(said(fields).as_deref(), Some(words));
         is(&["house"], "whose house is");
         is(&["controlled by"], "controlled by");
+        is(&["about"], "about");
         is(&["part of"], "that are part of");
         is(&["house", "seat", "ally"], "whose house, seat or ally is");
         assert_eq!(said(&["participants"]), None);

@@ -5,9 +5,9 @@ use lorewright_core::ops::{Ops, today};
 use lorewright_core::{Vault, note};
 use lorewright_fields::name_in_link;
 use lorewright_plugin::config;
-use lorewright_tasks_api::Fields;
+use lorewright_tasks_api::{Fields, date};
 
-use crate::board::{Board, Card, PRIORITIES, TASK, date, ticks};
+use crate::board::{Board, Card, PRIORITIES, TASK, ticks};
 
 /// Where new tasks go in a vault that has none and doesn't say.
 const FOLDER: &str = "Tasks";

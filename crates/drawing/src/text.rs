@@ -30,6 +30,11 @@ pub fn width(text: &str, size: f64) -> f64 {
     text.chars().map(letter).sum::<f64>() * size
 }
 
+/// The same in bold, which the table of widths isn't for.
+pub fn bold(text: &str, size: f64) -> f64 {
+    width(text, size) * 1.07
+}
+
 /// `text` in lines no wider than `most`, but for a single word that is.
 pub fn wrap(text: &str, size: f64, most: f64) -> Vec<String> {
     let mut out = Vec::new();
