@@ -165,7 +165,7 @@ fn has_md(path: &str) -> bool {
 }
 
 /// A path without the `.md` it may end in.
-pub(crate) fn without_md(path: &str) -> &str {
+pub fn without_md(path: &str) -> &str {
     let stem = path.len().checked_sub(3).filter(|&i| path.is_char_boundary(i));
     match stem {
         Some(i) if path[i..].eq_ignore_ascii_case(".md") => &path[..i],
@@ -315,6 +315,16 @@ pub(crate) fn between(from: &str, to: &str) -> String {
 /// a link's anchor stands for, by note name and anchor; without one the anchor stays as it is.
 /// A link around an image, or with brackets in its words, can't be written that way and stays.
 pub fn to_wikilinks(text: &str, heading: impl Fn(&str, &str) -> Option<String>) -> String {
+    as_wikilinks(text, |l| {
+        Some(match &l.anchor {
+            Some(a) => format!("{}#{}", l.name, heading(&l.name, a).unwrap_or_else(|| a.clone())),
+            None => l.name.clone(),
+        })
+    })
+}
+
+/// The same for the links that `to` gives a target for, by name or by path; the others stay.
+pub fn as_wikilinks(text: &str, to: impl Fn(&MdLink) -> Option<String>) -> String {
     let mut out = String::new();
     let mut at = 0;
     for l in md_links(text) {
@@ -323,14 +333,13 @@ pub fn to_wikilinks(text: &str, heading: impl Fn(&str, &str) -> Option<String>) 
         if shown.contains(['[', ']', '|', '\n']) {
             continue;
         }
-        let mut target = l.name.clone();
-        if let Some(a) = &l.anchor {
-            target = format!("{target}#{}", heading(&l.name, a).unwrap_or_else(|| a.clone()));
-        }
+        let Some(target) = to(&l) else { continue };
         out.push_str(&text[at..l.range.start]);
         // An embed isn't a link: `![x](Beta.md)` shows nothing on GitHub, so its `!` goes.
         let row = in_table(text, &l.range);
         out.push_str(&match shown {
+            // A path reads as the name at its end.
+            "" if target.contains('/') => format!("[[{target}|{}]]", l.name),
             s if s.is_empty() || s == target => format!("[[{target}]]"),
             s if row => format!("[[{target}\\|{s}]]"),
             s => format!("[[{target}|{s}]]"),

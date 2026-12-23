@@ -27,6 +27,7 @@ use lorewright_plugin_ui::{self as ui, dialog};
 use crate::Carried;
 use crate::control::{TextState, words};
 use crate::look::{GAP, colour, dress, icon, pixels};
+use crate::rtl;
 use crate::runner::{Ask, is_list};
 use crate::view::{PanelView, canvas_of};
 use crate::wikilinks;
@@ -515,8 +516,8 @@ impl PanelView {
                 _ => div().h(px(1.)).w_full().my(px(2.)).bg(theme.border),
             }),
             "space" => Drawn::Around(div()),
-            "text" => self.draw_text(node, text("text"), cx),
-            "markdown" => self.draw_markdown(node, at, cx),
+            "text" => self.draw_text(node, text("text"), window, cx),
+            "markdown" => self.draw_markdown(node, at, window, cx),
             "note" => self.draw_note_link(node, at, cx),
             "url" => {
                 let url = text("url");
@@ -813,8 +814,24 @@ impl PanelView {
         Drawn::Around(if at.room { d } else { d.h(px(240.)) })
     }
 
-    fn draw_text(&mut self, node: &Node, text: SharedString, cx: &mut Context<Self>) -> Drawn {
+    /// The width a panel's words have, for text whose rows are made here. A panel that changes size is
+    /// drawn again.
+    fn room(&self) -> f32 {
+        (f32::from(self.bounds.size.width) - 40.).max(100.)
+    }
+
+    fn draw_text(
+        &mut self,
+        node: &Node,
+        mut text: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Drawn {
         let p = &node.props;
+        // A single row that is too long ends in dots instead.
+        if rtl::any(&text) && p.number("lines").is_none_or(|n| n > 1.) {
+            text = rtl::plain_rows(&text, self.room(), &rtl::measure(window, cx)).into();
+        }
         let mut d = style_text(div().min_w_0(), p.text("style"), &self.env.host, cx);
         d = clamp(d, node);
         d = if p.flag("italic") { d.italic() } else { d };
@@ -826,7 +843,13 @@ impl PanelView {
         })
     }
 
-    fn draw_markdown(&mut self, node: &Node, at: Place, cx: &mut Context<Self>) -> Drawn {
+    fn draw_markdown(
+        &mut self,
+        node: &Node,
+        at: Place,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Drawn {
         let source = node.props.text("text").unwrap_or_default();
         let Some(vault) = self.world.as_ref().map(|w| w.vault.clone()) else {
             return Drawn::of(Empty);
@@ -878,7 +901,8 @@ impl PanelView {
                 follow(url, ev.modifiers().secondary(cx), window, cx);
             })
         };
-        let text = crate::safe::no_html(&shown.text).into_owned();
+        let text = crate::safe::no_html(&shown.text);
+        let text = rtl::rows(&text, self.room(), &rtl::measure(window, cx));
         let view = links(TextView::markdown(("markdown", at.at), text).selectable(true));
         let mut callouts = shown.callouts;
         for c in &mut callouts {

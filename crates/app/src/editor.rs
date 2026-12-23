@@ -22,6 +22,7 @@ use crate::state::drafts::{self, Clash};
 use crate::state::{Lore, LoreEvent, name_of};
 use crate::wikilinks;
 use lorewright_panel_view::callouts::{self, Folds};
+use lorewright_panel_view::rtl;
 
 mod embeds;
 mod live;
@@ -1441,13 +1442,13 @@ impl NoteEditor {
     fn preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let text = self.text(cx);
         let body = self.drawn_body(lorewright_core::note::split_frontmatter(&text).1, cx);
-        let shown = self.shown(&body, cx);
+        let scroll = self.preview_scroll.clone();
+        let shown = self.shown_in(&body, &scroll, window, cx);
         self.begin_embeds();
         let live = self.live_in(&shown.text, window, cx);
         let text: SharedString = shown.text.into();
         let view =
             TextView::markdown(("preview", self.note.unwrap_or(usize::MAX)), text.clone()).selectable(true);
-        let scroll = self.preview_scroll.clone();
         let view = self
             .dress(view, &shown.callouts, live, text, cx)
             // A footnote's number, or its way back, was clicked: bring its line into the upper part.
@@ -1465,6 +1466,34 @@ impl NoteEditor {
             .overflow_y_scroll()
             .track_scroll(&self.preview_scroll)
             .child(div().px_6().py_4().max_w(px(860.)).child(view).children(views))
+    }
+
+    /// [`shown`](Self::shown) for the view that `scroll` scrolls: text that runs from right to left has
+    /// its rows made to that view's width.
+    fn shown_in(
+        &mut self,
+        body: &str,
+        scroll: &ScrollHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> wikilinks::Shown {
+        let mut shown = self.shown(body, cx);
+        if !rtl::any(&shown.text) {
+            return shown;
+        }
+        let wide = scroll.bounds().size.width;
+        let measure = rtl::measure(window, cx);
+        // Not laid out yet, it is given narrow rows for a moment.
+        let room = f32::from(wide.min(px(860.)) - px(48.)).max(200.);
+        shown.text = rtl::rows(&shown.text, room, &measure);
+        // The width is of the last time it was drawn: look again once this time is over.
+        let (scroll, me) = (scroll.clone(), cx.entity().downgrade());
+        window.on_next_frame(move |_, cx| {
+            if scroll.bounds().size.width != wide {
+                let _ = me.update(cx, |_, cx| cx.notify());
+            }
+        });
+        shown
     }
 
     /// Markdown as notes are written, made into Markdown a `TextView` can draw: links to notes,
