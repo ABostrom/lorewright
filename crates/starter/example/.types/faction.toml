@@ -8,3 +8,30 @@ leadership = { type = "list<link>", to = ["character"] }
 seats_of_power = { type = "list<link>", to = ["settlement"] }
 allied_factions = { type = "list<link>", to = ["faction"] }
 rival_factions = { type = "list<link>", to = ["faction"] }
+
+# Lists shown under every faction, never written in the notes; the Tables plugin draws them. To switch
+# one off, put `off = true` under its title.
+[[views]]
+title = "Members"
+table = """
+from: character
+via: affiliation
+columns: location, living_status
+"""
+
+[[views]]
+title = "What they hold"
+table = """
+from: settlement
+via: controlled_by
+columns: size, province
+"""
+
+[[views]]
+title = "What happened to them"
+table = """
+from: event
+via: participants
+sort: date
+columns: date, location
+"""

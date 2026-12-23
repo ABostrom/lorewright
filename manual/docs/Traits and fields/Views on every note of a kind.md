@@ -19,6 +19,11 @@ verified_at: e04ee5d15e0ec90df5d0110b3bb160d594224f36
 
 You need a `.types/` folder ([[Types folder]]). For a table one can type in, switch on [[Tables]].
 
+A new vault has some already, which show once [[Tables]] is on: a house its members, a settlement who lives there, a
+character and a faction what happened to them, and in a wiki a page its parts and the decisions about it.
+In a vault from before, add the ones you like as below. The files a new one gets are in
+[the presets](https://github.com/ABostrom/lorewright/tree/main/crates/starter/presets).
+
 ## Steps
 
 1. **Open the trait's file**, such as `.types/house.toml`, and add a view:
@@ -47,13 +52,16 @@ You need a `.types/` folder ([[Types folder]]). For a table one can type in, swi
    """
    ```
 
-3. **Change or switch off one that a plugin brings** with a view of the same title in your own file:
+3. **Switch one off** with `off = true` under its title, or take it out. To change or switch off one that a plugin
+   brings, put a view of the same title in your own file:
 
    ```toml
    [[views]]
    title = "Members"
    off = true
    ```
+
+**Change these views**, over them in the note, opens the file.
 
 They show in the editor's Live and Preview modes and on the website, exports left as the notes are. A public website
 shows only what its readers may see, and a view with nothing in it isn't shown there. In a table, **+ New member** makes a

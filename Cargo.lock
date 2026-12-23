@@ -5268,6 +5268,7 @@ name = "lorewright-starter"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-note-block",
  "lorewright-plugin",
  "lorewright-registry",
  "tempfile",

@@ -10,5 +10,6 @@ lorewright-core = { path = "../core" }
 lorewright-plugin = { path = "../plugin" }
 
 [dev-dependencies]
+lorewright-note-block = { path = "../note-block" }
 lorewright-registry = { path = "../registry" }
 tempfile = "3"

@@ -12,3 +12,30 @@ verified_at = { type = "text", note = "the commit it was last checked against" }
 # A page names the one it is part of here; that page's list is kept in step.
 [relations]
 part_of = { inverse = "page.parts" }
+
+# Lists shown under every page, never written in the notes; the Tables plugin draws them. To switch
+# one off, put `off = true` under its title.
+[[views]]
+title = "Its parts"
+table = """
+from: page
+via: part_of
+columns: status, summary
+"""
+
+[[views]]
+title = "What was decided"
+table = """
+from: decision
+via: affects
+sort: decided down
+columns: decided, status, summary
+"""
+
+[[views]]
+title = "Guides that use it"
+table = """
+from: guide
+via: uses
+columns: status, summary
+"""

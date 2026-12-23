@@ -245,14 +245,62 @@ fn notes(kinds: &[String], before: &str, now: &str, vault: &Vault) -> Vec<Node> 
     out
 }
 
-/// The colours a fixed set of values wears, in the order of the set: each is told apart from its
-/// neighbours, on dark and on light.
-const COLOURS: &[&str] = &[
-    "#4FA35B", "#CF9A32", "#D35B4B", "#5B8DEF", "#B073D6", "#3F9FB3", "#D0708C", "#8A9A4E",
+/// Words that say how things stand, whatever the vault is about, and the colour each group wears.
+/// One wants green for done and red for dead, wherever they come in the list.
+const STANDING: &[(&str, &[&str])] = &[
+    (
+        "#4FA35B",
+        &[
+            "done",
+            "canon",
+            "final",
+            "settled",
+            "finished",
+            "complete",
+            "completed",
+            "active",
+            "alive",
+            "living",
+            "calm",
+            "friendly",
+            "safe",
+            "allied",
+        ],
+    ),
+    (
+        "#CF9A32",
+        &[
+            "draft", "doing", "waiting", "review", "paused", "missing", "shifting", "wary", "tense",
+            "wounded",
+        ],
+    ),
+    (
+        "#D35B4B",
+        &[
+            "dead",
+            "deceased",
+            "destroyed",
+            "hostile",
+            "blocked",
+            "failed",
+            "rejected",
+            "broken",
+            "lost",
+        ],
+    ),
+    ("muted", &["stub", "idea", "unknown", "none", "neutral", "other"]),
 ];
+
+/// The colours any other value wears, in the order of its set, so that neighbours are told apart on
+/// dark and on light. None says good or bad.
+const COLOURS: &[&str] = &["#5B8DEF", "#B073D6", "#3F9FB3", "#D0708C", "#8A9A4E"];
 
 /// The colour of one of a field's fixed values; the same in every view.
 pub fn colour_of(values: &[String], value: &str) -> &'static str {
+    let is = |w: &&str| w.eq_ignore_ascii_case(value);
+    if let Some((colour, _)) = STANDING.iter().find(|(_, words)| words.iter().any(is)) {
+        return colour;
+    }
     let at = values.iter().position(|v| v.eq_ignore_ascii_case(value));
     at.map_or("muted", |i| COLOURS[i % COLOURS.len()])
 }
@@ -288,6 +336,20 @@ pub fn shown(control: &Control, field: &Row) -> Node {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_status_wears_the_colour_it_means() {
+        let set = |v: &[&str]| v.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+        let status = set(&["stub", "draft", "done"]);
+        let life = set(&["Alive", "Dead"]);
+        assert_eq!(colour_of(&status, "done"), colour_of(&life, "alive"));
+        assert_ne!(colour_of(&status, "done"), colour_of(&life, "Dead"));
+        let size = set(&["hamlet", "town", "city"]);
+        let worn: Vec<_> = size.iter().map(|v| colour_of(&size, v)).collect();
+        assert!(worn.iter().all(|c| COLOURS.contains(c)));
+        assert!(worn[0] != worn[1] && worn[1] != worn[2]);
+        assert_eq!(colour_of(&size, "nowhere"), "muted");
+    }
 
     fn vault() -> Vault {
         let mut v = Vault::empty();

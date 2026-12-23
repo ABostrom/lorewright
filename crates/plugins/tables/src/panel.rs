@@ -929,7 +929,11 @@ impl Table {
         let via: Vec<String> = self.spec.via.iter().map(|f| label(f).to_lowercase()).collect();
         let n = self.count;
         match this.filter(|_| !via.is_empty()) {
-            Some(name) => format!("{kinds} whose {} is {name} · {n}", either(&via)),
+            Some(name) => match linked_by(&via) {
+                Some(how) => format!("{kinds} {how} {name} · {n}"),
+                None if n == 1 => format!("1 {}", one_of(&self.spec)),
+                None => format!("{n} {kinds}"),
+            },
             None => {
                 let count = if n == 1 {
                     "1 note".into()
@@ -1373,10 +1377,37 @@ impl Panel for Table {
     }
 }
 
+/// How the notes link to the one a table is in: "whose house is", "controlled by", "that are part
+/// of". Nothing for a field whose name makes no sentence of itself, such as `participants`.
+fn linked_by(fields: &[String]) -> Option<String> {
+    match fields {
+        [one] if one.ends_with(" by") => Some(one.clone()),
+        [one] if one.ends_with(" of") => Some(format!("that are {one}")),
+        [one] if one.ends_with('s') && !one.ends_with("ss") => None,
+        any => Some(format!("whose {} is", either(any))),
+    }
+}
+
 /// Names in a line: "house, seat or ally".
 fn either(names: &[String]) -> String {
     match names {
         [most @ .., last] if !most.is_empty() => format!("{} or {last}", most.join(", ")),
         _ => names.concat(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_is_put_in_words() {
+        let said = |fields: &[&str]| linked_by(&fields.iter().map(|f| f.to_string()).collect::<Vec<_>>());
+        let is = |fields: &[&str], words: &str| assert_eq!(said(fields).as_deref(), Some(words));
+        is(&["house"], "whose house is");
+        is(&["controlled by"], "controlled by");
+        is(&["part of"], "that are part of");
+        is(&["house", "seat", "ally"], "whose house, seat or ally is");
+        assert_eq!(said(&["participants"]), None);
     }
 }
