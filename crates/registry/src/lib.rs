@@ -73,6 +73,8 @@ fn list() -> Vec<Entry> {
         Plain(&lorewright_tables::TABLES),
         Plain(&lorewright_diagrams::DIAGRAMS),
         Plain(&lorewright_tasks::TASK_BOARD),
+        Plain(&lorewright_system_map::SYSTEM_MAP),
+        Plain(&lorewright_conversations::CONVERSATIONS),
         Plain(&lorewright_widget_gallery::WIDGET_GALLERY),
     ]
 }

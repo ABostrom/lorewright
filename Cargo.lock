@@ -4709,6 +4709,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-conversations"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-knowledge",
+ "lorewright-knowledge-api",
+ "lorewright-plugin",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "lorewright-core"
 version = "0.1.0"
 dependencies = [
@@ -5192,6 +5205,7 @@ dependencies = [
  "lorewright-browser",
  "lorewright-calendar",
  "lorewright-code-wiki",
+ "lorewright-conversations",
  "lorewright-core",
  "lorewright-details",
  "lorewright-diagrams",
@@ -5218,6 +5232,7 @@ dependencies = [
  "lorewright-stamp",
  "lorewright-sync-api",
  "lorewright-sync-plugin",
+ "lorewright-system-map",
  "lorewright-tables",
  "lorewright-tasks",
  "lorewright-ties",
@@ -5345,12 +5360,29 @@ dependencies = [
 name = "lorewright-sync-plugin"
 version = "0.1.0"
 dependencies = [
+ "lorewright-code-wiki-api",
  "lorewright-core",
  "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-host",
  "lorewright-sync",
  "lorewright-sync-api",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "lorewright-system-map"
+version = "0.1.0"
+dependencies = [
+ "lorewright-code-wiki-api",
+ "lorewright-core",
+ "lorewright-drawing",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "lorewright-tasks",
+ "lorewright-tasks-api",
  "serde",
  "serde_json",
  "tempfile",
@@ -5374,6 +5406,8 @@ name = "lorewright-tasks"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-fields",
+ "lorewright-note-block",
  "lorewright-panel",
  "lorewright-plugin",
  "lorewright-tasks-api",
@@ -9693,6 +9727,7 @@ dependencies = [
  "wasmtime-internal-jit-icache-coherence",
  "wasmtime-internal-unwinder",
  "wasmtime-internal-versioned-export-macros",
+ "wasmtime-internal-winch",
  "windows-sys 0.61.2",
 ]
 
@@ -9773,6 +9808,7 @@ dependencies = [
  "itertools 0.14.0",
  "log",
  "object",
+ "pulley-interpreter",
  "smallvec",
  "target-lexicon",
  "wasmparser",
@@ -9838,6 +9874,23 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "wasmtime-internal-winch"
+version = "52.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01ed5c5c82768682864f9c824d5663df97d1104558404aade82a3935e6c5ab7b"
+dependencies = [
+ "cranelift-codegen",
+ "gimli 0.33.0",
+ "log",
+ "object",
+ "target-lexicon",
+ "wasmparser",
+ "wasmtime-environ",
+ "wasmtime-internal-cranelift",
+ "winch-codegen",
 ]
 
 [[package]]
@@ -10278,6 +10331,25 @@ name = "winapi-x86_64-pc-windows-gnu"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+
+[[package]]
+name = "winch-codegen"
+version = "52.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12c23317f20df3d5d7bbaa52fa2ad4de30821f53b3197080a3b6d5cc243c1a50"
+dependencies = [
+ "cranelift-assembler-x64",
+ "cranelift-codegen",
+ "gimli 0.33.0",
+ "regalloc2",
+ "smallvec",
+ "target-lexicon",
+ "thiserror 2.0.21",
+ "wasmparser",
+ "wasmtime-environ",
+ "wasmtime-internal-core",
+ "wasmtime-internal-cranelift",
+]
 
 [[package]]
 name = "windows"

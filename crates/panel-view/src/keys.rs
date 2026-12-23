@@ -49,6 +49,12 @@ pub(crate) fn bind(spec: &PanelSpec, cx: &mut App) {
         KeyBinding::new("shift-tab", CellBefore, Some(CELLS)),
     ];
     for (keys, command) in spec.keys {
+        // A panel says Ctrl for the key that is Cmd on a Mac. Kept for good, once for each role.
+        let keys: &'static str = if cfg!(target_os = "macos") {
+            keys.replace("ctrl-", "cmd-").leak()
+        } else {
+            keys
+        };
         let strokes: Result<Vec<Keystroke>, _> = keys.split_whitespace().map(Keystroke::parse).collect();
         let Ok(strokes) = strokes else {
             log::warn!("the panel '{}' has a key '{keys}' that isn't one", spec.role);
@@ -62,6 +68,15 @@ pub(crate) fn bind(spec: &PanelSpec, cx: &mut App) {
         bindings.push(KeyBinding::new(keys, action, Some(&context)));
     }
     cx.bind_keys(bindings);
+}
+
+/// The keys a panel writes on a button (`Ctrl G`), as this computer has them.
+pub(crate) fn said(keys: &str) -> String {
+    if cfg!(target_os = "macos") {
+        keys.replace("Ctrl", "Cmd").replace("Alt", "Option")
+    } else {
+        keys.into()
+    }
 }
 
 /// Whether a key does something in a text box: a letter, or one like Backspace.

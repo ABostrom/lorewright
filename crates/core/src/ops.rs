@@ -1,6 +1,7 @@
 //! The commands. Each one stages its edits in a [`Tx`], keeps two-way links in step, and bumps
 //! `updated:` on every note it changes. Nothing is written until the caller commits the plan.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -105,6 +106,13 @@ pub type Fields = Vec<(String, Vec<String>)>;
 // The display part keeps a `\` before its `|`: `[[Name\|shown]]` is a link inside a table row.
 static LINK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]|#^\\]*)([#^][^\[\]|\\]*)?(\\?\|[^\[\]]*)?\]\]").unwrap());
+
+/// `text` with each wikilink outside code as `with` gives it.
+fn each_link(text: &str, with: impl Fn(&regex::Captures) -> String) -> String {
+    let body = text.len() - crate::note::split_frontmatter(text).1.len();
+    let prose = |t: &str| LINK_RE.replace_all(t, &with).into_owned();
+    prose(&text[..body]) + &crate::note::map_outside_code(&text[body..], prose, str::to_string)
+}
 
 impl<'a> Ops<'a> {
     pub fn new(vault: &'a Vault, schema: Option<&'a Schema>, label: impl Into<String>) -> Self {
@@ -674,13 +682,7 @@ impl<'a> Ops<'a> {
                     c[0].to_string()
                 }
             };
-            let body = text.len() - crate::note::split_frontmatter(&text).1.len();
-            let out = LINK_RE.replace_all(&text[..body], relink).into_owned()
-                + &crate::note::map_outside_code(
-                    &text[body..],
-                    |prose| LINK_RE.replace_all(prose, relink).into_owned(),
-                    str::to_string,
-                );
+            let out = each_link(&text, relink);
             let from = self.vault.index_of(&r);
             let ours = |l: &crate::mdlink::MdLink| {
                 l.name.eq_ignore_ascii_case(&old_stem)
@@ -803,31 +805,131 @@ impl<'a> Ops<'a> {
         Ok(())
     }
 
-    /// Move a note to another folder (under docs/). Links are by name, so none change.
+    /// Mend the links that would lead elsewhere, or nowhere, once these notes (old path, new path) have
+    /// moved: those with folders in them, and a bare name that two notes share. Gives how many notes
+    /// changed.
+    fn relink_moved(&mut self, moves: &[(String, String)]) -> Result<usize, String> {
+        let mut was = self.vault.clone();
+        let staged = self.tx.staged();
+        was.put_many(staged.iter().map(|(rel, text)| (rel.as_str(), text.as_deref())));
+        let mut texts = Vec::new();
+        for (old, new) in moves {
+            texts.push((old.as_str(), None));
+            texts.push((new.as_str(), Some(self.text(old)?)));
+        }
+        let mut will = was.clone();
+        will.put_many(texts.iter().map(|(rel, text)| (*rel, text.as_deref())));
+        let moved: HashMap<&str, &str> = moves.iter().map(|(old, new)| (&**old, &**new)).collect();
+        let moved = |rel: &str| moved.get(rel).map(|new| new.to_string());
+        let stems: HashSet<String> = moves
+            .iter()
+            .map(|(old, _)| Self::stem(old).to_lowercase())
+            .collect();
+
+        let mut touched = 0;
+        for i in 0..was.notes.len() {
+            let from = was.notes[i].rel.clone();
+            let from_new = moved(&from);
+            let from_will = from_new.clone().unwrap_or_else(|| from.clone());
+            let Some(k) = will.index_of(&from_will) else {
+                continue;
+            };
+            let text = self.text(&from)?;
+            let wiki = |c: &regex::Captures| {
+                let same = || c[0].to_string();
+                let target = c[2].trim();
+                let named = target.rsplit(['/', '\\']).next().unwrap_or(target);
+                if !stems.contains(&named.trim_end_matches(".md").to_lowercase()) {
+                    return same();
+                }
+                let Some(Target::Note(j)) = was.resolve(target) else {
+                    return same();
+                };
+                let to = &was.notes[j].rel;
+                let to = moved(to).unwrap_or_else(|| to.clone());
+                if matches!(will.resolve(target), Some(Target::Note(n)) if will.notes[n].rel == to) {
+                    return same();
+                }
+                let path = match target.ends_with(".md") {
+                    true => to.as_str(),
+                    false => to.trim_end_matches(".md"),
+                };
+                let rest = |n: usize| c.get(n).map_or("", |m| m.as_str());
+                format!("{}[[{path}{}{}]]", &c[1], rest(3), rest(4))
+            };
+            let out = each_link(&text, wiki);
+            let path = |l: &crate::mdlink::MdLink| {
+                if from_new.is_none() && !stems.contains(&l.name.to_lowercase()) {
+                    return None;
+                }
+                let to = &was.notes[was.led_to(i, l)?].rel;
+                let to_will = moved(to).unwrap_or_else(|| to.clone());
+                // From the note's own folder, as Markdown has it, or from the notes' folder.
+                if l.path.starts_with('.') || crate::mdlink::between(&from, to) == l.path {
+                    return Some(crate::mdlink::between(&from_will, &to_will));
+                }
+                let finds = will.led_to(k, l).is_some_and(|n| will.notes[n].rel == to_will);
+                (!finds || (l.path.contains('/') && moved(to).is_some())).then_some(to_will)
+            };
+            let out = crate::mdlink::repathed(&out, path).unwrap_or(out);
+            let is_file = |rel: &str| self.vault.docs.join(rel).is_file();
+            let kept = from_new.as_ref();
+            let kept = kept.and_then(|to| crate::mdlink::files_kept(&out, &from, to, is_file));
+            let out = kept.unwrap_or(out);
+            if out != text {
+                touched += 1;
+                self.put(&from, out)?;
+            }
+        }
+        Ok(touched)
+    }
+
+    /// Move a note to another folder (under docs/). Links to it that name its folder are mended, and so
+    /// are its own Markdown links.
     pub fn move_to(&mut self, name: &str, folder: &str) -> Result<(), String> {
-        let rel = self.resolve(name)?;
+        self.move_all([name], folder)
+    }
+
+    /// [`move_to`](Self::move_to) for many notes at once, much quicker than one by one.
+    pub fn move_all(
+        &mut self,
+        names: impl IntoIterator<Item: AsRef<str>>,
+        folder: &str,
+    ) -> Result<(), String> {
         let folder = folder_arg(folder)?;
-        let new_rel = if folder.is_empty() {
-            format!("{}.md", Self::stem(&rel))
-        } else {
-            format!("{folder}/{}.md", Self::stem(&rel))
-        };
-        if new_rel == rel {
+        let mut moves: Vec<(String, String)> = Vec::new();
+        let (mut going, mut taken) = (HashSet::new(), HashSet::new());
+        for name in names {
+            let rel = self.resolve(name.as_ref())?;
+            let new_rel = match folder.as_str() {
+                "" => format!("{}.md", Self::stem(&rel)),
+                folder => format!("{folder}/{}.md", Self::stem(&rel)),
+            };
+            if new_rel == rel || !going.insert(rel.clone()) {
+                continue;
+            }
+            if self.text(&new_rel).is_ok() || !taken.insert(new_rel.clone()) {
+                return Err(format!("{new_rel} is there already"));
+            }
+            moves.push((rel, new_rel));
+        }
+        if moves.is_empty() {
             return Ok(());
         }
-        if self.text(&new_rel).is_ok() {
-            return Err(format!("{new_rel} is there already"));
+        let relinked = self.relink_moved(&moves)?;
+        for (rel, new_rel) in moves {
+            let text = self.text(&rel)?;
+            self.tx.delete(&rel);
+            self.tx.write(&new_rel, text);
+            self.log.push(format!("moved {rel} -> {new_rel}"));
+            self.moved.push((rel, new_rel));
         }
-        let text = self.text(&rel)?;
-        self.tx.delete(&rel);
-        self.tx.write(&new_rel, text);
-        self.moved.push((rel.clone(), new_rel.clone()));
-        self.log.push(format!("moved {rel} -> {new_rel}"));
+        self.say_relinked(relinked);
         Ok(())
     }
 
     /// Rename or move a folder (under docs/): every note in it, and in its subfolders, moves along.
-    /// Links are by name, so none change. Other files in the folder stay where they are.
+    /// Links are mended as [`move_to`](Self::move_to) does. Other files in the folder stay where they are.
     pub fn move_folder(&mut self, from: &str, to: &str) -> Result<(), String> {
         let (from, to) = (folder_arg(from)?, folder_arg(to)?);
         if from.is_empty() {
@@ -849,6 +951,7 @@ impl<'a> Ops<'a> {
         if inside.is_empty() {
             return Err(format!("no notes in a folder called '{from}'"));
         }
+        let mut moves = Vec::new();
         for rel in &inside {
             let rest = &rel[from.len() + 1..];
             let new_rel = if to.is_empty() {
@@ -859,14 +962,25 @@ impl<'a> Ops<'a> {
             if self.vault.notes.iter().any(|n| n.rel == new_rel) {
                 return Err(format!("{new_rel} is there already"));
             }
-            let text = self.text(rel)?;
-            self.tx.delete(rel);
+            moves.push((rel.clone(), new_rel));
+        }
+        let relinked = self.relink_moved(&moves)?;
+        for (rel, new_rel) in moves {
+            let text = self.text(&rel)?;
+            self.tx.delete(&rel);
             self.tx.write(&new_rel, text);
-            self.moved.push((rel.clone(), new_rel));
+            self.moved.push((rel, new_rel));
         }
         self.log
             .push(format!("moved {from} -> {to} ({} notes)", inside.len()));
+        self.say_relinked(relinked);
         Ok(())
+    }
+
+    fn say_relinked(&mut self, notes: usize) {
+        if notes > 0 {
+            self.log.push(format!("  {notes} notes relinked"));
+        }
     }
 
     /// The empty frontmatter and body for a trait, from its template (keys in template order). With
@@ -1004,16 +1118,19 @@ impl<'a> Ops<'a> {
         self.set_body(&rel, &body)?;
         if let Some(h) = heading {
             self.log.pop();
-            let verb = if mode == Write::Append {
-                "added to"
-            } else {
-                "wrote"
+            let h = h.trim().trim_start_matches('#').trim();
+            let called = |t: &str| t.eq_ignore_ascii_case(h);
+            let found = headings(&note.body).iter().filter(|x| called(&x.1)).count();
+            let verb = match mode {
+                _ if found == 0 => "no such section, so added at the end:",
+                Write::Append => "added to",
+                Write::Replace => "wrote",
             };
-            self.log.push(format!(
-                "{}: {verb} {}",
-                Self::stem(&rel),
-                h.trim().trim_start_matches('#').trim()
-            ));
+            let which = match found {
+                0 | 1 => String::new(),
+                n => format!(" (the first of {n} by that name)"),
+            };
+            self.log.push(format!("{}: {verb} {h}{which}", Self::stem(&rel)));
         }
         Ok(())
     }
@@ -1681,6 +1798,62 @@ mod tests {
         let e = ops.move_to("Old/Millford", "").unwrap_err();
         assert_eq!(e, "Millford.md is there already");
         assert!(ops.plan().is_empty());
+    }
+
+    #[test]
+    fn a_move_mends_the_links_with_folders() {
+        let root = fixture("move-links");
+        let write = |rel: &str, text: &str| {
+            let p = root.join("docs").join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        write("X/img/a b.png", "");
+        write("../art/c.png", "");
+        write(
+            "X/Pic.md",
+            "![](img/a%20b.png) ![](../../art/c.png) [w](https://a.b/c.png) ![](no.png)\n",
+        );
+        write("X/Bell.md", "[o](Other.md) [[X/Other]] [l](../L.md)\n");
+        write("X/Other.md", "[b](./Bell.md#a)\n");
+        write("Y/Bell.md", "y\n");
+        let l = "[v](X/Bell.md) [[X/Bell]] [[X/Bell#a|q]] [[Bell]] [[Other]] [y](Y/Bell.md) [[Y/Bell]] `[[X/Bell]]`\n";
+        write("L.md", l);
+        let run = |f: &dyn Fn(&mut Ops) -> Result<(), String>| {
+            let vault = Vault::open(&root).unwrap();
+            let mut ops = Ops::new(&vault, None, "move");
+            f(&mut ops).unwrap();
+            ops.plan().commit(Gate::Warn, None).unwrap();
+        };
+        run(&|ops| ops.move_to("X/Bell", "Z z"));
+        assert_eq!(
+            read(&root, "L.md"),
+            "[v](Z%20z/Bell.md) [[Z z/Bell]] [[Z z/Bell#a|q]] [[Z z/Bell]] [[Other]] [y](Y/Bell.md) [[Y/Bell]] `[[X/Bell]]`\n"
+        );
+        assert_eq!(
+            read(&root, "Z z/Bell.md"),
+            "[o](../X/Other.md) [[X/Other]] [l](../L.md)\n"
+        );
+        assert_eq!(read(&root, "X/Other.md"), "[b](../Z%20z/Bell.md#a)\n");
+        run(&|ops| ops.move_folder("X", "W/In"));
+        assert_eq!(
+            read(&root, "Z z/Bell.md"),
+            "[o](../W/In/Other.md) [[W/In/Other]] [l](../L.md)\n"
+        );
+        assert_eq!(read(&root, "W/In/Other.md"), "[b](../../Z%20z/Bell.md#a)\n");
+        assert_eq!(
+            read(&root, "W/In/Pic.md"),
+            "![](../../X/img/a%20b.png) ![](../../../art/c.png) [w](https://a.b/c.png) ![](no.png)\n"
+        );
+        run(&|ops| {
+            ops.move_folder("W/In", "X")?;
+            ops.move_to("Z z/Bell", "X")
+        });
+        assert_eq!(
+            read(&root, "X/Bell.md"),
+            "[o](Other.md) [[X/Other]] [l](../L.md)\n"
+        );
+        assert_eq!(read(&root, "X/Other.md"), "[b](Bell.md#a)\n");
     }
 
     #[test]

@@ -44,6 +44,12 @@ fn is_hidden(name: &str) -> bool {
     name.starts_with('.')
 }
 
+/// Where the notes of the vault at `root` are.
+pub fn docs_of(root: &Path) -> PathBuf {
+    let docs = root.join("docs");
+    if docs.is_dir() { docs } else { root.to_path_buf() }
+}
+
 impl Vault {
     /// A vault with no notes, for code that must hand one over when there is none to read.
     pub fn empty() -> Self {
@@ -142,11 +148,7 @@ impl Vault {
 
     /// `root` is the repo; notes live in `root/docs` when that exists, else in `root` itself.
     pub fn open(root: &Path) -> std::io::Result<Self> {
-        let docs = if root.join("docs").is_dir() {
-            root.join("docs")
-        } else {
-            root.to_path_buf()
-        };
+        let docs = docs_of(root);
         let mut paths = Vec::new();
         // In the order of their names and not the disk's: which of two notes with one name comes first
         // must not hang on the computer.
@@ -174,7 +176,8 @@ impl Vault {
         // Attachments resolve anywhere in the repo (images/ sits beside docs/).
         let mut files = BTreeSet::new();
         let mut attachments = HashMap::new();
-        let walker = WalkDir::new(root).into_iter().filter_entry(|e| {
+        let walker = WalkDir::new(root).sort_by_file_name();
+        let walker = walker.into_iter().filter_entry(|e| {
             if !e.file_type().is_dir() || e.depth() == 0 {
                 return true;
             }

@@ -3,7 +3,7 @@ components: [file]
 status: done
 summary: Where the app keeps your preferences, layout, journal and installed plugins, outside any vault
 area: "[[The app]]"
-path: "%APPDATA%\\Lorewright (Windows), ~/.config/Lorewright (Linux)"
+path: "%APPDATA%\\Lorewright (Windows), ~/Library/Application Support/Lorewright (Mac), ~/.config/Lorewright (Linux)"
 format: folder
 written_by: the app
 covers:

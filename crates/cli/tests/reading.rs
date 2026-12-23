@@ -270,3 +270,53 @@ fn a_group_of_commands_can_be_listed() {
     let said = Vault::new().says(&["commands", "timeline"]);
     assert!(said.contains("alive") && !said.contains("rename"), "{said}");
 }
+
+#[test]
+fn changes_made_side_by_side_are_all_kept() {
+    let v = Vault::new();
+    for i in 0..8 {
+        v.put(&format!("docs/P{i}.md"), "x\n");
+    }
+    let links: String = (0..8).map(|i| format!("[[P{i}]] ")).collect();
+    v.put("docs/Links.md", &links);
+    std::thread::scope(|s| {
+        for i in 0..8 {
+            let v = &v;
+            s.spawn(move || v.says(&["add", "Links", "tags", &format!("t{i}")]));
+            s.spawn(move || v.says(&["rename", &format!("P{i}"), &format!("Q{i}")]));
+        }
+    });
+    let text = std::fs::read_to_string(v.0.path().join("docs/Links.md")).unwrap();
+    for i in 0..8 {
+        assert!(
+            text.contains(&format!("- t{i}\n")) && text.contains(&format!("[[Q{i}]]")),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_script_of_the_build_may_change_notes() {
+    let v = Vault::new();
+    let exe = env!("CARGO_BIN_EXE_lorewright").replace('\\', "/");
+    let step = format!("[[step]]\nname = \"Set\"\nrun = '\"{exe}\" set Stoke people 9'\n");
+    v.put(".lorewright/build.toml", &step);
+    v.says(&["build"]);
+    assert_eq!(v.lines(&["query", "people == 9", "--names"]), ["Stoke"]);
+}
+
+#[test]
+fn no_text_is_not_an_empty_text() {
+    let v = Vault::new();
+    v.put("docs/Kept.md", "Words.\n");
+    let o = v.run(&["write", "Kept", "--whole", "-"]);
+    assert!(
+        !o.status.success() && err(&o).contains("no text came"),
+        "{}",
+        err(&o)
+    );
+    let text = || std::fs::read_to_string(v.0.path().join("docs/Kept.md")).unwrap();
+    assert_eq!(text(), "Words.\n");
+    v.says(&["write", "Kept", "--whole", ""]);
+    assert_eq!(text().trim(), "");
+}

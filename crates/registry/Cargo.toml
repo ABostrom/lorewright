@@ -20,7 +20,9 @@ lorewright-lore-rules = { path = "../plugins/lore-rules" }
 lorewright-gm-notes = { path = "../plugins/gm-notes" }
 lorewright-code-wiki = { path = "../plugins/code-wiki" }
 lorewright-stamp = { path = "../plugins/stamp" }
+lorewright-system-map = { path = "../plugins/system-map" }
 lorewright-tasks = { path = "../plugins/tasks" }
+lorewright-conversations = { path = "../plugins/conversations" }
 lorewright-widget-gallery = { path = "../plugins/widget-gallery" }
 lorewright-diagrams = { path = "../plugins/diagrams" }
 lorewright-writing-aids = { path = "../plugins/writing-aids" }

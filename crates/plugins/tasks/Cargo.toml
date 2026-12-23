@@ -7,6 +7,8 @@ license.workspace = true
 
 [dependencies]
 lorewright-core = { path = "../../core" }
+lorewright-fields = { path = "../../fields" }
+lorewright-note-block = { path = "../../note-block" }
 lorewright-panel = { path = "../../panel" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-tasks-api = { path = "api" }

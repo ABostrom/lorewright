@@ -44,7 +44,32 @@ Cards nobody dragged lie by priority, then by the day they are due.
 
 **Page tasks** has the open page's tasks beside it, with a box to add one.
 
+Fields the vault adds to `task` in `.types/task.toml` are on the open card too, each with the box that fits it.
+
 Two actions: **Make a task from the selection** and **Finish this task**.
+
+## In a note
+
+A `board` block is the board in that place, with the same cards to drag, open and add:
+
+````
+```board
+title: Still to do
+via: about
+```
+````
+
+`via: about` shows the tasks about the note it is in, and a card added there is about it too. The other keys
+are `where`, `columns`, `sort`, `limit` and `title`. A trait can carry one, so that every note of its kind
+shows its tasks:
+
+```toml
+[[views]]
+title = "Tasks"
+board = "via: about"
+```
+
+The website and exports have it as a list under each column, with only what their readers may see.
 
 ## On the command line
 
@@ -75,5 +100,6 @@ A status that is no column is reported (`task-in-no-column`), and so are tasks t
 | `src/board.rs` | the notes read into columns of cards, in order |
 | `src/write.rs` | every change, for the panels, the commands and the actions alike |
 | `src/panel.rs`, `src/card.rs`, `src/here.rs` | the board and list, the open card, the page's tasks |
+| `src/block.rs` | a board in a note: what its text asks for, and the list drawn on the website |
 | `src/cli.rs` | the commands |
 | `api` | the contract `lorewright.tasks`: every task, with its links as paths and whether it is ready |

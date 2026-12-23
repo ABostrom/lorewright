@@ -57,6 +57,11 @@ open the [`manual/`](manual/) folder in the app, or build it as a website with
 
 ## Finding your way around
 
+There is a **Mac** app too, as a beta: `Lorewright-osx-Setup.pkg`, on the newest release that has
+one. macOS asks you to allow it first; see
+[Install Lorewright](manual/docs/Getting%20started/Install%20Lorewright.md). On a Mac, read Cmd for
+Ctrl below.
+
 - **Left, Outliner:** the folders. Type in the filter box to find a note by name.
 - **Centre, the note:** Preview, Live (the preview, but you can type in it), Split or Markdown
   (Ctrl E cycles). Edits save themselves a moment after you stop typing; Ctrl S saves at

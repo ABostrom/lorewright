@@ -3,8 +3,9 @@
 //!
 //! [`board`] reads them and says how each one stands, [`write`] makes the changes, and the rest shows
 //! it: [`panel`] is the board of cards and the list, [`card`] one card opened, [`here`] the tasks of the
-//! open page, and [`cli`] the commands. Other plugins ask by contract (`lorewright.tasks`).
+//! open page, [`block`] a board inside a note, and [`cli`] the commands. Other plugins ask by contract (`lorewright.tasks`).
 
+mod block;
 mod board;
 mod card;
 mod cli;
@@ -19,8 +20,8 @@ use lorewright_core::ops::Ops;
 use lorewright_panel::PanelSpec;
 use lorewright_plugin::config::{Setting, SettingKind};
 use lorewright_plugin::contract::{Contract, Seat};
-use lorewright_plugin::{CheckRule, Command, Info, Kind, Plugin};
-use lorewright_tasks_api::{LIST, TASKS, Tasks, Which};
+use lorewright_plugin::{CheckRule, Command, Info, Kind, Plugin, note_view};
+use lorewright_tasks_api::{FINISH, LIST, TASKS, Tasks, Which};
 
 use board::{Board, TASK};
 use write::{New, Spot};
@@ -83,7 +84,17 @@ impl Plugin for TaskBoard {
 
     fn contracts(&self) -> Vec<Contract> {
         let about = "Every task, whose it is, what it is about and whether it can be started";
-        vec![Contract::new(TASKS, "1.0", about).answer(&LIST, |seat, which| Ok(list(seat, &which)))]
+        let draws = "Writes a board in a note out as Markdown, for the website and exports";
+        vec![
+            Contract::new(TASKS, "1.1", about)
+                .answer(&LIST, |seat, which| Ok(list(seat, &which)))
+                .answer(&FINISH, |seat, one| {
+                    write::finishing(&Board::read(seat.vault, seat.schema), &one.note)
+                }),
+            Contract::new(note_view::NAME, note_view::VERSION, draws).answer(&note_view::DRAW, |seat, b| {
+                block::draw(&b.text, seat.vault, seat.schema, b.note)
+            }),
+        ]
     }
 
     fn settings(&self) -> Vec<Setting> {

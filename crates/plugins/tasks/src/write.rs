@@ -3,7 +3,9 @@
 
 use lorewright_core::ops::{Ops, today};
 use lorewright_core::{Vault, note};
+use lorewright_fields::name_in_link;
 use lorewright_plugin::config;
+use lorewright_tasks_api::Fields;
 
 use crate::board::{Board, Card, PRIORITIES, TASK, date, ticks};
 
@@ -23,6 +25,8 @@ pub struct New<'a> {
     pub blocked_by: Vec<String>,
     pub tags: Vec<String>,
     pub text: &'a str,
+    /// Any other fields, and what they hold.
+    pub given: Vec<(String, Vec<String>)>,
 }
 
 /// A title as a note can have it: `Who's there?` is asked in a file name without its question mark.
@@ -39,18 +43,9 @@ pub fn tidy(title: &str) -> String {
     words.join(" ").trim_matches(['.', ' ']).to_string()
 }
 
-/// A link to a note: by its name, or by its path when another note has that name too. Which of the two
-/// a bare name finds depends on the order the disk lists them in.
-fn link(vault: &Vault, path: &str) -> String {
-    let path = path.trim_end_matches(".md");
-    let name = path.rsplit('/').next().unwrap_or(path);
-    let same = vault.notes.iter().filter(|n| n.stem.eq_ignore_ascii_case(name));
-    let by = if same.count() > 1 { path } else { name };
-    format!("[[{by}]]")
-}
-
 pub fn links(vault: &Vault, paths: &[String]) -> Vec<String> {
-    paths.iter().map(|p| link(vault, p)).collect()
+    let link = |p: &String| format!("[[{}]]", name_in_link(vault, p));
+    paths.iter().map(link).collect()
 }
 
 /// Make a task, and say its path.
@@ -91,6 +86,9 @@ pub fn add(ops: &mut Ops, board: &Board, new: &New) -> Result<String, String> {
         if !items.is_empty() {
             ops.add(&note, field, &items)?;
         }
+    }
+    for (field, values) in &new.given {
+        ops.set(&note, field, values)?;
     }
     if config::of(crate::ID).flag("private") {
         ops.set(&note, "publish", ["false"])?;
@@ -140,6 +138,21 @@ pub fn place(ops: &mut Ops, board: &Board, note: &str, column: usize, spot: Spot
         Some(place) => ops.set_number(note, "order", place),
         None => forget(ops, note, "order"),
     }
+}
+
+/// What [`place`] writes to finish a task, for whoever asks by contract.
+pub fn finishing(board: &Board, note: &str) -> Result<Fields, String> {
+    let card = board.card(note).ok_or("That task isn't there any more.")?;
+    if card.task.done {
+        return Ok(Fields::default());
+    }
+    Ok(Fields {
+        set: vec![
+            ("status".into(), board.columns[board.last()].clone()),
+            ("finished".into(), today()),
+        ],
+        clear: vec!["order".into()],
+    })
 }
 
 /// The least there is between two cards, so that the numbers in the notes stay short.

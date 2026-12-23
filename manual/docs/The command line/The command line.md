@@ -84,11 +84,14 @@ pages:
   - "[[lorewright hooks]]"
   - "[[lorewright settings]]"
   - "[[lorewright package]]"
+  - "[[lorewright conversation]]"
+  - "[[lorewright conversations]]"
   - "[[lorewright init]]"
   - "[[lorewright pages]]"
   - "[[lorewright stale]]"
   - "[[lorewright task]]"
   - "[[lorewright tasks]]"
+  - "[[lorewright systems]]"
   - "[[lorewright uncovered]]"
 ---
 # The command line

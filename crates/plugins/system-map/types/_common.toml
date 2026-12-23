@@ -1,0 +1,6 @@
+# What the System map reads, which a page of any kind may have.
+name = "_common"
+
+[fields]
+part_of = { type = "link", note = "the bigger system it belongs to, or a plain word to group it under" }
+depends_on = { type = "list<link>", note = "the systems it uses, each an arrow on the map" }

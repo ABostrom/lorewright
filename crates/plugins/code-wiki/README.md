@@ -40,7 +40,11 @@ is in `.lorewright/repo.toml`:
 root = "../.."
 ```
 
-A wiki whose pages don't list components wants `no-components = "off"` in `.lorewright/rules.toml`.
+A wiki whose pages don't list components wants `no-components = "off"` under `[rules]` in
+`.lorewright/rules.toml`.
+
+The System map plugin draws such a wiki as a diagram, with the pages that are behind marked: its
+[README](../system-map/README.md) has the steps.
 
 A vault with a `page` type of its own in `.types/` keeps it: the plugin's is only for one that has none.
 
@@ -51,7 +55,7 @@ A vault with a `page` type of its own in `.types/` keeps it: the plugin's is onl
 | `src/lib.rs` | what it adds to Lorewright: types, rules, commands, a setting, a contract |
 | `src/wiki.rs` | the pages held against the code, asked for by contract (`lorewright.repo`) |
 | `src/panel.rs` | the panel and the job that reads the repository for it |
-| `api` | the contract `lorewright.code-wiki`: which pages cover a file |
+| `api` | the contract `lorewright.code-wiki`: which pages cover a file, and how each stands against its code |
 
 It never touches the repository itself. The "Code repository" plugin does, and gives it the names of
 files and commits, not what is in them. Its tests on a real repository are in

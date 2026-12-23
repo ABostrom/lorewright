@@ -280,6 +280,24 @@ fn contract() -> Contract {
             .map(|c| claim_of(v, &k, c))
             .collect())
     })
+    .answer(&api::HOLDS, move |seat, whom| {
+        if !open(seat) {
+            return Ok(Vec::new());
+        }
+        let v = seat.vault;
+        let who = match v.index_of(&whom.name) {
+            Some(n) => Holder::Note(n),
+            None => holder(v, &whom.name),
+        };
+        let k = Knowledge::of(v);
+        Ok((k.world_view(v, &who).into_iter())
+            .map(|(c, stance, via)| api::Held {
+                claim: k.claims[c].key(v),
+                belief: stance.belief.word().into(),
+                via: via.map(|g| v.notes[g].stem.clone()),
+            })
+            .collect())
+    })
     .answer(&api::SECRET_LINKS, move |seat, ask| {
         if !open(seat) {
             return Ok(Vec::new());

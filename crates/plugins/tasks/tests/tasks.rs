@@ -6,11 +6,12 @@ use std::path::Path;
 use lorewright_core::action::{self, ActionCx};
 use lorewright_core::ops::{Ops, today};
 use lorewright_core::{Schema, Vault, check};
-use lorewright_panel::{Driver, PanelSpec, Request, Saved};
+use lorewright_panel::{Driver, Event, PanelSpec, Props, Request, Saved};
 use lorewright_plugin::contract::Seat;
+use lorewright_plugin::note_view::{Block, DRAW};
 use lorewright_plugin::{CommandCx, Plugin, Plugins, Settings};
 use lorewright_tasks::TASK_BOARD;
-use lorewright_tasks_api::{LIST, Task, Which};
+use lorewright_tasks_api::{FINISH, LIST, One, Task, Which};
 
 /// Two pages, a page of the same name elsewhere, and tasks at every stage.
 const NOTES: &[(&str, &str)] = &[
@@ -332,7 +333,7 @@ fn an_open_card_can_be_changed_all_over() {
         assert!(d.shows("To tick off: 2 of 2"));
         d.set(&format!("priority:{n}"), "low");
         w.make(&mut d);
-        d.set(&format!("due:{n}"), "2020-01-01");
+        d.set(&format!("field:due:{n}"), "2020-01-01");
         w.make(&mut d);
         d.set(&format!("owner:{n}"), "");
         w.make(&mut d);
@@ -350,12 +351,153 @@ fn an_open_card_can_be_changed_all_over() {
         }
         assert!(d.shows("Waits for Name the pier"));
         // Leaving a box as it was changes nothing.
-        d.set(&format!("due:{n}"), "2020-01-01");
+        d.set(&format!("field:due:{n}"), "2020-01-01");
         assert!(d.asked().is_empty());
         d.click(&format!("finish:{n}"));
         w.make(&mut d);
         assert!(d.find("card").is_none());
         assert_eq!(column(&d, 2), ["Fix the weather", "Build the pier"]);
+    });
+}
+
+#[test]
+fn a_field_of_the_vaults_own_is_on_the_card_and_typed_as_its_kind() {
+    let w = World::new();
+    let own = "name = \"task\"\n[fields]\nstatus = { type = \"enum\", values = [\"To do\", \"Doing\", \"Done\"] }\nhours = { type = \"number\" }\nsystem = { type = \"link\", to = [\"system\"] }\n";
+    std::fs::write(w.root().join(".types/task.toml"), own).unwrap();
+    w.on(|| {
+        let mut d = w.board();
+        d.click(&card("Fix the weather"));
+        let n = "Tasks/Fix the weather.md";
+        let (hours, system) = (format!("field:hours:{n}"), format!("field:system:{n}"));
+        d.typing(&hours, "many");
+        assert!(d.asked().is_empty(), "nothing is written while one types");
+        d.set(&hours, "many");
+        assert!(d.asked().is_empty() && d.node(&hours).props.text("error").is_some());
+        d.set(&hours, "3");
+        w.make(&mut d);
+        assert_eq!(text(&d, "Fix the weather", "hours"), "3");
+        d.typing(&system, "sav");
+        d.set(&system, "Save system");
+        w.make(&mut d);
+        assert_eq!(text(&d, "Fix the weather", "system"), "[[Save system]]");
+        d.set(&system, "+ Weather engine");
+        w.make(&mut d);
+        assert!(w.vault().resolve("Weather engine").is_some());
+    });
+}
+
+/// A board inside a note, or what that note's kind carries.
+fn in_note(w: &World, block: &str, note: &str) -> Driver {
+    let spec = (TASK_BOARD.panels().into_iter()).find(|p| p.role == "tasks.board");
+    let shared = Props::new().with("block", block).with("note", note);
+    Driver::reopen(
+        spec.unwrap().make,
+        Saved::default().with(shared),
+        w.vault(),
+        w.schema(),
+    )
+}
+
+#[test]
+fn a_note_has_a_board_of_its_own() {
+    let w = World::new();
+    w.on(|| {
+        let page = "Systems/Save system.md";
+        let mut d = in_note(&w, "via: about\ntitle: Still to do\n", page);
+        assert!(d.shows("Still to do") && d.shows("1 open"));
+        assert_eq!(column(&d, 0), ["Fix the weather"]);
+        assert_eq!(column(&d, 2), ["Build the pier"]);
+        // A new one is about the page, so that it shows, and the page stays open.
+        d.click("start-adding:0");
+        d.enter("name:0", "Keep three slots");
+        let asked = d.asked();
+        assert!(matches!(&asked[..], [Request::Change { change, .. }] if change.created.is_empty()));
+        for r in asked {
+            let Request::Change { change, .. } = r else {
+                panic!()
+            };
+            for e in &change.edits {
+                std::fs::write(w.root().join("docs").join(&e.rel), e.after.as_ref().unwrap()).unwrap();
+            }
+        }
+        d.change_vault(w.vault());
+        assert_eq!(column(&d, 0), ["Fix the weather", "Keep three slots"]);
+        // Cards are dragged and opened as they are on the whole board.
+        d.drag_onto(&card("Keep three slots"), "column:1");
+        w.make(&mut d);
+        assert_eq!(column(&d, 1), ["Keep three slots"]);
+        d.click(&card("Keep three slots"));
+        assert!(d.find("card").is_some());
+        d.click("shut");
+        d.click("tab");
+        let asked = d.asked();
+        let Some(Request::Hand { query, .. }) = asked.first() else {
+            panic!("{asked:?}")
+        };
+        let mut whole = w.board();
+        whole.send(Event::Query(query.clone()));
+        assert_eq!(column(&whole, 0), ["Fix the weather"]);
+        assert_eq!(column(&whole, 1), ["Keep three slots"]);
+        // Narrowed, a new one is made to fit there too.
+        whole.click("start-adding:0");
+        whole.enter("name:0", "Test it");
+        w.make(&mut whole);
+        assert_eq!(column(&whole, 0), ["Fix the weather", "Test it"]);
+    });
+}
+
+#[test]
+fn a_block_says_which_columns_and_in_what_order() {
+    let w = World::new();
+    w.on(|| {
+        let mut d = in_note(
+            &w,
+            "sort: name\ncolumns: To do\nwhere: owner != Mira",
+            "Old/Tide engine.md",
+        );
+        assert_eq!(
+            column(&d, 0),
+            ["Draw the pier", "Name the pier", "Paint the pier"]
+        );
+        assert!(d.find("column:1").is_none());
+        d.click(&card("Draw the pier"));
+        assert!(d.find("card").is_some());
+        for (wrong, why) in [
+            ("columns: Later", "no column 'Later'"),
+            ("group: owner", "has no “group”"),
+            ("wher: x", "did you mean “where”"),
+        ] {
+            let d = in_note(&w, wrong, "Old/Tide engine.md");
+            assert!(d.shows("This board can't be shown") && d.shows(why), "{wrong}");
+        }
+    });
+}
+
+#[test]
+fn a_block_is_a_list_everywhere_else() {
+    let w = World::new();
+    w.on(|| {
+        let (vault, schema) = (w.vault(), w.schema());
+        let seat = Seat::new(&vault, schema.as_ref());
+        let ask = |text: &str, note: &str| {
+            let block = Block {
+                lang: "board".into(),
+                text: text.into(),
+                note: Some(note.into()),
+            };
+            DRAW.ask(&seat, &block).unwrap()
+        };
+        assert_eq!(
+            ask("via: about\ntitle: Tasks", "Systems/Save system.md"),
+            "### Tasks\n\n**To do**\n\n- [ ] [[Fix the weather]] (Urgent, Mira)\n\n**Done**\n\n- [x] [[Build the pier]] (3 Feb 2020)\n\n"
+        );
+        assert_eq!(
+            ask("via: about\nlimit: 1", "Systems/Save system.md"),
+            "**To do**\n\n- [ ] [[Fix the weather]] (Urgent, Mira)\n\n*1 more.*\n\n"
+        );
+        assert_eq!(ask("via: about", "Old/Tide engine.md"), "");
+        assert!(ask("columns: To do", "Old/Tide engine.md").contains("waits for Draw the pier"));
     });
 }
 
@@ -573,5 +715,41 @@ fn other_plugins_can_ask_what_is_to_be_done_on_a_page() {
             ("Fix the weather", "Mira")
         );
         assert!(open[0].ready);
+    });
+}
+
+#[test]
+fn finishing_by_contract_writes_what_the_command_does() {
+    let w = World::new();
+    let note = "Tasks/Fix the weather.md";
+    let one = One { note: note.into() };
+    w.on(|| {
+        // Dragged somewhere first, so that it has a place in its column to lose.
+        let file = w.root().join("docs").join(note);
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(
+            &file,
+            text.replacen("status: To do", "status: To do\norder: 2", 1),
+        )
+        .unwrap();
+        let vault = w.vault();
+        let fields = FINISH.ask(&Seat::new(&vault, None), &one).unwrap();
+        let mut ops = Ops::new(&vault, None, "finish");
+        for (field, value) in &fields.set {
+            ops.set(note, field, [value]).unwrap();
+        }
+        for field in &fields.clear {
+            ops.clear(note, field).unwrap();
+        }
+        let asked = ops.text(note).unwrap();
+        assert!(
+            asked.contains("status: Done") && !asked.contains("order: 2"),
+            "{asked}"
+        );
+        w.run(&["task", "done", "Fix the weather"]);
+        assert_eq!(asked, std::fs::read_to_string(&file).unwrap());
+        // It is done now, so there is nothing more to write.
+        let again = FINISH.ask(&Seat::new(&w.vault(), None), &one).unwrap();
+        assert!(again.set.is_empty() && again.clear.is_empty());
     });
 }

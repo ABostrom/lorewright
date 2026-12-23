@@ -193,9 +193,11 @@ pub fn link_path(vault: &Vault, item: &str) -> String {
 pub fn name_in_link(vault: &Vault, rel: &str) -> String {
     let path = rel.strip_suffix(".md").unwrap_or(rel);
     let name = path.rsplit('/').next().unwrap_or(path);
-    match vault.resolve(name) {
-        Some(Target::Note(i)) if vault.notes[i].rel != rel => path.into(),
-        _ => name.into(),
+    // Which of two notes a bare name finds depends on the order the disk lists them in.
+    let same = vault.notes.iter().filter(|n| n.stem.eq_ignore_ascii_case(name));
+    match same.count() {
+        0 | 1 => name.into(),
+        _ => path.into(),
     }
 }
 

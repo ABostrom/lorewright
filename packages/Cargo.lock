@@ -250,6 +250,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
+name = "conversations"
+version = "2.0.0"
+dependencies = [
+ "lorewright-conversations",
+ "lorewright-plugin-kit",
+]
+
+[[package]]
 name = "core_maths"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -722,6 +730,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-conversations"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-knowledge-api",
+ "lorewright-plugin",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lorewright-core"
 version = "0.1.0"
 dependencies = [
@@ -1135,6 +1154,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-system-map"
+version = "0.1.0"
+dependencies = [
+ "lorewright-code-wiki-api",
+ "lorewright-core",
+ "lorewright-drawing",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "lorewright-tasks-api",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lorewright-tables"
 version = "0.1.0"
 dependencies = [
@@ -1152,6 +1185,8 @@ name = "lorewright-tasks"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-fields",
+ "lorewright-note-block",
  "lorewright-panel",
  "lorewright-plugin",
  "lorewright-tasks-api",
@@ -1984,6 +2019,14 @@ dependencies = [
  "fontdb",
  "sys-locale",
  "web-sys",
+]
+
+[[package]]
+name = "system-map"
+version = "2.0.0"
+dependencies = [
+ "lorewright-plugin-kit",
+ "lorewright-system-map",
 ]
 
 [[package]]

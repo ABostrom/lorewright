@@ -9,7 +9,7 @@ Aaron Bostrom
 
 ## Abstract
 
-Notes kept as linked Markdown files are searched with whatever command-line tools are installed, by people and by coding agents alike. Those tools see text, not links, and when they get a question about links wrong they usually say nothing. We introduce the Linked Notes Archive, an open set of generated vaults with questions whose answers are exact and known in advance, so that anyone can check a tool, a script or a model against them. It has a standard set (45 vaults, 1,833 questions on tidily written notes), a hard set (30 vaults, 2,940 questions, almost all with a trap taken from the many ways that Obsidian and Markdown allow a note to be written) and a format for adding cases by hand. We compare two scripted uses of `grep`, two ways of scripting a graph search, an existing vault tool (talon) and Lorewright, the tool we built. On the standard set, a short script that reads every link in one pass is as accurate as Lorewright: both are exact on every question. Walking the links with `grep` one note at a time is not (mean F1 0.953), nor is talon (0.846 on the 88% of questions it has commands for), which does not see links held in fields. The one-off scripts cost about as much to read as Lorewright (it prints less in 6 of 9 kinds of question, and more in total), and a script saved once and reused is cheaper than Lorewright. On the hard set none of the methods, all written before it was run, is close to perfect. Lorewright answers 83% of the questions exactly and gets 9 of the 57 kinds of trap wrong every time; the scripts answer 64% and 66%, and the two uses of `grep` 69% and 62%. That lead does not survive a revision of the script. With the results in hand, changing how the saved script reads a link brought it to 81%, and a fuller revision of 93 lines to 96%, above Lorewright. Nothing we tried was right first time, and the archive showed which rules each method lacked. No language model was tested: we measure what each command returns, not what an agent would do with it. The archive, the code and all results are open.
+Notes kept as linked Markdown files are searched with whatever command-line tools are installed, by people and by coding agents alike. Those tools see text, not links, and when they get a question about links wrong they usually say nothing. We introduce the Linked Notes Archive, an open set of generated vaults with questions whose answers are exact and known in advance, so that anyone can check a tool, a script or a model against them. It has a standard set (45 vaults, 1,833 questions on tidily written notes), a hard set (30 vaults, 2,940 questions, almost all with a trap taken from the many ways that Obsidian and Markdown allow a note to be written) and a format for adding cases by hand. We compare two scripted uses of `grep`, two ways of scripting a graph search, an existing vault tool (talon) and Lorewright, the tool we built. On the standard set, a short script that reads every link in one pass is as accurate as Lorewright: both are exact on every question. Walking the links with `grep` one note at a time is not (mean F1 0.953), nor is talon (0.846 on the 88% of questions it has commands for), which does not see links held in fields. The one-off scripts cost about as much to read as Lorewright (it prints less in 6 of 9 kinds of question, and more in total), and a script saved once and reused is cheaper than Lorewright. On the hard set none of the methods, all written before it was run, is close to perfect. Lorewright answers 83% of the questions exactly and gets 9 of the 57 kinds of trap wrong every time; the scripts answer 64% and 66%, and the two uses of `grep` 69% and 62%. That lead does not survive a revision of the script. With the results in hand, changing how the saved script reads a link brought it to 81%, and a fuller revision of 93 lines to 96%, above Lorewright. Lorewright, repaired in its turn with its list of faults in hand, answers all 2,940, which checks the repair and is not a fresh score. Nothing we tried was right first time, and the archive showed which rules each method lacked. No language model was tested: we measure what each command returns, not what an agent would do with it. The archive, the code and all results are open.
 
 ## 1. Introduction
 
@@ -145,7 +145,7 @@ We wrote the scripts and Lorewright. The scripts were written with the notes' fo
 
 Accuracy is the precision, recall and F1 of the answer set against the true set; a number scores 1 if exact and 0 otherwise. On the hard set we report the share of questions answered exactly right, since a list with one wrong name in it is not a right answer. A wrong answer is *silent* when the method gave it with no sign of trouble: no command printed an error, and no budget ran out.
 
-Cost is the number of tokens in every command and its output, counted once with the o200k_base encoding. It is not what an agent pays. It leaves out the instructions an agent needs to use a tool, the reading of earlier output again on later turns, and any mistakes a model makes on the way. Lorewright's own instructions for agents are 5,543 tokens long, although they cover much more than search.
+Cost is the number of tokens in every command and its output, counted once with the o200k_base encoding. It is not what an agent pays. It leaves out the instructions an agent needs to use a tool, the reading of earlier output again on later turns, and any mistakes a model makes on the way. Lorewright's own instructions for agents are 5,315 tokens long, although they cover much more than search.
 
 ### 4.3 Comparing methods over problems
 
@@ -185,7 +185,7 @@ Lorewright and both scripts answered every question exactly (Table 4). Reading a
 
 *Table 5. Tokens each method printed against Lorewright (text) on the same questions. Above 1x, Lorewright printed less.*
 
-How much Lorewright saves depends almost wholly on what it is compared with (Table 5). Against link-aware grep the total is 24.0x as large, but that figure is made by the few families in which `grep` has to walk the graph. Against a one-off script the median is 1.3x and the total 0.76x: Lorewright has the lower median in 6 of 9 families, and saves a median of 13 tokens a question. The one-off script is also ahead on average rank (Table 7), though not significantly. Neither is clearly cheaper: Lorewright prints less on the typical question, the script less in total. Against the saved script Lorewright loses. The script's median output is 0.38x of Lorewright's, its total 0.38x, and Lorewright has the lower median in 0 of 9 families. The saved script is, in effect, a small graph tool that prints only names, and its 1,100 tokens are fewer than the 5,543 of Lorewright's instructions.
+How much Lorewright saves depends almost wholly on what it is compared with (Table 5). Against link-aware grep the total is 24.0x as large, but that figure is made by the few families in which `grep` has to walk the graph. Against a one-off script the median is 1.3x and the total 0.76x: Lorewright has the lower median in 6 of 9 families, and saves a median of 13 tokens a question. The one-off script is also ahead on average rank (Table 7), though not significantly. Neither is clearly cheaper: Lorewright prints less on the typical question, the script less in total. Against the saved script Lorewright loses. The script's median output is 0.38x of Lorewright's, its total 0.38x, and Lorewright has the lower median in 0 of 9 families. The saved script is, in effect, a small graph tool that prints only names, and its 1,100 tokens are fewer than the 5,315 of Lorewright's instructions.
 
 | family | Lorewright (text) | Lorewright (JSON) | saved script | one-off script | link-aware grep | literal grep | talon |
 |---|---|---|---|---|---|---|---|
@@ -305,7 +305,7 @@ The scripts beat it on several of these. A pattern that knows nothing about word
 
 ### 6.3 The scripts, revised
 
-The scripts above were first attempts. The archive is public, and anyone may read what a script got wrong and mend it, so we did the same. An adversarial review of this paper, which we ran with a language model, revised the saved script twice, and we revised the one-off script. **All three were written with the traps and the results in hand.** They are tuned to this set, and they show what can be reached, not what someone would write unprompted. Lorewright has had no such revision; its faults are listed above and its next score will be reported beside this one.
+The scripts above were first attempts. The archive is public, and anyone may read what a script got wrong and mend it, so we did the same. An adversarial review of this paper, which we ran with a language model, revised the saved script twice, and we revised the one-off script. **All three were written with the traps and the results in hand.** They are tuned to this set, and they show what can be reached, not what someone would write unprompted. Section 6.4 does the same for Lorewright.
 
 - **Links fixed.** Only the reading of a link is changed: folders, `.md`, Markdown links, links in tables, code, YAML comments and the byte order mark. Code is cut out before anything is read, which mends the tag trap too.
 - **Links, fields and phrases fixed.** The same, with fields read by a YAML library (PyYAML, which has to be installed), and phrases, aliases and tags handled.
@@ -324,11 +324,30 @@ The scripts above were first attempts. The archive is public, and anyone may rea
 
 Six more lines take the saved script from 64% to 81%, within a few points of Lorewright, at a third of its output. The fuller revision, at 93 lines, reaches 96% and is ahead of Lorewright by a wide margin. All three are still exact on all 1,833 questions of the standard set. Lorewright's lead on the hard set is therefore a lead over scripts whose authors had not yet met these traps, and no more than that. What it saves is the work of finding out which rules are needed, and on the evidence of Section 6.2 it had not found them all either.
 
+### 6.4 Lorewright, repaired
+
+The faults in Section 6.2 were then mended, in version 2.0.17-pre.163, working from that list and with the hard set to run against. The same version added `--names`, which prints only the names in an answer, and its instructions now tell an agent to use it whenever names are all that is wanted. **This is a repair check and not a fresh score.** It stands beside the first result and does not replace it. We also made 30 new vaults, with seeds not used before, and ran the first build, the repaired build and the scripts on them. They hold the same kinds of trap, so they show whether a repair fits more than the vaults it was tested on, and not how a method would meet a trap of a new kind.
+
+| method | hard set | 30 fresh vaults | standard set | median tokens, standard set | total tokens, standard set |
+|---|---|---|---|---|---|
+| Lorewright (text), first build | 83% | 83% | 100% | 85 | 397,701 |
+| Lorewright (text), repaired | 100% | 100% | 100% | 85 | 397,701 |
+| Lorewright (names only), repaired | 100% | 100% | 100% | 45 | 178,914 |
+| saved script, first version | 64% | 64% | 100% | 28 | 150,307 |
+| saved script, links, fields and phrases fixed | 96% | 96% | 100% | 28 | 150,307 |
+| one-off script, first version | 66% | 66% | 100% | 103 | 304,021 |
+
+*Table 13. Share of questions answered exactly right before and after repair, and the output on the standard set. Lorewright's `chains`, used for routes, has no names-only form and is counted as text.*
+
+The repaired Lorewright answers every question on both sets of vaults, and the scripts score on the fresh vaults what they scored on the first. We take little from a perfect score on a test one has repaired against, beyond that the listed faults are gone. A build made during the repair already answered all 2,940 while it read `score: -5` as 5 and wrote numbers back into notes as quoted text. No question here caught either; separate tests did, and both were mended before the version reported. The archive tests reading, and only what its questions ask about. It says nothing on whether a tool changes notes safely. A set that every rule-following program can pass, as our checking program does, now separates the methods less than new cases would.
+
+The change in cost is the more useful result. Asked for names only, Lorewright's median on the standard set falls from 85 tokens to 45. It is then below the one-off script in 9 of 9 families, and below the saved script in 0: a script that is kept still prints less (28). Most of the gap we reported in Section 5.2 was the text that Lorewright printed around each name. Its instructions have also been cut, from 5,315 tokens to 1,617 for the file an agent always reads. The reference beside it, read when needed, grew from 13,742 to 14,717. On the hard set, names-only output has a median of 32 tokens and a total of 221,748, and the fuller saved script 26 and 180,733, so the script is cheaper there too. Lastly, `find` at 20,000 notes takes 452 ms where it took 4,422.
+
 ## 7. Search, then links
 
 The archive's questions name the note they are about. People more often ask in words of their own. In a separate study we compared Lorewright's search by meaning, ranked word search, talon with an embedding model and others on six public question sets; the results are in the repository ([MEANING.md](https://github.com/ABostrom/lorewright/blob/main/bench/results/2026-12-22-meaning/MEANING.md)). Its short summary is that a neural embedding model was the most accurate, and that Lorewright's search by meaning was about as good as ranked word search and no better. One part of it concerns links and belongs here.
 
-HotpotQA's bridge questions each need two Wikipedia paragraphs. We made its paragraphs into a vault of 2,500 notes, writing a link wherever one paragraph names the title of another, and compared a search alone with the same search followed by a step along the links of the best three notes. Over all 200 questions, following links raised the share with both paragraphs in the first ten from 73.0% to 95.5% for ranked word search. That figure flatters the method. The questions were made by sampling pairs of pages joined by a hyperlink, so most pairs are linked in our vault as well. Table 13 separates them.
+HotpotQA's bridge questions each need two Wikipedia paragraphs. We made its paragraphs into a vault of 2,500 notes, writing a link wherever one paragraph names the title of another, and compared a search alone with the same search followed by a step along the links of the best three notes. Over all 200 questions, following links raised the share with both paragraphs in the first ten from 73.0% to 95.5% for ranked word search. That figure flatters the method. The questions were made by sampling pairs of pages joined by a hyperlink, so most pairs are linked in our vault as well. Table 14 separates them.
 
 | Both in the first ten | linked pairs (169) | unlinked pairs (31) |
 |---|---|---|
@@ -339,13 +358,13 @@ HotpotQA's bridge questions each need two Wikipedia paragraphs. We made its para
 | grep | 0.533 | 0.548 |
 | bge-small (reference) | 0.740 | 0.677 |
 
-*Table 13. HotpotQA: share of questions with both paragraphs in the first ten, by whether the two paragraphs are linked in the vault.*
+*Table 14. HotpotQA: share of questions with both paragraphs in the first ten, by whether the two paragraphs are linked in the vault.*
 
 The whole gain comes from the linked pairs. On the 31 pairs with no link between them, following links did slightly worse than ranked search alone, since notes brought in by links push others out, although 31 questions are too few to be sure. The finding is therefore narrow: when the second note is one link away from the first, following links finds it for three more short commands. When it is not, there is nothing to gain. This agrees with earlier work on the same questions (Asai et al., 2020).
 
 ## 8. Faults the archive has exposed
 
-The archive has been most useful to us as a test of Lorewright. While the standard set was being built it exposed two faults: `mentions` counted a name said inside a longer name, and links to notes whose names hold a dot (`[[v1.2.0]]`) did not resolve. Both were fixed before the standard results reported here, which is one reason those results are exact. The hard set has now exposed those listed in Section 6.2, and a run for speed the slow `find` of Section 5.3. They stand in the results as found; when they are fixed we will report the new figures beside these and not in their place.
+The archive has been most useful to us as a test of Lorewright. While the standard set was being built it exposed two faults: `mentions` counted a name said inside a longer name, and links to notes whose names hold a dot (`[[v1.2.0]]`) did not resolve. Both were fixed before the standard results reported here, which is one reason those results are exact. The hard set has now exposed those listed in Section 6.2, and a run for speed the slow `find` of Section 5.3. They stand in the results as found, and the figures after repair are given beside them (Section 6.4).
 
 It also exposed faults in our own scripts. Link-aware grep at first located notes with a case-sensitive `find`, and ran two commands it did not need. Both were corrected and the methods run again. An earlier version of this comparison had no scripted methods other than `grep`, and reported that Lorewright read a small fraction of the tokens that text search did. That was true of the methods compared and misleading about the choice a reader has. Adding the scripts removed most of the difference in cost, and revising them removed the difference in accuracy.
 
@@ -359,6 +378,8 @@ It also exposed faults in our own scripts. Link-aware grep at first located note
 
 **The scripts know the format.** They were written with the generator known, and the revised ones with the traps known as well. A script written from a glance at a few notes would probably do worse, which we have not measured.
 
+**Only reading is tested.** No question asks a tool to change a note, so a perfect score is no evidence that a tool writes, renames or moves notes safely.
+
 **Traps share causes.** The number of traps a method always fails is not a number of separate faults, and should not be read as one.
 
 **Generated notes.** The prose is plainer and the structure more regular than in real vaults. The traps come from Obsidian's manual, the YAML and Markdown rules, and faults seen in real use, but how often each occurs in practice is not known.
@@ -369,13 +390,13 @@ It also exposed faults in our own scripts. Link-aware grep at first located note
 
 ## 10. Conclusions and future work
 
-We have introduced the Linked Notes Archive, an open set of linked-note vaults with exact answers, and used it to test command-line tools and scripts, including our own. On tidily written notes a correct script that reads every link in one pass is as accurate as a dedicated tool, and if it is kept and reused it is cheaper. On notes written to be difficult, every method written in advance failed often and almost always silently. Lorewright failed least, and a script revised with the results in hand did better still.
+We have introduced the Linked Notes Archive, an open set of linked-note vaults with exact answers, and used it to test command-line tools and scripts, including our own. On tidily written notes a correct script that reads every link in one pass is as accurate as a dedicated tool, and if it is kept and reused it is cheaper. On notes written to be difficult, every method written in advance failed often and almost always silently. Lorewright failed least, a script revised with the results in hand did better, and Lorewright repaired in the same way answered every question, which checks the repair and is not a fresh score.
 
 The finding we would build on does not depend on who is ahead. Nothing here was right first time: not `grep`, not the scripts, not our own tool. The archive showed which rules each was missing. It took a script from 64% to 96% and found faults in Lorewright that its own tests had not. That is the use we hope others will make of it. How often real vaults hold such notes is a separate question, which generated notes cannot answer.
 
 For anyone who searches linked notes with an agent today, the practical advice is to have it read every link in one pass rather than walk from note to note, to keep the script, and to check it against the hard set or a list of the forms in Section 3.4. A vault tool gives the same without the writing, if its rules are right. For anyone who builds one, the advice is to read the links held in fields, to test every way a link can be written, to warn when a file or a name is in doubt, and to offer output that is only names.
 
-The next step is to give the same questions to live models, with and without each tool, and to score their answers. The archive's questions are already worded in plain English, and those that need a reader are set apart for it. We would also like cases from other people, above all ones that every method here gets wrong, the revised scripts included.
+The next step is to give the same questions to live models, with and without each tool, and to score their answers. The archive's questions are already worded in plain English, and those that need a reader are set apart for it. We would also like cases from other people, above all ones that every method here gets wrong. The repaired methods now pass most of what we thought of, so the next hard set has to come from elsewhere.
 
 ## Appendix A. Using the archive
 
