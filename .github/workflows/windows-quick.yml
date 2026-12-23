@@ -1,0 +1,61 @@
+# Uses the installed Windows app as a person would (scripts/try-windows-app.py): after each release the
+# published one, and on a pull request that touches what is Windows' own, one built from it. Its
+# pictures are in the log too, for whoever can read logs but not download files.
+name: windows-quick
+on:
+  push:
+    branches: [claude/project-thread-wrzydg]
+permissions:
+  contents: read
+concurrency:
+  group: windows-quick
+  cancel-in-progress: true
+jobs:
+  use:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [first, new-vault, pictures, import, browse, plugins]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: What it is driven with
+        shell: pwsh
+        run: |
+          choco install tesseract -y --no-progress | Select-Object -Last 3
+          pip install --quiet pyautogui pywinauto pillow python-docx psutil
+      - name: Install Lorewright, as a newcomer would
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # `update` starts from the newest stable release, which is what newcomers have.
+          $stable = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
+          $newest = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[]|select(.tag_name!="latest" and any(.assets[]; .name=="Lorewright-win-Setup.exe"))][0].tag_name'
+          $tag = if ("${{ matrix.part }}" -eq "update") { $stable } else { $newest }
+          Write-Host "Installing $tag"
+          gh release download $tag -R $env:GITHUB_REPOSITORY -p Lorewright-win-Setup.exe
+          Start-Process ./Lorewright-win-Setup.exe --silent -Wait
+          if (-not (Test-Path "$env:LOCALAPPDATA\Lorewright\current\Lorewright.exe")) { throw "it didn't install" }
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'pull_request' && matrix.part != 'update'
+        with:
+          name: Lorewright-windows-try
+          path: built
+      - name: Put this branch's build in its place
+        if: github.event_name == 'pull_request' && matrix.part != 'update'
+        shell: pwsh
+        run: |
+          $at = "$env:LOCALAPPDATA\Lorewright\current"
+          Remove-Item -Recurse -Force "$at\packages"
+          Copy-Item -Recurse -Force built\* $at
+      - name: A screen of the usual size
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - run: python scripts/try-windows-app.py ${{ matrix.part }} --shots shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-${{ matrix.part }}
+          path: shots

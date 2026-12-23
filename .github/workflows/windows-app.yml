@@ -1,14 +1,51 @@
+# Uses the installed Windows app as a person would (scripts/try-windows-app.py): after each release the
+# published one, and on a pull request that touches what is Windows' own, one built from it. Its
+# pictures are in the log too, for whoever can read logs but not download files.
 name: windows-app
 on:
-  push:
-    branches: [claude/project-thread-wrzydg]
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  pull_request:
+    paths:
+      - ".github/workflows/windows-app.yml"
+      - "scripts/try-windows-app.py"
+      - "crates/app/src/windows.rs"
+      - "crates/app/src/update.rs"
+      - "crates/app/src/pictures.rs"
 permissions:
   contents: read
 concurrency:
-  group: windows-app-${{ github.ref }}
+  group: windows-app-${{ github.event.workflow_run.head_sha || github.ref }}
   cancel-in-progress: true
 jobs:
+  # Named as in release.yml, whose cache it then shares.
+  windows:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p lorewright-app -p lorewright
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/Lorewright | Out-Null
+          Copy-Item target/release/lorewright-app.exe dist/Lorewright/Lorewright.exe
+          Copy-Item target/release/lorewright.exe dist/Lorewright/lorewright-cli.exe
+          cargo run --release -p lorewright-plugin-host --example pack -- packages dist/Lorewright/packages --compile x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lorewright-windows-try
+          path: dist/Lorewright
+
   use:
+    needs: windows
+    if: "!cancelled() && needs.windows.result != 'failure' && (github.event_name == 'pull_request' || github.event.workflow_run.conclusion == 'success')"
     strategy:
       fail-fast: false
       matrix:
@@ -17,27 +54,39 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Tools
+      - name: What it is driven with
         shell: pwsh
         run: |
-          choco install tesseract -y --no-progress | Select-Object -Last 5
+          choco install tesseract -y --no-progress | Select-Object -Last 3
           pip install --quiet pyautogui pywinauto pillow python-docx psutil
-      - name: Install Lorewright
+      - name: Install Lorewright, as a newcomer would
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = if ("${{ matrix.part }}" -eq "update") { "v2.0.0" } else {
-            gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=10" --jq '[.[]|select(.tag_name!="latest" and (.assets|any(.name=="Lorewright-win-Setup.exe")))][0].tag_name' }
+          # `update` starts from the newest stable release, which is what newcomers have.
+          $stable = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
+          $newest = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[]|select(.tag_name!="latest" and any(.assets[]; .name=="Lorewright-win-Setup.exe"))][0].tag_name'
+          $tag = if ("${{ matrix.part }}" -eq "update") { $stable } else { $newest }
           Write-Host "Installing $tag"
           gh release download $tag -R $env:GITHUB_REPOSITORY -p Lorewright-win-Setup.exe
           Start-Process ./Lorewright-win-Setup.exe --silent -Wait
-          Get-ChildItem "$env:LOCALAPPDATA\Lorewright"
-          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs", "$env:USERPROFILE\Desktop" -Recurse -Filter Lorewright*
-      - name: A larger screen
+          if (-not (Test-Path "$env:LOCALAPPDATA\Lorewright\current\Lorewright.exe")) { throw "it didn't install" }
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'pull_request' && matrix.part != 'update'
+        with:
+          name: Lorewright-windows-try
+          path: built
+      - name: Put this branch's build in its place
+        if: github.event_name == 'pull_request' && matrix.part != 'update'
         shell: pwsh
-        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force; Get-DisplayResolution
-        continue-on-error: true
+        run: |
+          $at = "$env:LOCALAPPDATA\Lorewright\current"
+          Remove-Item -Recurse -Force "$at\packages"
+          Copy-Item -Recurse -Force built\* $at
+      - name: A screen of the usual size
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - run: python scripts/try-windows-app.py ${{ matrix.part }} --shots shots
       - uses: actions/upload-artifact@v4
         if: always()

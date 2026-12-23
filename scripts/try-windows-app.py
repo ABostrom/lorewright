@@ -85,7 +85,7 @@ def on_orange(img):
 
 def on_dark(img, cut):
     grey = ImageOps.grayscale(img)
-    if sum(grey.resize((1, 1)).getdata()) < 128:
+    if grey.resize((1, 1)).getpixel((0, 0)) < 128:
         grey = ImageOps.invert(grey)
     return grey.point(lambda v: 255 if v > cut else 0) if cut else grey
 
@@ -233,15 +233,19 @@ def go_to(note):
     time.sleep(1)
 
 
-def windows():
-    return Desktop(backend="uia").windows()
-
-
 def app_window():
-    for w in Desktop(backend="win32").windows(title_re=".*Lorewright.*"):
-        if w.is_visible() and "Lorewright.exe" in (exe_of(w.process_id()) or ""):
+    # GPUI's own, not Windows' file window, which is the app's too.
+    for w in Desktop(backend="win32").windows(title_re=".*Lorewright.*", visible_only=True):
+        if w.class_name() != "#32770" and exe_of(w.process_id()) == "Lorewright.exe":
             return w
     return None
+
+
+def to_front(w):
+    """Windows lets a program bring a window forward only just after some input, so give it some."""
+    pyautogui.press("altleft")
+    w.set_focus()
+    time.sleep(0.5)
 
 
 def exe_of(pid):
@@ -253,34 +257,35 @@ def exe_of(pid):
         return None
 
 
-def file_window(folder_or_file, picture=None):
+def file_window(path, picture=None):
     """Answer Windows' own window for choosing a file or a folder, by typing the path as a person might."""
-    dialog = until(
-        "Windows' file window never opened",
-        lambda: next((d for d in Desktop(backend="win32").windows(class_name="#32770") if d.is_visible()), None),
-    )
+    def there():
+        found = Desktop(backend="win32").windows(class_name="#32770", visible_only=True)
+        return next((d for d in found if exe_of(d.process_id()) == "Lorewright.exe"), None)
+
+    dialog = until("Windows' file window never opened", there)
     time.sleep(1.5)
     print("file window:", dialog.window_text())
     if picture:
         shot(picture)
-    dialog.set_focus()
-    keys("alt", "d")  # the address bar
-    folder = folder_or_file if Path(folder_or_file).is_dir() else Path(folder_or_file).parent
-    write(str(folder))
+    paste(str(path))  # it opens with its name box ready
+    if picture:
+        shot(picture + "-typed")
     pyautogui.press("enter")
-    time.sleep(1.2)
-    if folder != folder_or_file:
-        keys("alt", "n")  # the name box
-        write(Path(folder_or_file).name)
-        time.sleep(0.5)
-        pyautogui.press("enter")
-    else:
-        # Its button, whatever it is called there.
-        buttons = [b for b in dialog.children(class_name="Button") if b.is_visible()]
-        print("buttons:", [b.window_text() for b in buttons])
-        next(b for b in buttons if b.control_id() == 1).click_input()
-    until("Windows' file window never closed", lambda: not dialog.is_visible() if dialog.is_window() else True)
     time.sleep(1)
+    if there():
+        # A folder typed there was only gone into.
+        shot("file-window-still-open")
+        next(b for b in there().children(class_name="Button") if b.control_id() == 1).click_input()
+    until("Windows' file window never closed", lambda: not there())
+    time.sleep(1)
+
+
+def paste(text):
+    """Put text in through the clipboard: `write` has only the letters on an American keyboard."""
+    subprocess.run(["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $env:LW_TEXT"],
+                   env={**os.environ, "LW_TEXT": text}, check=True)
+    keys("ctrl", "v")
 
 
 def cli(vault, *args):
@@ -352,16 +357,24 @@ def part_first():
     shot("map")
     view("Timeline")
     shot("timeline")
-    for name in ("Restore", "Minimise"):
-        w = app_window()
-        w.restore() if name == "Restore" else w.minimize()
-        time.sleep(1)
-        shot(f"window-{name.lower()}")
-    app_window().maximize()
+    w = app_window()
+    w.restore()
     time.sleep(1)
+    shot("window-restored")
+    w.minimize()
+    time.sleep(1)
+    w.maximize()  # from small to large while it was away: it must fill the window again
+    time.sleep(1.5)
+    shot("window-back-and-maximised")
+    right = grab().convert("L").getpixel((1910, 600))
+    if right > 90:
+        raise Missing("the app doesn't fill its window after coming back maximised")
     keys("ctrl", ",")
     time.sleep(1)
     shot("settings")
+    press("Parchment Atlas")
+    time.sleep(1)
+    shot("settings-light-theme")
 
 
 def part_new_vault():
@@ -397,14 +410,18 @@ def part_pictures():
     pyautogui.click(900, 600)
     keys("ctrl", "end")
     pyautogui.press("enter")
-    pyautogui.press("printscreen")  # Windows puts the whole screen on the clipboard
-    time.sleep(1)
+    # Windows 11's own way: Print Screen, then draw a box round what to keep.
+    pyautogui.press("printscreen")
+    time.sleep(3)
+    drag((300, 130), (1100, 520))
+    time.sleep(2)
     formats = subprocess.run(
         ["powershell", "-NoProfile", "-STA", "-Command",
          "Add-Type -A System.Windows.Forms; [Windows.Forms.Clipboard]::GetDataObject().GetFormats() -join ', '"],
         capture_output=True, text=True)
     print("clipboard:", formats.stdout.strip(), formats.stderr.strip()[:300])
-    app_window().set_focus()
+    shot("snipped")
+    to_front(app_window())
     keys("ctrl", "v")
     try:
         until("the pasted screenshot never reached the vault", came(1))
@@ -431,7 +448,7 @@ def part_pictures():
     # Copied there, pasted here.
     item(explorer, "Old bridge").click_input()
     keys("ctrl", "c")
-    app.set_focus()
+    to_front(app)
     time.sleep(0.5)
     keys("ctrl", "v")
     try:
@@ -456,7 +473,7 @@ def part_pictures():
     finally:
         time.sleep(1.5)
         shot("dropped-from-explorer")
-    app.set_focus()
+    to_front(app)
     keys("ctrl", "s")
     time.sleep(1)
     print(note.read_text("utf-8"))
@@ -478,7 +495,7 @@ def open_folder(folder):
 
 def item(explorer, name):
     top = Desktop(backend="uia").window(handle=explorer.handle)
-    explorer.set_focus()
+    to_front(explorer)
     return top.child_window(title_re=f"{re.escape(name)}.*", control_type="ListItem").wrapper_object()
 
 
@@ -545,6 +562,19 @@ def part_browse():
     see("is installed", 180)
     time.sleep(2)
     shot("browse-installed")
+    press("Turn on", box=(1200, 100, 1920, 700))
+    time.sleep(3)
+    view("Recall")
+    time.sleep(4)
+    shot("recall")
+    write("who looks after the sea walls")
+    pyautogui.press("enter")
+    time.sleep(4)
+    shot("recall-answers")
+    keys("ctrl", "shift", "x")
+    press("Remove", box=(1200, 100, 1920, 700))
+    time.sleep(2)
+    shot("browse-removed")
     cli(vault, "plugins")
 
 
@@ -587,16 +617,31 @@ def part_plugins():
         a = see("Name the ferryman")
         b = see("Doing", box=(a[0] + 60, 60, 1920, 400))
         drag(a, (b[0] + 40, b[1] + 90))
-        shot("tasks-dragged")
+        let_go = time.time()
         until("the dragged card never reached Doing",
               lambda: "Doing" in next(vault.rglob("Name the ferryman.md")).read_text("utf-8"), 6)
+        print(f"in the file {time.time() - let_go + 0.8:.1f} s after it was let go")
+        shot("tasks-dragged")
         keys("ctrl", "z")
         until("Ctrl Z left it there",
               lambda: "Doing" not in next(vault.rglob("Name the ferryman.md")).read_text("utf-8"), 6)
 
     def tables():
-        view("Tables")
+        view("Table")
+        press("Pick a kind of note")
+        press("character", box=(280, 90, 700, 700))
         shot("tables")
+        # A field typed in the table reaches its note.
+        born = see("174", box=(280, 90, 1600, 700))
+        pyautogui.doubleClick(*born)
+        time.sleep(0.6)
+        keys("ctrl", "a")
+        write("175")
+        pyautogui.press("enter")
+        time.sleep(1)
+        shot("tables-typed")
+        until("the new year never reached the note",
+              lambda: "175" in (vault / "People" / "Bryn Marrin.md").read_text("utf-8"), 6)
 
     def systems():
         view("System map")
@@ -608,9 +653,12 @@ def part_plugins():
         go_to("The Memorial Supper")
         view("Conversation")
         shot("conversation")
-        press("Hear it as", 5)
+        press("Everyone", box=(280, 90, 1600, 120))
+        press("Wren Marrin", box=(280, 110, 800, 500))
+        time.sleep(0.8)
         shot("conversation-hear-as")
-        pyautogui.press("escape")
+        press("Script", box=(280, 90, 1600, 120))
+        shot("conversation-script")
 
     def whiteboard():
         view("Whiteboard")
@@ -677,6 +725,7 @@ def part_update():
     until("the new version never opened", app_window, 60)
     time.sleep(6)
     app_window().maximize()
+    to_front(app_window())
     time.sleep(2)
     shot("new-version")
     print(cli(vault, "check", "--summary").stdout)
@@ -753,7 +802,7 @@ note: The Memorial Supper
 ```
 
 ```whiteboard
-note: The next chapter
+board: The next chapter
 ```
 """
 
