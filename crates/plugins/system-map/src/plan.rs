@@ -136,9 +136,9 @@ fn facing(a: &Rect, b: &Rect) -> Vec<Point> {
     lorewright_drawing::curve(&points.map(|(x, y)| Point { x, y }))
 }
 
-/// How wide a name is in bold, which the table of widths isn't for.
+/// How wide a name is.
 pub fn bold(name: &str) -> f64 {
-    text::width(name, NAME) * 1.07
+    text::bold(name, NAME)
 }
 
 fn size(name: &str, fact: &Fact) -> (f64, f64) {

@@ -1,6 +1,7 @@
 //! `conversations` lists them, and `conversation` reads one, says what everybody learns from it, or
 //! starts a new one.
 
+use lorewright_parts::count;
 use lorewright_plugin::clap::{self, CommandFactory, Parser, Subcommand};
 use lorewright_plugin::{Args, Command, CommandCx, Effect};
 use serde_json::json;
@@ -200,10 +201,6 @@ fn person<'a>(cx: &CommandCx, c: &'a Conversation, who: &str) -> Result<&'a Pers
             ))
         }
     }
-}
-
-pub fn count(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
 fn lines(c: &Conversation) -> usize {

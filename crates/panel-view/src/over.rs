@@ -1,8 +1,9 @@
 //! What is drawn over everything else: dialogs, popovers, menus and suggestions.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui_kit::component::dialog::{Dialog, DialogId};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -15,6 +16,9 @@ use crate::control::words;
 use crate::draw::Place;
 use crate::look::{GAP, icon, pixels};
 use crate::view::{After, PanelView};
+
+/// How long after a click the second one of a double click may come.
+const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
 pub(crate) struct Over {
@@ -82,6 +86,15 @@ impl PanelView {
         // As it was last, for the moment it takes to fade out.
         let last = Rc::new(RefCell::new(node.clone()));
         let key = node.key.clone();
+        // The rest of a double click comes a moment after the click that opened it, and isn't for it.
+        let settled = Rc::new(Cell::new(false));
+        let now_settled = settled.clone();
+        cx.spawn_in(window, async move |_, cx| {
+            cx.background_executor().timer(DOUBLE_CLICK).await;
+            now_settled.set(true);
+            let _ = cx.update(|window, _| window.refresh());
+        })
+        .detach();
         let id = window.open_dialog(cx, move |dialog, window, cx| {
             let Some(me) = me.upgrade() else {
                 return dialog;
@@ -90,7 +103,8 @@ impl PanelView {
                 if let Some(now) = v.tree.find(&key) {
                     *last.borrow_mut() = now.clone();
                 }
-                v.fill_dialog(dialog, &last.borrow(), window, cx)
+                let dialog = v.fill_dialog(dialog, &last.borrow(), settled.clone(), window, cx);
+                dialog.overlay_closable(settled.get())
             })
         });
         self.over.dialogs.insert(node.key.clone(), id);
@@ -100,6 +114,7 @@ impl PanelView {
         &mut self,
         dialog: Dialog,
         node: &Node,
+        settled: Rc<Cell<bool>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Dialog {
@@ -121,6 +136,11 @@ impl PanelView {
                     .child(self.env.plugin_name),
             );
         let body = v_flex()
+            .capture_any_mouse_down(move |ev, _, cx| {
+                if ev.click_count > 1 && !settled.get() {
+                    cx.stop_propagation();
+                }
+            })
             .gap(pixels(node, "gap").unwrap_or(px(GAP + 4.)))
             .children(self.draw_children(node, Place::inside_dialog(), window, cx));
         let (key, enter) = (node.key.clone(), node.key.clone());

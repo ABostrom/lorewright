@@ -9,7 +9,9 @@ license.workspace = true
 lorewright-code-wiki-api = { path = "../code-wiki/api" }
 lorewright-core = { path = "../../core" }
 lorewright-drawing = { path = "../../drawing" }
+lorewright-fields = { path = "../../fields" }
 lorewright-panel = { path = "../../panel" }
+lorewright-parts = { path = "../../parts" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-tasks-api = { path = "../tasks/api" }
 serde.workspace = true

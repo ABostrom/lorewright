@@ -1,8 +1,9 @@
 //! The map as canvas shapes. Everything `scales`, so it zooms as one picture.
 
 use lorewright_drawing::layout::Rect;
+use lorewright_drawing::look::{self, CHOSEN, Edge, PLAIN, face, words};
 use lorewright_drawing::text;
-use lorewright_panel::{Point, Shape, at, circle, label, line, rect};
+use lorewright_panel::{Point, Shape, at, circle, label, rect};
 
 use crate::facts::Fact;
 use crate::model::Systems;
@@ -32,7 +33,7 @@ pub fn shapes(systems: &Systems, facts: &[Fact], plan: &Plan, chosen: Option<usi
         let on = of.system.is_some() && of.system == chosen;
         let fact = of.system.map(|s| &facts[s]);
         let edge = edge(on, fact);
-        let mut own = vec![face(r, 6., "surface", edge)];
+        let mut own = vec![face(r, "surface", edge)];
         let (x, y) = (r.x0 + PAD + 1., r.y0 + 17.);
         let name = words(at(x, y), &of.name, NAME).prop("strong", of.system.is_some());
         own.push(name.colour(if of.system.is_some() { "text" } else { "muted" }));
@@ -51,12 +52,7 @@ pub fn shapes(systems: &Systems, facts: &[Fact], plan: &Plan, chosen: Option<usi
     for (&s, r) in &plan.boxes {
         let (of, fact) = (&systems.all[s], &facts[s]);
         let on = chosen == Some(s);
-        let mut own = vec![face(
-            r,
-            5.,
-            if on { "border" } else { "hover" },
-            edge(on, Some(fact)),
-        )];
+        let mut own = vec![face(r, if on { "border" } else { "hover" }, edge(on, Some(fact)))];
         let y = match fact.word {
             Some(_) => r.y0 + 17.5,
             None => (r.y0 + r.y1) / 2.,
@@ -112,7 +108,7 @@ fn reasons(systems: &Systems, plan: &Plan, lit: impl Fn(&Line) -> bool) -> Vec<S
         placed.push(((a, b), r));
 
         let ends = [a, b].map(|s| key(&systems.all[s].note)).to_vec();
-        let mut shapes = vec![face(&r, 5., "background", ("border", 1.))];
+        let mut shapes = vec![face(&r, "background", PLAIN)];
         shapes.extend(lines.iter().enumerate().map(|(i, words)| {
             let y = r.y0 + 2.5 + TALL * (i as f64 + 0.5);
             label(at((r.x0 + r.x1) / 2., y), words.as_str())
@@ -177,24 +173,21 @@ fn over(a: &Rect, b: &Rect) -> f64 {
 }
 
 fn arrow(l: &Line, systems: &Systems, lit: bool) -> Shape {
-    let (hue, width, opacity) = match (lit, l.kind) {
-        (true, _) => ("accent", 1.8, 1.),
-        (_, Kind::Uses) => ("muted", 1.2, 0.55),
-        (_, Kind::Mentions) => ("muted", 1., 0.4),
-        (_, Kind::Frames(_)) => ("muted", 2., 0.5),
-    };
-    let heads = if l.kind == Kind::Frames(true) {
-        "both"
-    } else {
-        "end"
-    };
     let quiet = l.quiet && !lit;
-    let mut s = line(l.points.iter().copied(), width)
-        .colour(hue)
-        .prop("arrow", heads)
-        .prop("opacity", if quiet { 1. } else { opacity })
-        .prop("scales", true)
-        .prop("hover-colour", "accent");
+    let mut s = look::arrow(l.points.iter().copied(), lit);
+    if !lit {
+        s = match l.kind {
+            Kind::Uses => s,
+            Kind::Mentions => s.size(1.).prop("opacity", 0.4),
+            Kind::Frames(_) => s.size(2.).prop("opacity", 0.5),
+        };
+    }
+    if l.kind == Kind::Frames(true) {
+        s = s.prop("arrow", "both");
+    }
+    if quiet {
+        s = s.prop("opacity", 1.);
+    }
     if let Some((a, b)) = l.ends {
         s = s.prop("near", [a, b].map(|s| key(&systems.all[s].note)).to_vec());
         if let Some(why) = systems.all[a].why.get(&b).filter(|_| l.kind == Kind::Uses) {
@@ -228,29 +221,12 @@ fn answer(shapes: &mut [Shape], systems: &Systems, plan: &Plan, s: usize) {
 }
 
 /// The outline's colour and width.
-fn edge(chosen: bool, fact: Option<&Fact>) -> (&'static str, f32) {
+fn edge(chosen: bool, fact: Option<&Fact>) -> Edge {
     match fact {
-        _ if chosen => ("accent", 2.),
+        _ if chosen => CHOSEN,
         Some(f) if f.is_behind() => ("warning", 1.3),
-        _ => ("border", 1.),
+        _ => PLAIN,
     }
-}
-
-fn face(r: &Rect, rounded: f64, fill: &str, (hue, width): (&str, f32)) -> Shape {
-    rect(at(r.x0, r.y0), at(r.x1, r.y1))
-        .size(width)
-        .fill(fill)
-        .colour(hue)
-        .prop("rounded", rounded)
-        .prop("scales", true)
-}
-
-fn words(from: Point, what: &str, size: f64) -> Shape {
-    label(from, what)
-        .size(size as f32)
-        .colour("text")
-        .prop("anchor", "left")
-        .prop("scales", true)
 }
 
 /// How it stands against its code, with a dot before it when that asks for work.

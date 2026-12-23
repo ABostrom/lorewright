@@ -38,7 +38,7 @@ One `key: value` to a line:
 Changing the columns, the order or the groups in the table changes the block to match. A new row gets
 what the table asks for: one made in a house's table is a member of that house.
 
-**Copy for a note** in the panel gives the block for what it shows.
+The copy button in the panel's bar gives the block for what it shows.
 
 The website, exports and handouts have it as a plain table of what that audience may read, so a table on a
 public page never lists a hidden note ([[Hiding from the public]]).

@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use lorewright_drawing::look::ROUNDED;
 use lorewright_drawing::{Drawing, text};
 use lorewright_panel::{Point, Shape};
 use lorewright_panel::{at, circle, line, rect};
@@ -421,7 +422,9 @@ impl Sequence {
         let lines = text::wrap(&p.name, TEXT, WIDEST);
         if !p.figure {
             let r = rect(at(x - w / 2., top), at(x + w / 2., top + h));
-            out.push(scaled(r.prop("rounded", 5.).fill("surface").colour("border")));
+            out.push(scaled(
+                r.prop("rounded", ROUNDED).fill("surface").colour("border"),
+            ));
             out.extend(write(&lines, at(x, top + h / 2.), TEXT, |s| s.colour("text")));
             return;
         }

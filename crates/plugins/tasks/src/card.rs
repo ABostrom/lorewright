@@ -7,9 +7,10 @@ use lorewright_panel::{
     Cx, Node, Value, button, column, dialog, icon_button, input, markdown, note, option, pick_note, row,
     scroll, select, space, text,
 };
+use lorewright_parts::{checkbox, open_note};
 
 use crate::board::{Board, Card, PRIORITIES, TASK, prose, ticks};
-use crate::panel::{checkbox, labels, shift};
+use crate::panel::{labels, shift};
 use crate::write::{self, Spot};
 use crate::{named, title_case};
 
@@ -131,7 +132,7 @@ pub fn view(cx: &Cx, board: &Board, c: &Card, draft: Option<&Draft>) -> Node {
     let half = |name: &str, what: Node| part(name, [what]).grow();
     let facts = row([
         half(
-            "Column",
+            "Status",
             select(format!("column:{n}"), c.column.to_string(), columns),
         ),
         half(
@@ -216,7 +217,7 @@ pub fn view(cx: &Cx, board: &Board, c: &Card, draft: Option<&Draft>) -> Node {
             .icon("check"),
     };
     let foot = row([
-        button(format!("write:{n}"), "Open the note").icon("file-text"),
+        open_note(n).prop("small", false).icon("file-text"),
         space().grow(),
         button("shut", "Close"),
         finish,
@@ -261,7 +262,7 @@ pub fn clicked(key: &str, cx: &mut Cx) -> Then {
     let mut then = Then::Stay;
     let done = match key.split_once(':').unwrap_or((key, "")) {
         ("shut", _) => return Then::Shut,
-        ("write", n) => {
+        ("open", n) => {
             cx.open_as(n, false, true);
             return Then::Shut;
         }

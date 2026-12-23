@@ -239,7 +239,7 @@ fn a_new_row_is_a_new_note_that_fits_the_table() {
     d.choose_cells("table", ("new", "name"), ("new", "name"));
     d.type_over("table", "Nan Vey");
     let (label, after) = change(&mut d);
-    assert_eq!(label, "new member Nan Vey");
+    assert_eq!(label, "new member: Nan Vey");
     let [(rel, text)] = &after[..] else {
         panic!("{after:?}")
     };

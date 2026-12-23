@@ -407,6 +407,22 @@ fn a_dialog(cx: &mut TestAppContext) {
     assert!(!b.shows("Enter presses the button"));
 }
 
+/// The second click of a double click comes when the dialog is there already. It isn't for it.
+#[gpui_kit::test]
+fn a_double_click_opens_a_dialog_and_leaves_it_open(cx: &mut TestAppContext) {
+    let mut b = gallery("over", cx);
+    b.click("open-dialog");
+    let outside = point(px(5.), px(790.));
+    b.cx.simulate_click(outside, Modifiers::default());
+    b.settle();
+    assert!(b.shows("Enter presses the button"));
+    b.cx.executor().advance_clock(Duration::from_millis(600));
+    b.settle();
+    b.cx.simulate_click(outside, Modifiers::default());
+    b.settle();
+    b.heard("Dismissed dialog");
+}
+
 #[gpui_kit::test]
 fn a_menu_opens_on_a_right_click(cx: &mut TestAppContext) {
     let mut b = gallery("over", cx);

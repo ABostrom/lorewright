@@ -17,7 +17,7 @@ traits:
 summary: A project's systems and what each uses, drawn from its notes, with what has fallen behind marked
 covers:
   - crates/plugins/system-map/**
-verified_at: 7a17c8aca6b07e7d7897f74443e56b9ca50a7072
+verified_at: ba1b71023786a0a86e655228585dec8081bf27e9
 ---
 # System map
 
@@ -42,10 +42,11 @@ a code wiki has a map before anything is done for it. A setting takes a query in
 
 - Point at a system to light up what it uses and what uses it.
 - Click one to see, beside the map, the files that changed, its open tasks (with [[Task board]] on) and
-  its pages. Double-click to open its page.
-- **Needs work** leaves only what is behind its code or has open tasks.
+  its pages. Double-click to open its note, or hold Ctrl and click to open it in a new tab.
+- **Needs work** leaves only what is behind its code or has open tasks. **Narrow** takes words, or a query.
 - **Mentions** adds a dashed arrow for any other link in a page's text.
-- **Mark as checked** says the page was read against its code as it is now.
+- **Mark as checked** says the page was read against its code as it is now. Tick a task to finish it.
+  Ctrl Z takes back the last of these.
 
 With more than twenty systems there is one arrow between two frames; pointing at a system shows its own.
 

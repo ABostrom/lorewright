@@ -8,9 +8,10 @@ use lorewright_plugin::write::Outcome;
 use lorewright_plugin::{Args, Command, CommandCx, Effect};
 use serde_json::{Value as Json, json};
 
-use crate::board::{Board, Card, PRIORITIES, day};
+use crate::board::{Board, Card, PRIORITIES};
 use crate::write::{self, New, Spot};
 use crate::{count, names};
+use lorewright_tasks_api::day;
 
 type Res = Result<String, String>;
 

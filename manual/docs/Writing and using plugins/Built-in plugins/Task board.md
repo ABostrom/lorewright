@@ -18,7 +18,7 @@ traits:
 summary: Tasks as notes, on a board of cards, and beside the pages they are about
 covers:
   - crates/plugins/tasks/**
-verified_at: d998bca50b14f078bc283e87e85af46e1a2feba8
+verified_at: ba1b71023786a0a86e655228585dec8081bf27e9
 ---
 # Task board
 
@@ -42,8 +42,9 @@ A task is **ready** when it is in the first column and everything it waits for i
 waits is faded, and says for what.
 
 - The **Tasks** panel is the board. Drag cards from column to column, or up and down one. Drop a page on a
-  card to say the task is about it. Click a card to open it. The bar above shows only what is ready, only
-  one person's, or only what a query matches ([[Queries]]), and turns the board into a list.
+  card to say the task is about it. Click a card to open it, or hold Ctrl to open its note in a new tab. The
+  bar above shows only what is ready or only one person's, and turns the board into a list. **Narrow** takes
+  words, or a query ([[Queries]]). Ctrl Z takes back the last change made on the board.
 - The **Page tasks** panel shows the tasks about the open page, and adds one.
 - A `board` block in a note is the board in that place, such as the tasks about the page it is on
   ([[Board blocks]]).

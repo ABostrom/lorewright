@@ -7,6 +7,7 @@ use lorewright_core::ops::Ops;
 use lorewright_core::types::Schema;
 use lorewright_core::vault::{Target, Vault};
 use lorewright_panel::{Node, badge, input, option, row, text};
+use lorewright_parts::title_case;
 
 use crate::form::{Control, Row, link_name, link_shown, name_in_link, scalar_text};
 
@@ -338,7 +339,7 @@ pub fn shown(control: &Control, field: &Row) -> Node {
         Control::Choice(values) => {
             let v = field.text();
             // On the left of its cell, as wide as its word.
-            row([badge(v.replace('_', " ")).colour(colour_of(values, &v))])
+            row([badge(title_case(&v.replace('_', " "))).colour(colour_of(values, &v))])
         }
         Control::Link(_) | Control::Links(_) => {
             let names: Vec<String> = items.iter().map(|i| link_shown(i)).collect();
