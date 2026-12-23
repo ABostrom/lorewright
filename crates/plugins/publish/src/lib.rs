@@ -16,6 +16,8 @@ pub mod commands;
 pub mod history;
 mod history_panel;
 mod panel;
+pub mod settle;
+mod settle_panel;
 
 pub struct Publish;
 
@@ -41,11 +43,11 @@ impl Plugin for Publish {
     }
 
     fn panels(&self) -> Vec<PanelSpec> {
-        vec![panel::spec()]
+        vec![panel::spec(), settle_panel::spec()]
     }
 
     fn jobs(&self) -> Vec<Job> {
-        panel::jobs()
+        panel::jobs().into_iter().chain(settle_panel::jobs()).collect()
     }
 
     fn uses(&self) -> Vec<Use> {

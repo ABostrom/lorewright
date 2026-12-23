@@ -20,7 +20,7 @@ Bring in what changed on the remote (fast-forward, or merge).
 %% help: start %%
 `lorewright pull`
 
-A merge that can't go cleanly is aborted, leaving nothing changed.
+Changes to the same note are put together. Where both sides changed the same words nothing is brought in until `lorewright settle` says what to keep.
 
 *It runs git.*
 %% help: end %%

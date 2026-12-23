@@ -4,6 +4,7 @@ status: done
 summary: One safe git round: never force-pushes, keeps a safety ref, holds back when the checker fails
 area: "[[Sharing and publishing]]"
 see_also:
+  - "[[Settle clashes]]"
   - "[[Sync settings]]"
   - "[[lorewright sync]]"
 covers:
@@ -22,7 +23,10 @@ if behind (keeping a safety ref first), commit only the files named, then push.
 - **Never** force-pushes.
 - **Safety refs**: before a pull, the current commit is kept under `refs/lorewright/before-sync/`.
   `lorewright sync --refs` lists them; `git reset --hard <ref>` goes back to one.
-- **Holds the push** while the checker reports errors or the pull couldn't merge.
+- **Clashes wait for you**: changes to different parts of one note are put together. When both sides
+  changed the same words, nothing is brought in or pushed until you choose what to keep in
+  [[Settle clashes]]. Your notes stay as you left them meanwhile, and you can carry on writing.
+- **Holds the push** while the checker reports errors or a clash waits.
 - **Offline**: commits, and pushes next time.
 - **Automatic rounds** commit only notes saved in the app since the last round; edits made in other
   programs wait for **Publish**.

@@ -77,7 +77,7 @@ fn stamp() -> u64 {
 }
 
 /// A safety ref name no earlier round has used: the time, plus a count when rounds share a second.
-fn fresh_safety_ref(root: &Path) -> String {
+pub(crate) fn fresh_safety_ref(root: &Path) -> String {
     let base = format!("refs/lorewright/before-sync/{}", stamp());
     let taken = |n: &str| run(root, &["rev-parse", "--verify", "--quiet", n]).is_ok();
     if !taken(&base) {
