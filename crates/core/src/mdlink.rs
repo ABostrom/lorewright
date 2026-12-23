@@ -8,7 +8,7 @@
 
 use std::ops::Range;
 
-use crate::note::code_pieces;
+use crate::note::blank_code;
 
 /// A Markdown link to a note, as it stands in a text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,21 +39,15 @@ fn links(text: &str, files: bool) -> Vec<MdLink> {
         return Vec::new();
     }
     if !crate::note::may_have_code(text) {
-        return scan(text, 0, files);
+        return scan(text, files);
     }
-    let mut out = Vec::new();
-    let mut at = 0;
-    for (piece, is_code) in code_pieces(text) {
-        if !is_code {
-            out.extend(scan(piece, at, files));
-        }
-        at += piece.len();
-    }
-    out
+    // The same text, byte for byte, but for the code: what is found there is found here. Code in what
+    // a link shows is no more than that: ``[`wheel`](Mill.md)`` is a link.
+    scan(&blank_code(text), files)
 }
 
-/// The links in a piece of text with no code in it, which starts at `base`.
-fn scan(text: &str, base: usize, files: bool) -> Vec<MdLink> {
+/// The links in a text with no code in it.
+fn scan(text: &str, files: bool) -> Vec<MdLink> {
     let mut out = Vec::new();
     let mut from = 0;
     while let Some(off) = text[from..].find("](") {
@@ -83,11 +77,10 @@ fn scan(text: &str, base: usize, files: bool) -> Vec<MdLink> {
             _ => continue,
         };
         let start = open - usize::from(text[..open].ends_with('!'));
-        let shift = |r: Range<usize>| r.start + base..r.end + base;
         out.push(MdLink {
-            range: shift(start..end),
-            text: shift(open + 1..close),
-            dest: shift(dest),
+            range: start..end,
+            text: open + 1..close,
+            dest,
             name: name.to_string(),
             path,
             anchor,
@@ -106,7 +99,7 @@ fn opening(text: &str, close: usize) -> Option<usize> {
             b']' => depth += 1,
             b'[' if depth > 0 => depth -= 1,
             b'[' => return (i == 0 || b[i - 1] != b'\\').then_some(i),
-            b'\n' if i > 0 && b[i - 1] == b'\n' => return None,
+            b'\n' if text[..i].trim_end_matches([' ', '\t']).ends_with('\n') => return None,
             _ => {}
         }
     }
@@ -406,6 +399,10 @@ mod tests {
             names("`[a](B.md)`\n```\n[a](B.md)\n```\n[a](C.md) \\[a](D.md)"),
             ["C"]
         );
+        assert_eq!(
+            names("[`a`](B.md) [the `a` and `b`](C.md)\n[a\n```\nx\n\n```\n](D.md)"),
+            ["B", "C"]
+        );
         let l = &md_links("see `x` ![b [c]](d/Beta.md#second-part)")[0];
         assert_eq!((l.range.start, l.path.as_str()), (8, "d/Beta.md"));
         assert_eq!(l.anchor.as_deref(), Some("second-part"));
@@ -413,6 +410,8 @@ mod tests {
 
     #[test]
     fn renames_keep_the_rest_of_the_link() {
+        let code = renamed("[`a`](Beta.md) `[a](Beta.md)`", "Beta", "New");
+        assert_eq!(code.unwrap(), "[`a`](New.md) `[a](Beta.md)`");
         let t = "[a](../x/Beta.md#p) `[a](Beta.md)` [b](<Beta.md> \"t\") [c](Other.md)";
         assert_eq!(
             renamed(t, "beta", "New (1)").unwrap(),

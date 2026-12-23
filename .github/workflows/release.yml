@@ -129,6 +129,8 @@ jobs:
         run: |
           $a = @("upload", "github", "--repoUrl", "https://github.com/$env:PUBLISH_REPO", "--token", "$env:GH_TOKEN",
             "--outputDir", "dist/releases", "--publish", "--releaseName", "Lorewright $env:VERSION", "--tag", "v$env:VERSION")
+          # Tag the commit that was built: main may have moved on since.
+          $a += @("--targetCommitish", "$env:GITHUB_SHA")
           # Builds from main are pre-releases (the "latest" channel); tags are stable.
           if ("$env:GITHUB_REF" -notlike "refs/tags/v*") { $a += "--pre" }
           vpk @a

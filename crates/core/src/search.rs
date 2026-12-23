@@ -331,33 +331,108 @@ pub(crate) fn names_of(vault: &Vault, i: usize) -> Vec<String> {
 
 /// Every note's names (name and aliases, as [`names_of`] gives them) with their lower-case forms,
 /// read once so a pass over many notes doesn't re-read them for each.
-pub struct AllNames(Vec<Vec<(String, String)>>);
+pub struct AllNames {
+    names: Vec<Vec<(String, String)>>,
+    /// Looks for every name at once, in a text [`at_a_glance`] made; and whose each one is.
+    finder: Option<aho_corasick::AhoCorasick>,
+    whose: Vec<usize>,
+}
+
+/// Where a text says one of a note's names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Said {
+    note: usize,
+    from: usize,
+    to: usize,
+}
+
+/// Text as names are looked for in it: small letters, one space between words. With it, where in `text`
+/// the letter that each byte comes from starts.
+fn at_a_glance(text: &str) -> (String, Vec<usize>) {
+    let (mut out, mut at) = (String::with_capacity(text.len()), Vec::with_capacity(text.len()));
+    let mut spaced = false;
+    for (i, c) in text.char_indices() {
+        if c.is_whitespace() {
+            if !spaced {
+                out.push(' ');
+                at.push(i);
+            }
+            spaced = true;
+            continue;
+        }
+        spaced = false;
+        // A letter at a time, so that a sigma is the same one at the end of a word.
+        out.extend(c.to_lowercase().map(|c| if c == 'ς' { 'σ' } else { c }));
+        at.resize(out.len(), i);
+    }
+    (out, at)
+}
+
+/// Whether the character is part of a word, as `\w` has it.
+fn in_word(c: char) -> bool {
+    static WORD: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^\w$").expect("word pattern"));
+    match c.is_ascii() {
+        true => c.is_ascii_alphanumeric() || c == '_',
+        false => c.is_alphanumeric() || WORD.is_match(c.encode_utf8(&mut [0; 4])),
+    }
+}
 
 impl AllNames {
     pub fn of(vault: &Vault) -> Self {
-        AllNames(
-            (0..vault.notes.len())
-                .map(|j| {
-                    names_of(vault, j)
-                        .into_iter()
-                        .map(|n| {
-                            let low = n.to_lowercase();
-                            (n, low)
-                        })
-                        .collect()
-                })
-                .collect(),
-        )
+        let names: Vec<Vec<(String, String)>> = (0..vault.notes.len())
+            .map(|j| {
+                names_of(vault, j)
+                    .into_iter()
+                    .map(|n| {
+                        let low = n.to_lowercase();
+                        (n, low)
+                    })
+                    .collect()
+            })
+            .collect();
+        let each = names.iter().enumerate();
+        let (whose, looks): (Vec<usize>, Vec<String>) = each
+            .flat_map(|(i, names)| names.iter().map(move |(n, _)| (i, at_a_glance(n.trim()).0)))
+            .unzip();
+        AllNames {
+            names,
+            finder: aho_corasick::AhoCorasick::new(&looks).ok(),
+            whose,
+        }
+    }
+
+    /// Every place `text` says a note's name as whole words, first ones first. Names in names too: "Vel"
+    /// as well as "Vel Harrow".
+    fn said_in(&self, text: &str) -> Vec<Said> {
+        let Some(finder) = &self.finder else {
+            return Vec::new();
+        };
+        let (look, at) = at_a_glance(text);
+        let mut out: Vec<Said> = finder
+            .find_overlapping_iter(&look)
+            .filter_map(|m| {
+                let (from, last) = (at[m.start()], at[m.end() - 1]);
+                let to = last + text[last..].chars().next().map_or(0, char::len_utf8);
+                let alone = !text[..from].chars().next_back().is_some_and(in_word)
+                    && !text[to..].chars().next().is_some_and(in_word);
+                let note = self.whose[m.pattern().as_usize()];
+                alone.then_some(Said { note, from, to })
+            })
+            .collect();
+        out.sort_by_key(|s| (s.from, std::cmp::Reverse(s.to), s.note));
+        out.dedup();
+        out
     }
 
     /// Other notes' names and aliases that hold one of note `i`'s names as a whole word: "Vel"
     /// inside "Vel Harrow", "2026-09-21" inside "2026-09-21 Design sync". Words that say the
     /// longer name are about that note, not this one.
     pub fn longer(&self, i: usize) -> Vec<String> {
-        let ours = &self.0[i];
+        let ours = &self.names[i];
         let mut words: Option<Vec<regex::Regex>> = None;
         let mut out: Vec<String> = Vec::new();
-        for (j, theirs) in self.0.iter().enumerate() {
+        for (j, theirs) in self.names.iter().enumerate() {
             if j == i {
                 continue;
             }
@@ -458,57 +533,118 @@ fn without_fences(body: &str) -> std::borrow::Cow<'_, str> {
     out.into()
 }
 
-/// As [`unlinked_mentions`], with every note's names read once beforehand ([`AllNames::of`]), for
-/// passes over many notes.
+/// A body with its links and code blocks blanked, every byte left standing where it was.
+fn plain(body: &str) -> String {
+    static LINKS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"!?\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)").expect("link pattern")
+    });
+    blank(Some(&LINKS), &without_fences(body)).into_owned()
+}
+
+/// Where a text is about note `i` in so many words, going by what it says ([`AllNames::said_in`]): not
+/// where it says a longer name of another note, one that holds `i`'s ("Vel" in "Vel Harrow").
+fn about(said: &[Said], i: usize) -> Vec<(usize, usize)> {
+    let mine: Vec<&Said> = said.iter().filter(|s| s.note == i).collect();
+    // No name is longer than this many bytes further on.
+    let longest = said.iter().map(|s| s.to - s.from).max().unwrap_or(0);
+    let mut others: Vec<&Said> = Vec::new();
+    for m in &mine {
+        let near = said.partition_point(|s| s.from + longest < m.to);
+        let holds = |s: &&Said| s.to >= m.to && s.to - s.from > m.to - m.from;
+        let near = said[near..].iter().take_while(|s| s.from <= m.from);
+        others.extend(
+            near.filter(|s| s.note != i)
+                .filter(holds)
+                .filter(|s| !mine.iter().any(|m| (m.from, m.to) == (s.from, s.to))),
+        );
+    }
+    // First come, and of those the longest: the rest of a sentence isn't cut twice.
+    others.sort_by_key(|s| (s.from, std::cmp::Reverse(s.to)));
+    let mut taken = 0;
+    others.retain(|s| {
+        let free = s.from >= taken;
+        taken = if free { s.to } else { taken };
+        free
+    });
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for m in mine {
+        let cut = others.iter().any(|o| o.from < m.to && m.from < o.to);
+        if !cut && out.last().is_none_or(|last| m.from >= last.1) {
+            out.push((m.from, m.to));
+        }
+    }
+    out
+}
+
+/// As [`unlinked_mentions`], with every note's names read once beforehand ([`AllNames::of`]).
 pub fn unlinked_mentions_in(vault: &Vault, all: &AllNames, i: usize, limit: usize) -> Vec<Mention> {
     let Some(re) = any_of(&names_of(vault, i)) else {
         return Vec::new();
     };
-    let links = regex::Regex::new(r"!?\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)").expect("link pattern");
-    let longer = any_of(&all.longer(i));
     let mut out = Vec::new();
     for (j, n) in vault.notes.iter().enumerate() {
-        // Most notes never say the name: skip them without going line by line.
+        // Most notes never say the name.
         if j == i || !re.is_match(&n.body) {
             continue;
         }
-        // Blank out links so a name inside one doesn't count, and other notes' longer names
-        // that hold this one ("Vel" in "Vel Harrow").
-        let plain = without_fences(&n.body);
-        let plain = links.replace_all(&plain, |c: &regex::Captures| GONE.repeat(c[0].len()));
-        let plain = blank(longer.as_ref(), &plain);
-        let heads = crate::note::headings(&n.body);
-        let mut from = 0;
-        let mut last = usize::MAX;
-        let mut lines = n.body.split('\n').enumerate().peekable();
-        let mut start = 0; // of the line `lines` is at
-        while let Some(m) = re.find_at(&plain, from) {
-            from = m.end();
-            while let Some((_, l)) = lines.peek()
-                && start + l.len() < m.start()
-            {
-                start += l.len() + 1;
-                lines.next();
-            }
-            let Some(&(k, line)) = lines.peek() else { break };
-            // A blank line, or a heading, ends what a name can run on over.
-            let said = &n.body[m.start()..m.end()];
-            let broken = said.split('\n').skip(1).any(|l| l.trim().is_empty());
-            let heading = line.trim_start().starts_with('#') || heads.iter().any(|h| h.has(k));
-            if k != last && !heading && !broken {
-                last = k;
-                out.push(Mention {
-                    hit: Hit {
-                        note: j,
-                        line: n.body_line + k,
-                        text: snippet(line, m.start() - start),
-                    },
-                    said: said.split_whitespace().collect::<Vec<_>>().join(" "),
-                });
-                if out.len() >= limit {
-                    return out;
-                }
-            }
+        let said = all.said_in(&plain(&n.body));
+        out.extend(mentions_at(vault, j, &about(&said, i)));
+        if out.len() >= limit {
+            out.truncate(limit);
+            break;
+        }
+    }
+    out
+}
+
+/// The [`unlinked_mentions`] of every note, in the notes' order. Each text is read once for all the names,
+/// so a big vault takes a second or two and not minutes.
+pub fn all_unlinked_mentions(vault: &Vault) -> Vec<Vec<Mention>> {
+    let all = AllNames::of(vault);
+    let mut out: Vec<Vec<Mention>> = vec![Vec::new(); vault.notes.len()];
+    for (j, n) in vault.notes.iter().enumerate() {
+        let said = all.said_in(&plain(&n.body));
+        let named: std::collections::BTreeSet<usize> = said.iter().map(|s| s.note).collect();
+        for i in named.into_iter().filter(|&i| i != j) {
+            out[i].extend(mentions_at(vault, j, &about(&said, i)));
+        }
+    }
+    out
+}
+
+/// The mentions at these places in the body of note `j`, one a line.
+fn mentions_at(vault: &Vault, j: usize, places: &[(usize, usize)]) -> Vec<Mention> {
+    let n = &vault.notes[j];
+    let mut out = Vec::new();
+    if places.is_empty() {
+        return out;
+    }
+    let heads = crate::note::headings(&n.body);
+    let mut last = usize::MAX;
+    let mut lines = n.body.split('\n').enumerate().peekable();
+    let mut start = 0; // of the line `lines` is at
+    for &(from, to) in places {
+        while let Some((_, l)) = lines.peek()
+            && start + l.len() < from
+        {
+            start += l.len() + 1;
+            lines.next();
+        }
+        let Some(&(k, line)) = lines.peek() else { break };
+        // A blank line, or a heading, ends what a name can run on over.
+        let said = &n.body[from..to];
+        let broken = said.split('\n').skip(1).any(|l| l.trim().is_empty());
+        let heading = line.trim_start().starts_with('#') || heads.iter().any(|h| h.has(k));
+        if k != last && !heading && !broken {
+            last = k;
+            out.push(Mention {
+                hit: Hit {
+                    note: j,
+                    line: n.body_line + k,
+                    text: snippet(line, from - start),
+                },
+                said: said.split_whitespace().collect::<Vec<_>>().join(" "),
+            });
         }
     }
     out
@@ -811,6 +947,38 @@ mod tests {
             link_in_line("See [[Lark's Rest]].", "Lark's Rest", "Lark's Rest"),
             None
         );
+    }
+
+    #[test]
+    fn reading_every_text_first_finds_the_same_mentions() {
+        let d = tempfile::tempdir().unwrap();
+        for (name, text) in [
+            ("Vel", "---\naliases:\n  - \n---\nVel Harrow knows.\n"),
+            (
+                "Vel Harrow",
+                "---\naliases: [Old Harrow]\n---\nOld\nHarrow, and VEL.\n",
+            ),
+            ("Οδός", "`Vel` and [[Vel]] on the ΟΔΌΣ, past old  harrow.\n"),
+            (
+                "Rook (elder)",
+                "```\nVel\n```\n> Vel. A rook (elder) too, Vels.\n",
+            ),
+            ("Inn", "Vel Harrow and Vel's inn; an οδόσ. Rook (elder)\n"),
+        ] {
+            std::fs::write(d.path().join(format!("{name}.md")), text).unwrap();
+        }
+        let v = Vault::open(d.path()).unwrap();
+        let (names, every) = (AllNames::of(&v), all_unlinked_mentions(&v));
+        let mut found = 0;
+        for i in 0..v.notes.len() {
+            let told = |list: &[Mention]| -> Vec<(usize, usize, String)> {
+                (list.iter().map(|m| (m.hit.note, m.hit.line, m.said.clone()))).collect()
+            };
+            let alone = unlinked_mentions_in(&v, &names, i, usize::MAX);
+            assert_eq!(told(&alone), told(&every[i]), "{}", v.notes[i].stem);
+            found += alone.len();
+        }
+        assert!(found >= 8, "{found}");
     }
 
     #[test]

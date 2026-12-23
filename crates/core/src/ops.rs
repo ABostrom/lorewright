@@ -107,11 +107,38 @@ pub type Fields = Vec<(String, Vec<String>)>;
 static LINK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]|#^\\]*)([#^][^\[\]|\\]*)?(\\?\|[^\[\]]*)?\]\]").unwrap());
 
-/// `text` with each wikilink outside code as `with` gives it.
-fn each_link(text: &str, with: impl Fn(&regex::Captures) -> String) -> String {
+/// A wikilink as it is written: `![[target#anchor|shown]]`.
+struct Wikilink<'t> {
+    whole: &'t str,
+    bang: &'t str,
+    target: &'t str,
+    /// With its `#` or `^`.
+    anchor: &'t str,
+    /// With its `|`, and the `\` before that in a table.
+    shown: &'t str,
+}
+
+/// `text` with each wikilink outside code as `with` gives it. Code in what a link shows is no more than
+/// that: ``[[Mill#Wheel|`wheel`]]`` is a link.
+fn each_link(text: &str, with: impl Fn(&Wikilink) -> String) -> String {
     let body = text.len() - crate::note::split_frontmatter(text).1.len();
-    let prose = |t: &str| LINK_RE.replace_all(t, &with).into_owned();
-    prose(&text[..body]) + &crate::note::map_outside_code(&text[body..], prose, str::to_string)
+    // The same text, byte for byte, but for the code: what is found there is found here.
+    let seen = text[..body].to_string() + &crate::note::blank_code(&text[body..]);
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for c in LINK_RE.captures_iter(&seen) {
+        let part = |n: usize| c.get(n).map_or("", |m| &text[m.range()]);
+        out.push_str(&text[done..c.get_match().start()]);
+        out.push_str(&with(&Wikilink {
+            whole: part(0),
+            bang: part(1),
+            target: part(2).trim(),
+            anchor: part(3),
+            shown: part(4),
+        }));
+        done = c.get_match().end();
+    }
+    out + &text[done..]
 }
 
 impl<'a> Ops<'a> {
@@ -269,13 +296,13 @@ impl<'a> Ops<'a> {
         crate::note::stem_of(rel).to_string()
     }
 
-    /// Stage new text for a note, bumping `updated:` if it changed.
+    /// Stage new text for a note, bumping `updated:` if it changed and holds a day.
     fn put(&mut self, rel: &str, text: String) -> Result<(), String> {
         let old = self.text(rel).ok();
         if old.as_deref() == Some(text.as_str()) {
             return Ok(());
         }
-        let text = if fm::get(&text, "updated").is_some() {
+        let text = if fm::get(&text, "updated").is_some_and(|v| fm::takes_day(&v)) {
             fm::set(&text, "updated", &Value::Scalar(self.today.clone()))
         } else {
             text
@@ -652,12 +679,15 @@ impl<'a> Ops<'a> {
         // stays, and so does one in code, which is an example.
         let me = self.vault.index_of(&rel);
         let elsewhere = |to: Option<usize>| me.is_some() && to.is_some() && to != me;
+        // In any case, and in any alphabet, as links are read.
+        let old = folded(&old_stem);
+        let called = |name: &str| folded(name) == old;
         let mut touched = 0;
         for r in self.all_rels() {
             let Ok(text) = self.text(&r) else { continue };
             let from = self.vault.index_of(&r);
-            let relink = |c: &regex::Captures| {
-                let target = c[2].trim();
+            let relink = |l: &Wikilink| {
+                let target = l.target;
                 let base = target.rsplit('/').next().unwrap_or(target);
                 let named = [base, base.trim_end_matches(".md")];
                 // Folders above the notes' own (`docs/Y/Bell`) are no part of their paths.
@@ -669,24 +699,23 @@ impl<'a> Ops<'a> {
                         Some(Target::Note(i)) => Some(i),
                         _ => None,
                     });
-                // `[[../Hills/Bell]]` starts from this note's folder, and is only this one if it leads here.
-                let ours = match from.filter(|_| target.starts_with("./") || target.starts_with("../")) {
-                    Some(i) => me.is_some() && self.vault.resolve_from(i, target) == me.map(Target::Note),
+                // `[[Bell]]` and `[[../Hills/Bell]]` hang on the folder of the note they are in.
+                let near =
+                    target.starts_with("./") || target.starts_with("../") || !target.contains(['/', '\\']);
+                let ours = match from.filter(|_| near && me.is_some()) {
+                    Some(i) => self.vault.resolve_from(i, target) == me.map(Target::Note),
                     None => !elsewhere(to),
                 };
-                if ours && named.iter().any(|n| folded(n) == folded(&old_stem)) {
-                    let display = c.get(4).map_or("", |m| m.as_str());
-                    let anchor = c.get(3).map_or("", |m| m.as_str());
-                    format!("{}[[{new_name}{anchor}{display}]]", &c[1])
+                if ours && named.iter().any(|n| called(n)) {
+                    format!("{}[[{new_name}{}{}]]", l.bang, l.anchor, l.shown)
                 } else {
-                    c[0].to_string()
+                    l.whole.to_string()
                 }
             };
             let out = each_link(&text, relink);
             // One whose path leads nowhere never led here.
             let ours = |l: &crate::mdlink::MdLink| {
-                folded(&l.name) == folded(&old_stem)
-                    && from.is_none_or(|i| me.is_none() || self.vault.led_to(i, l) == me)
+                called(&l.name) && from.is_none_or(|i| me.is_none() || self.vault.led_to(i, l) == me)
             };
             let out = crate::mdlink::relinked(&out, new_name, ours).unwrap_or(out);
             if out != text {
@@ -842,13 +871,13 @@ impl<'a> Ops<'a> {
                 continue;
             };
             let text = self.text(&from)?;
-            let wiki = |c: &regex::Captures| {
-                let same = || c[0].to_string();
-                let target = c[2].trim();
+            let wiki = |l: &Wikilink| {
+                let same = || l.whole.to_string();
+                let target = l.target;
                 let named = target.rsplit(['/', '\\']).next().unwrap_or(target);
                 let named = folded(named);
-                let relative = target.starts_with("./") || target.starts_with("../");
-                if !(relative && from_new.is_some())
+                // What a moved note's own bare links mean can change with its folder.
+                if from_new.is_none()
                     && !stems.contains(&named)
                     && !stems.contains(named.trim_end_matches(".md"))
                 {
@@ -866,8 +895,7 @@ impl<'a> Ops<'a> {
                     true => to.as_str(),
                     false => to.strip_suffix(".md").unwrap_or(&to),
                 };
-                let rest = |n: usize| c.get(n).map_or("", |m| m.as_str());
-                format!("{}[[{path}{}{}]]", &c[1], rest(3), rest(4))
+                format!("{}[[{path}{}{}]]", l.bang, l.anchor, l.shown)
             };
             let out = each_link(&text, wiki);
             let path = |l: &crate::mdlink::MdLink| {
@@ -1751,6 +1779,49 @@ mod tests {
             n.contains("| [[Grey Vale\\|the vale]] | ![[Grey Vale#Borders]] |"),
             "{n}"
         );
+    }
+
+    #[test]
+    fn a_link_that_shows_code_or_another_case_is_carried_along() {
+        let root = fixture("shows-code");
+        let note = "Its [[Мельница#Wheel|`wheel`]] and [[мельница]], ![[Мельница|a `b`]], [m](МЕЛЬНИЦА.md).\n\
+                    `[[Мельница]]` and `` [[Мельница|`x`]] `` are examples.\n| [[Мельница\\|`mill`]] |\n";
+        std::fs::write(root.join("docs/Мельница.md"), "").unwrap();
+        std::fs::write(root.join("docs/Inn.md"), note).unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let mut ops = Ops::new(&vault, None, "rename");
+        ops.rename("Мельница", "Mill", false).unwrap();
+        assert_eq!(
+            ops.text("Inn.md").unwrap(),
+            "Its [[Mill#Wheel|`wheel`]] and [[Mill]], ![[Mill|a `b`]], [m](Mill.md).\n\
+             `[[Мельница]]` and `` [[Мельница|`x`]] `` are examples.\n| [[Mill\\|`mill`]] |\n"
+        );
+    }
+
+    #[test]
+    fn only_a_plain_day_is_brought_up_to_date() {
+        let root = fixture("stamped");
+        for (name, was) in [
+            ("Inn", "2024-01-05"),
+            ("Mill", "2024-01-05T17:47"),
+            ("Ford", "Friday, Jan 5"),
+        ] {
+            let text = format!("---\nupdated: {was}\n---\nBy [[Greyvale]].\n");
+            std::fs::write(root.join(format!("docs/{name}.md")), text).unwrap();
+        }
+        let vault = Vault::open(&root).unwrap();
+        let mut ops = Ops::new(&vault, None, "rename");
+        ops.rename("Greyvale", "Vale", false).unwrap();
+        ops.plan().commit(Gate::Warn, None).unwrap();
+        let today = super::today();
+        for (name, now) in [
+            ("Inn", &*today),
+            ("Mill", "2024-01-05T17:47"),
+            ("Ford", "Friday, Jan 5"),
+        ] {
+            let text = read(&root, &format!("{name}.md"));
+            assert_eq!(text, format!("---\nupdated: {now}\n---\nBy [[Vale]].\n"));
+        }
     }
 
     #[test]

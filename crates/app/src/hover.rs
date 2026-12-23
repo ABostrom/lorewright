@@ -35,7 +35,7 @@ impl Peek {
         if name.is_empty() {
             return None;
         }
-        match vault.resolve(name) {
+        match lore.led_to(vault, name) {
             Some(Target::Note(i)) => {
                 let n = &vault.notes[i];
                 let folder = n.rel.rsplit_once('/').map(|(f, _)| f).unwrap_or("");
