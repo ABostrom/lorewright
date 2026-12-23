@@ -107,11 +107,38 @@ pub type Fields = Vec<(String, Vec<String>)>;
 static LINK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]|#^\\]*)([#^][^\[\]|\\]*)?(\\?\|[^\[\]]*)?\]\]").unwrap());
 
-/// `text` with each wikilink outside code as `with` gives it.
-fn each_link(text: &str, with: impl Fn(&regex::Captures) -> String) -> String {
+/// A wikilink as it is written: `![[target#anchor|shown]]`.
+struct Wikilink<'t> {
+    whole: &'t str,
+    bang: &'t str,
+    target: &'t str,
+    /// With its `#` or `^`.
+    anchor: &'t str,
+    /// With its `|`, and the `\` before that in a table.
+    shown: &'t str,
+}
+
+/// `text` with each wikilink outside code as `with` gives it. Code in what a link shows is no more than
+/// that: ``[[Mill#Wheel|`wheel`]]`` is a link.
+fn each_link(text: &str, with: impl Fn(&Wikilink) -> String) -> String {
     let body = text.len() - crate::note::split_frontmatter(text).1.len();
-    let prose = |t: &str| LINK_RE.replace_all(t, &with).into_owned();
-    prose(&text[..body]) + &crate::note::map_outside_code(&text[body..], prose, str::to_string)
+    // The same text, byte for byte, but for the code: what is found there is found here.
+    let seen = text[..body].to_string() + &crate::note::blank_code(&text[body..]);
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for c in LINK_RE.captures_iter(&seen) {
+        let part = |n: usize| c.get(n).map_or("", |m| &text[m.range()]);
+        out.push_str(&text[done..c.get_match().start()]);
+        out.push_str(&with(&Wikilink {
+            whole: part(0),
+            bang: part(1),
+            target: part(2).trim(),
+            anchor: part(3),
+            shown: part(4),
+        }));
+        done = c.get_match().end();
+    }
+    out + &text[done..]
 }
 
 impl<'a> Ops<'a> {
@@ -652,11 +679,14 @@ impl<'a> Ops<'a> {
         // stays, and so does one in code, which is an example.
         let me = self.vault.index_of(&rel);
         let elsewhere = |to: Option<usize>| me.is_some() && to.is_some() && to != me;
+        // In any case, and in any alphabet, as links are read.
+        let old_low = old_stem.to_lowercase();
+        let called = |name: &str| name.to_lowercase() == old_low;
         let mut touched = 0;
         for r in self.all_rels() {
             let Ok(text) = self.text(&r) else { continue };
-            let relink = |c: &regex::Captures| {
-                let target = c[2].trim();
+            let relink = |l: &Wikilink| {
+                let target = l.target;
                 let base = target.rsplit('/').next().unwrap_or(target);
                 let named = [base, base.trim_end_matches(".md")];
                 // Folders above the notes' own (`docs/Y/Bell`) are no part of their paths.
@@ -668,20 +698,17 @@ impl<'a> Ops<'a> {
                         Some(Target::Note(i)) => Some(i),
                         _ => None,
                     });
-                if named.iter().any(|n| n.eq_ignore_ascii_case(&old_stem)) && !elsewhere(to) {
-                    let display = c.get(4).map_or("", |m| m.as_str());
-                    let anchor = c.get(3).map_or("", |m| m.as_str());
-                    format!("{}[[{new_name}{anchor}{display}]]", &c[1])
+                if named.iter().any(|n| called(n)) && !elsewhere(to) {
+                    format!("{}[[{new_name}{}{}]]", l.bang, l.anchor, l.shown)
                 } else {
-                    c[0].to_string()
+                    l.whole.to_string()
                 }
             };
             let out = each_link(&text, relink);
             let from = self.vault.index_of(&r);
             // One whose path leads nowhere never led here.
             let ours = |l: &crate::mdlink::MdLink| {
-                l.name.eq_ignore_ascii_case(&old_stem)
-                    && from.is_none_or(|i| me.is_none() || self.vault.led_to(i, l) == me)
+                called(&l.name) && from.is_none_or(|i| me.is_none() || self.vault.led_to(i, l) == me)
             };
             let out = crate::mdlink::relinked(&out, new_name, ours).unwrap_or(out);
             if out != text {
@@ -840,9 +867,9 @@ impl<'a> Ops<'a> {
                 continue;
             };
             let text = self.text(&from)?;
-            let wiki = |c: &regex::Captures| {
-                let same = || c[0].to_string();
-                let target = c[2].trim();
+            let wiki = |l: &Wikilink| {
+                let same = || l.whole.to_string();
+                let target = l.target;
                 let named = target.rsplit(['/', '\\']).next().unwrap_or(target);
                 let named = named.to_lowercase();
                 if !stems.contains(&named) && !stems.contains(named.trim_end_matches(".md")) {
@@ -860,8 +887,7 @@ impl<'a> Ops<'a> {
                     true => to.as_str(),
                     false => to.strip_suffix(".md").unwrap_or(&to),
                 };
-                let rest = |n: usize| c.get(n).map_or("", |m| m.as_str());
-                format!("{}[[{path}{}{}]]", &c[1], rest(3), rest(4))
+                format!("{}[[{path}{}{}]]", l.bang, l.anchor, l.shown)
             };
             let out = each_link(&text, wiki);
             let path = |l: &crate::mdlink::MdLink| {
@@ -1735,6 +1761,23 @@ mod tests {
         assert!(
             n.contains("| [[Grey Vale\\|the vale]] | ![[Grey Vale#Borders]] |"),
             "{n}"
+        );
+    }
+
+    #[test]
+    fn a_link_that_shows_code_or_another_case_is_carried_along() {
+        let root = fixture("shows-code");
+        let note = "Its [[Мельница#Wheel|`wheel`]] and [[мельница]], ![[Мельница|a `b`]], [m](МЕЛЬНИЦА.md).\n\
+                    `[[Мельница]]` and `` [[Мельница|`x`]] `` are examples.\n| [[Мельница\\|`mill`]] |\n";
+        std::fs::write(root.join("docs/Мельница.md"), "").unwrap();
+        std::fs::write(root.join("docs/Inn.md"), note).unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let mut ops = Ops::new(&vault, None, "rename");
+        ops.rename("Мельница", "Mill", false).unwrap();
+        assert_eq!(
+            ops.text("Inn.md").unwrap(),
+            "Its [[Mill#Wheel|`wheel`]] and [[Mill]], ![[Mill|a `b`]], [m](Mill.md).\n\
+             `[[Мельница]]` and `` [[Мельница|`x`]] `` are examples.\n| [[Mill\\|`mill`]] |\n"
         );
     }
 
