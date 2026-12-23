@@ -37,6 +37,8 @@ pub struct Part {
     pub name: String,
     /// The line of the body, from 1, its heading is on.
     pub line: usize,
+    /// How deep its heading is, or 0 where there is none.
+    pub level: usize,
     /// The last line before the next heading, whatever that one is.
     pub end: usize,
     pub steps: Vec<Step>,
@@ -141,6 +143,7 @@ pub fn read(stem: &str, body: &str, talks: impl Fn(&str) -> bool) -> Script {
                 parts.push(Part {
                     name: heading.into(),
                     line: l.number,
+                    level,
                     ..Default::default()
                 });
             }

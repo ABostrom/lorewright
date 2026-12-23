@@ -300,11 +300,8 @@ impl<'a> Text<'a> {
         }
         self.add_way(line, name, label)?;
         let last = self.script.parts.last().map_or(self.lines.len(), |p| p.end);
-        let headed = self.script.parts.iter().find(|p| p.line > 0);
-        let level = headed.map_or(2, |p| {
-            let text = self.lines[p.line - 1].trim_start();
-            text.len() - text.trim_start_matches('#').len()
-        });
+        let headed = self.script.parts.iter().find(|p| p.level > 0);
+        let level = headed.map_or(2, |p| p.level);
         let at = self.put_in(last, vec![format!("{} {name}", "#".repeat(level))]);
         self.read_again();
         let to = To::Part(name.to_string());
@@ -410,6 +407,23 @@ mod tests {
                 "{wrong}"
             );
         }
+    }
+
+    #[test]
+    fn a_part_may_have_its_heading_underlined() {
+        let vault = Vault::empty();
+        let mut text = Text::new(
+            &vault,
+            "Talk",
+            "Talk\n====\n\nOne\n---\n\nTwo\n---\n\n**B:** Bye.\n",
+        );
+        text.add_way(7, "One", "").unwrap();
+        text.add(4, &typed("A", "", "Hi.", "")).unwrap();
+        text.add_part(4, "Three", "").unwrap();
+        assert_eq!(
+            text.body(),
+            "Talk\n====\n\nOne\n---\n\n**A:** Hi.\n\n- [[#Three]]\n\nTwo\n---\n\n**B:** Bye.\n\n- [[#One]]\n\n## Three\n"
+        );
     }
 
     #[test]
