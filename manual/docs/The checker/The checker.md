@@ -7,20 +7,33 @@ pages:
   - "[[Fix vault problems]]"
   - "[[Problems]]"
   - "[[Rules file]]"
+  - "[[Continuity file]]"
   - "[[Alias clash]]"
   - "[[Broken link in a field]]"
   - "[[Broken link in the text]]"
   - "[[Broken link to a heading]]"
+  - "[[Cause after effect]]"
+  - "[[Custom date rule]]"
   - "[[Duplicate name]]"
+  - "[[End before start]]"
+  - "[[Family dates]]"
   - "[[File name]]"
+  - "[[Holder dates]]"
+  - "[[Living status]]"
   - "[[Mixed stance]]"
   - "[[No components]]"
+  - "[[No overlap]]"
   - "[[One-way link]]"
+  - "[[Outside its event]]"
+  - "[[Participant dates]]"
   - "[[Self link]]"
   - "[[Stale map pin]]"
+  - "[[Two holders at once]]"
+  - "[[Two places at once]]"
   - "[[Unknown claim]]"
   - "[[Unknown component]]"
   - "[[Unknown truth]]"
+  - "[[Wrong era]]"
   - "[[Wrong target]]"
 ---
 # The checker
@@ -47,4 +60,5 @@ and their rules never hold up a change: only a check runs them.
 [[Fix vault problems]], in the [[Problems]] panel or on the command line. The rules: [[File name]], [[No components]], [[Unknown component]],
 [[Duplicate name]], [[Wrong target]], [[One-way link]], [[Broken link in a field]],
 [[Broken link in the text]], [[Broken link to a heading]], [[Alias clash]], [[Self link]], [[Stale map pin]],
-[[Unknown truth]], [[Mixed stance]], [[Unknown claim]].
+[[Unknown truth]], [[Mixed stance]], [[Unknown claim]]. The [[Continuity]] plugin, off by default, adds rules for dates
+that contradict each other.
