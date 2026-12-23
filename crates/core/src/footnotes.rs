@@ -1,4 +1,4 @@
-//! Obsidian's footnotes: `[^label]` with `[^label]: words` elsewhere, and `^[inline ones]`. The app's
+//! Footnotes: `[^label]` with `[^label]: words` elsewhere, and `^[inline ones]`. The app's
 //! preview numbers and lists a whole note's itself; from here it has the inline ones, the words for a
 //! hover card, and the numbers for a note drawn a piece at a time. The website does it all from here.
 

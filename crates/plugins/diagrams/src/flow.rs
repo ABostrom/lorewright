@@ -132,7 +132,7 @@ pub struct Flow {
     pub ties: Vec<Tie>,
 }
 
-/// The class Obsidian gives a box that opens the note it names.
+/// The class of a box that opens the note it names.
 const INTERNAL: &str = "internal-link";
 
 /// More than this is no diagram anyone reads, and would take too long to set out.

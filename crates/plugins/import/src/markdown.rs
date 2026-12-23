@@ -1,4 +1,4 @@
-//! The `markdown` importer: a folder of plain `.md` files (an Obsidian vault, a notes folder), or
+//! The `markdown` importer: a folder of plain `.md` files (a vault from another app, a notes folder), or
 //! one file. Each file is a note named by its file name, keeping its frontmatter fields and its
 //! folder under the source.
 

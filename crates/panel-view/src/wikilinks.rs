@@ -1,4 +1,4 @@
-//! Turning Obsidian markdown into plain markdown the preview can draw.
+//! Turning a note's markdown into plain markdown the preview can draw.
 
 use std::sync::LazyLock;
 
@@ -14,7 +14,7 @@ const IMAGE: &str = "lorewright-file:";
 /// The small arrow that folds a callout inside another; the callout's key follows.
 const FOLD: &str = "lorewright-fold:";
 
-/// Around highlighted words: Obsidian's yellow, clear enough to read the theme's own text through.
+/// Around highlighted words: a yellow clear enough to read the theme's own text through.
 pub(crate) const MARK: &str = r##"<mark color="#ffd00066">"##;
 pub(crate) const MARK_END: &str = "</mark>";
 
@@ -109,7 +109,7 @@ pub fn shown(
     for c in &mut callouts {
         c.title = words(&c.title);
     }
-    // The footnotes are drawn after the text; a line sets them off, as in Obsidian.
+    // The footnotes are drawn after the text; a line sets them off.
     if !footnotes::Footnotes::of(&text).is_empty() {
         text.push_str("\n\n---\n");
     }

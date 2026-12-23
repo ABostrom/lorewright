@@ -21,14 +21,14 @@ The callout types the switched-on plugins give meaning to (`[!truth]`...).
 
 | Argument | What |
 |---|---|
-| `--css` | Print an Obsidian CSS snippet that colours them instead |
+| `--css` | Print a CSS snippet that colours them in other Markdown apps instead |
 %% help: end %%
 
 ## Examples
 
 ```
 lorewright callouts
-lorewright callouts --css > .obsidian/snippets/lorewright.css
+lorewright callouts --css > callouts.css
 ```
 
 ## Notes

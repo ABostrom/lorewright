@@ -1487,8 +1487,8 @@ fn causal_order(b: &Builder, list: &[usize]) -> Vec<usize> {
 }
 
 /// Where a new date for note `note` goes, and what to write there: back into the field the date
-/// came from where that makes sense (an `aat-*` year stays a plain number, so the Obsidian
-/// Timelines plugin keeps working), else `date` (or `end`). Refuses a date that can't be read, and a
+/// came from where that makes sense (an `aat-*` year stays a plain number, so a
+/// Timelines plugin that reads it keeps working), else `date` (or `end`). Refuses a date that can't be read, and a
 /// year inside an age marked vague.
 pub fn write_target(
     tl: &Timeline,

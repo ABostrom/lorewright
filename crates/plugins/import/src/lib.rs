@@ -1,5 +1,5 @@
-//! The sources Lorewright brings to `lorewright import`: a folder of Markdown (such as an Obsidian
-//! vault), a `lorewright export json` file, and what Kanka, World Anvil, Notion, LegendKeeper and Word
+//! The sources Lorewright brings to `lorewright import`: a folder of Markdown (such as a vault
+//! from another app), a `lorewright export json` file, and what Kanka, World Anvil, Notion, LegendKeeper and Word
 //! save. Each only reads, and returns notes as data; making them one checked, undoable change is
 //! Lorewright's own (`crates/exchange`).
 
@@ -41,7 +41,7 @@ impl Plugin for Import {
         vec![
             Importer::new(
                 "markdown",
-                "a folder of .md files (an Obsidian vault, a notes folder): each file a note, keeping its frontmatter",
+                "a folder of .md files (a vault from another app, a notes folder): each file a note, keeping its frontmatter",
                 &import_markdown,
             ),
             Importer::new(

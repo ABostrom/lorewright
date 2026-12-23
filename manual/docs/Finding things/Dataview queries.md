@@ -1,12 +1,12 @@
 ---
 components: [concept]
 status: done
-summary: Tables, lists and tasks from a `dataview` block, for vaults that come from Obsidian with some
+summary: Tables, lists and tasks from a `dataview` block, for vaults that already have some
 area: "[[Finding things]]"
 see_also:
   - "[[Queries]]"
   - "[[Saved views]]"
-  - "[[Coming from Obsidian]]"
+  - "[[Coming from another Markdown app]]"
 covers:
   - crates/dataview/**
 verified_at: 03022f3fe54b674319fb9655c70d39ef2cd3e49f
@@ -16,7 +16,7 @@ verified_at: 03022f3fe54b674319fb9655c70d39ef2cd3e49f
 ## In short
 
 A `dataview` block in a note shows its answer in the preview: a table, a list or tasks. Lorewright
-reads the queries Obsidian's Dataview plugin does, so a vault that has some keeps working, with
+reads the queries the Dataview plugin does, so a vault that has some keeps working, with
 nothing to install. The note itself is never changed.
 
 ## Details

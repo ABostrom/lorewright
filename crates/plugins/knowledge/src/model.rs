@@ -1,7 +1,7 @@
 //! The knowledge model: claims, their truth, and each holder's stance on them.
 //!
 //! Plain text in a note is true and needs no marking. Only the less common cases are written down,
-//! as callouts with an Obsidian block id, or as their own notes with the `claim` component:
+//! as callouts with a block id (`^like-this`), or as their own notes with the `claim` component:
 //!
 //! ```markdown
 //! > [!claim] Kip chose betrayal freely ^kip-chose
@@ -516,7 +516,7 @@ fn callouts(v: &Vault, note: usize) -> Vec<Claim> {
             }
             i += 1;
         }
-        // Obsidian puts a callout's id on its own line just after it.
+        // A callout's id may be on its own line just after it.
         if id.is_none()
             && let Some(l) = lines.get(i)
             && let (rest, Some(bid)) = block_id(l)

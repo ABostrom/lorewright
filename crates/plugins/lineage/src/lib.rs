@@ -37,7 +37,7 @@ impl Plugin for Lineage {
         vec![
             Command::new(
                 "family",
-                "<note> [--steps N]: a family chart as a ```mermaid block (Obsidian draws it)",
+                "<note> [--steps N]: a family chart as a ```mermaid block (many Markdown apps draw it)",
                 &cmd_family,
             )
             .help(concat!(
@@ -45,7 +45,7 @@ impl Plugin for Lineage {
                 "  <note>      the person the chart is centred on\n",
                 "Options:\n",
                 "  --steps N   how many links out from them to draw (default 3)\n",
-                "Prints a ```mermaid block to paste into a note; Obsidian draws it, and Lorewright with the Diagrams plugin on.\n",
+                "Prints a ```mermaid block to paste into a note; many Markdown apps draw it, and so does Lorewright with the Diagrams plugin on.\n",
                 "Examples:\n",
                 "  lorewright family \"Aldric Vey\"\n",
                 "  lorewright family \"Aldric Vey\" --steps 2"

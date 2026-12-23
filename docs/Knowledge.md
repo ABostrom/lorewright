@@ -123,7 +123,7 @@ The plugin tells the core what to hide through the visibility hook ([Plugins.md]
 the players and the public, a secret claim (a `[!truth]`, or any claim marked `secret:: true`) goes
 whole, and the `key:: value` lines of the rest go, since they say who lies and who is fooled. The
 claim's own words stay. The site, handouts and exports all follow it. `lorewright callouts --css`
-gives `[!truth]`, `[!claim]` and `[!account]` their colours in Obsidian.
+gives `[!truth]`, `[!claim]` and `[!account]` their colours in other Markdown apps.
 
 ## Tools
 

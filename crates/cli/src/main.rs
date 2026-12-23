@@ -419,11 +419,9 @@ enum Cmd {
     )]
     Rules,
     /// The callout types the switched-on plugins give meaning to (`[!truth]`...).
-    #[command(
-        after_help = "Examples:\n  lorewright callouts\n  lorewright callouts --css > .obsidian/snippets/lorewright.css"
-    )]
+    #[command(after_help = "Examples:\n  lorewright callouts\n  lorewright callouts --css > callouts.css")]
     Callouts {
-        /// Print an Obsidian CSS snippet that colours them instead.
+        /// Print a CSS snippet that colours them in other Markdown apps instead.
         #[arg(long)]
         css: bool,
     },
@@ -2303,7 +2301,7 @@ fn cmd_settings(cx: &Ctx, only: Option<&str>, set: &[String], reset: bool) -> Re
 fn cmd_callouts(cx: &Ctx, css: bool) -> Res<ExitCode> {
     let list = lorewright_plugin::callouts();
     if css {
-        print!("{}", lorewright_plugin::obsidian_css(&list));
+        print!("{}", lorewright_plugin::callout_css(&list));
     } else if cx.json {
         let o: Vec<Json> = list
             .iter()

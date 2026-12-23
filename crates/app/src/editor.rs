@@ -646,8 +646,8 @@ impl NoteEditor {
     }
 
     /// Ctrl+Shift+O: pick one of the note's headings and put the cursor on it.
-    /// The selected text becomes a link to a note, as in Logseq, Notion or Obsidian's note
-    /// composer. A short selection on one line names the note: pick it or make it, and the text
+    /// The selected text becomes a link to a note, as other note
+    /// apps do. A short selection on one line names the note: pick it or make it, and the text
     /// turns into `[[Name]]` (or `[[Name|text]]`). A longer selection moves into the new note,
     /// below its title, and leaves `[[Name]]` in its place. The editor stays on this note.
     pub fn note_from_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1589,7 +1589,7 @@ impl NoteEditor {
                         });
                     }
                     let found = lore.update(cx, |l, cx| l.follow(&target, cx));
-                    // A note not written yet: offer to create it, as Obsidian does.
+                    // A note not written yet: offer to create it.
                     if !found && !target.starts_with('#') {
                         let name = target.split(['#', '^', '|']).next().unwrap_or("");
                         let name = name.rsplit('/').next().unwrap_or(name).trim();

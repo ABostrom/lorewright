@@ -37,7 +37,7 @@ package it publishes, for free, so a copy installed from there brings no warning
 
 > Lorewright is a free, open source editor for worldbuilders and game masters. Your notes are plain
 > Markdown files in a folder of your own, so nothing locks them in, and a folder you already use
-> with Obsidian opens as it is.
+> with another Markdown app opens as it is.
 >
 > Tell Lorewright what a note is (a character, a town, a faction, an event) and it gives the note the
 > right fields, keeps links between notes going both ways and points out what doesn't add up.

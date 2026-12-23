@@ -1,6 +1,6 @@
 //! Whiteboard: a free canvas for notes, plain cards, pictures and groups, with arrows between them.
 //!
-//! A board is a `.canvas` file among the notes, in the open format Obsidian uses. [`canvas`] reads and writes
+//! A board is a `.canvas` file among the notes, in the open JSON Canvas format. [`canvas`] reads and writes
 //! it, keeping what it doesn't know; [`files`] finds the boards and keeps their cards on their notes when
 //! those are renamed or moved. [`panel`] is the board to work on, drawn by [`draw`], with [`side`]
 //! beside it, [`block`] is a board inside a note, and [`cli`] is the commands.
@@ -36,7 +36,7 @@ impl Plugin for Whiteboard {
         Info::new(
             ID,
             "Whiteboard",
-            "A free canvas for notes, cards and arrows, kept as .canvas files that Obsidian opens too",
+            "A free canvas for notes, cards and arrows, kept as .canvas files that other apps open too",
             Kind::View,
         )
         .experimental()

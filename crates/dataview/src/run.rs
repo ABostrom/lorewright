@@ -29,7 +29,7 @@ impl World<'_> {
             }
             Source::Path(p) => {
                 let p = p.trim_matches('/').to_lowercase();
-                // Obsidian may have the folder above open, and then says `docs/People`.
+                // Another app may have the folder above open, and then says `docs/People`.
                 let top = self
                     .vault
                     .docs
