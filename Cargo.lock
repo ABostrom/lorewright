@@ -5392,6 +5392,8 @@ name = "lorewright-tasks"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-fields",
+ "lorewright-note-block",
  "lorewright-panel",
  "lorewright-plugin",
  "lorewright-tasks-api",

@@ -241,6 +241,7 @@ fn run_task(cx: &CommandCx, args: &[String]) -> Res {
                     .collect::<Result<_, _>>()?,
                 tags: tag,
                 text: text.as_deref().unwrap_or_default(),
+                given: Vec::new(),
             };
             cx.report_change(&format!("new task: {title}"), |ops| {
                 write::add(ops, &board, &new).map(|_| ())

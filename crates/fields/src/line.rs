@@ -3,6 +3,7 @@
 use lorewright_core::browse;
 use lorewright_core::fm::list_items;
 use lorewright_core::note::Note;
+use lorewright_core::ops::Ops;
 use lorewright_core::types::Schema;
 use lorewright_core::vault::{Target, Vault};
 use lorewright_panel::{Node, badge, input, option, row, text};
@@ -138,6 +139,22 @@ pub fn read(control: &Control, field: &str, said: &str, vault: &Vault) -> Result
     Ok(Said { values, make })
 }
 
+/// Make the notes a new link names ([`Said::make`]), if nothing in this change has yet.
+pub fn make_notes(ops: &mut Ops, control: &Control, names: &[String], near: &str) -> Result<(), String> {
+    let kinds = match control {
+        Control::Link(k) | Control::Links(k) => k.as_slice(),
+        _ => &[],
+    };
+    // Of several kinds it could be, which isn't known: just a note, then.
+    let kinds = if kinds.len() == 1 { kinds } else { &[] };
+    for name in names {
+        if ops.resolve(name).is_err() {
+            ops.create_from(kinds, name, "", vec![], Some(near))?;
+        }
+    }
+    Ok(())
+}
+
 /// The box a field is typed in: what fits is offered under it as one types, and a new note where none
 /// has the name. It answers with `Changed`, and `done` once it is Enter or left.
 ///
@@ -270,13 +287,14 @@ const STANDING: &[(&str, &[&str])] = &[
     (
         "#CF9A32",
         &[
-            "draft", "doing", "waiting", "review", "paused", "missing", "shifting", "wary", "tense",
+            "high", "draft", "doing", "waiting", "review", "paused", "missing", "shifting", "wary", "tense",
             "wounded",
         ],
     ),
     (
         "#D35B4B",
         &[
+            "urgent",
             "dead",
             "deceased",
             "destroyed",
@@ -288,7 +306,12 @@ const STANDING: &[(&str, &[&str])] = &[
             "lost",
         ],
     ),
-    ("muted", &["stub", "idea", "unknown", "none", "neutral", "other"]),
+    (
+        "muted",
+        &[
+            "normal", "low", "stub", "idea", "unknown", "none", "neutral", "other",
+        ],
+    ),
 ];
 
 /// The colours any other value wears, in the order of its set, so that neighbours are told apart on

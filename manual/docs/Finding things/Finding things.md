@@ -13,6 +13,7 @@ pages:
   - "[[Saved views]]"
   - "[[Search]]"
   - "[[Table blocks]]"
+  - "[[Board blocks]]"
   - "[[Tables panel]]"
   - "[[Trace how two notes are linked]]"
   - "[[Browse settings]]"

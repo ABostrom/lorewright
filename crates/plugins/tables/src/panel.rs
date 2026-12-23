@@ -6,8 +6,7 @@
 use std::collections::BTreeSet;
 
 use lorewright_core::browse::{self, Ctx, Mode, Sort, State, label};
-use lorewright_core::ops::Ops;
-use lorewright_core::query::{self, Expr, Op};
+use lorewright_core::query;
 use lorewright_core::views::{Edit, View};
 use lorewright_core::{Note, Vault};
 use lorewright_fields::{self as fields, Control, Row, name_in_link};
@@ -250,31 +249,12 @@ impl Table {
 
     /// What it shows, as a query: for a saved view, and for the panels that take one.
     fn query(&self, cx: &Cx) -> (String, State) {
-        let mut asks = Vec::new();
-        if let Some(name) = self.this.as_ref().map(|t| name_in_link(cx.vault, t)) {
-            let via: Vec<String> = self
-                .spec
-                .via
-                .iter()
-                .map(|f| format!("{f} == \"[[{name}]]\""))
-                .collect();
-            match via.as_slice() {
-                [] => {}
-                [one] => asks.push(one.clone()),
-                many => asks.push(format!("({})", many.join(" || "))),
-            }
-        }
-        if !self.spec.query.is_empty() {
-            asks.push(match asks.is_empty() {
-                true => self.spec.query.clone(),
-                false => format!("({})", self.spec.query),
-            });
-        }
+        let this = self.this.as_ref().map(|t| name_in_link(cx.vault, t));
         let config = browse::Config::default();
         let ctx = Ctx::new(&cx.vault.notes, cx.schema, &config);
         let state = State {
             traits: self.spec.from.clone(),
-            query: asks.join(" && "),
+            query: self.spec.ask(this.as_deref()),
             sort: self.spec.sort.clone(),
             mode: Mode::Table,
             ..Default::default()
@@ -337,7 +317,7 @@ impl Table {
         let shown = label.clone();
         cx.change_here("write", &label, |ops| {
             for (cell, control, read) in &asks {
-                make_notes(ops, control, &read.make, &cell.row)?;
+                fields::make_notes(ops, control, &read.make, &cell.row)?;
                 ops.set(&cell.row, &cell.field, &read.values)?;
             }
             // Last, since a note is found by its path until then.
@@ -359,7 +339,7 @@ impl Table {
         if let (Some(via), Some(this)) = (self.spec.via.first(), &this) {
             given.push((via.clone(), vec![format!("[[{}]]", name_in_link(vault, this))]));
         }
-        given.extend(self.settled());
+        given.extend(self.spec.settled());
         let mut notes = Vec::new();
         for line in lines.iter().filter(|l| l.iter().any(|c| !c.trim().is_empty())) {
             let mut values = given.clone();
@@ -396,7 +376,7 @@ impl Table {
                     this.as_deref(),
                 )?;
                 for (control, names) in &make {
-                    make_notes(ops, control, names, &rel)?;
+                    fields::make_notes(ops, control, names, &rel)?;
                 }
                 for (field, value) in values {
                     ops.set(&rel, &field, &value)?;
@@ -406,29 +386,6 @@ impl Table {
         })?;
         self.undo = Some(label);
         Ok(())
-    }
-
-    /// What every note shown has, by the query: `rank == heir` makes a new one an heir.
-    fn settled(&self) -> Vec<(String, Vec<String>)> {
-        let Ok(q) = query::parse(&self.spec.query) else {
-            return Vec::new();
-        };
-        let all = query::conjuncts(q).into_iter();
-        all.filter_map(|e| match e {
-            Expr::Cmp {
-                field,
-                op: Op::Eq,
-                value,
-                ..
-            } if value.len() == 1
-                && !value[0].is_empty()
-                && !["name", "path", "traits", "body", "links"].contains(&field.as_str()) =>
-            {
-                Some((field, value))
-            }
-            _ => None,
-        })
-        .collect()
     }
 
     fn tell(&mut self, result: Result<(), String>) {
@@ -1160,22 +1117,6 @@ fn plural(word: &str) -> String {
     } else {
         format!("{word}s")
     }
-}
-
-/// Make the notes a new link names, if nothing in this change has yet.
-fn make_notes(ops: &mut Ops, control: &Control, names: &[String], near: &str) -> Result<(), String> {
-    let kinds = match control {
-        Control::Link(k) | Control::Links(k) => k.as_slice(),
-        _ => &[],
-    };
-    // Of several kinds it could be, which isn't known: just a note, then.
-    let kinds = if kinds.len() == 1 { kinds } else { &[] };
-    for name in names {
-        if ops.resolve(name).is_err() {
-            ops.create_from(kinds, name, "", vec![], Some(near))?;
-        }
-    }
-    Ok(())
 }
 
 impl Panel for Table {

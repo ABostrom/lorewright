@@ -26,8 +26,9 @@
 use std::collections::BTreeMap;
 
 use lorewright_core::browse::{self, Ctx, State};
+use lorewright_core::query::{self, Expr, Op};
 use lorewright_core::vault::closest;
-use lorewright_core::{Schema, Vault, query};
+use lorewright_core::{Schema, Vault};
 
 pub use lorewright_core::browse::Sort;
 
@@ -118,6 +119,52 @@ impl Spec {
     /// One of the view's own keys; empty when it isn't given.
     pub fn own(&self, key: &str) -> &str {
         self.own.get(key).map_or("", String::as_str)
+    }
+
+    /// `where` and `via` as one query, for a panel that takes one. `this` is what a link calls the note
+    /// it is in.
+    pub fn ask(&self, this: Option<&str>) -> String {
+        let mut asks = Vec::new();
+        if let Some(name) = this {
+            let via: Vec<String> = (self.via.iter())
+                .map(|f| format!("{f} == \"[[{name}]]\""))
+                .collect();
+            match via.as_slice() {
+                [] => {}
+                [one] => asks.push(one.clone()),
+                many => asks.push(format!("({})", many.join(" || "))),
+            }
+        }
+        if !self.query.is_empty() {
+            asks.push(match asks.is_empty() {
+                true => self.query.clone(),
+                false => format!("({})", self.query),
+            });
+        }
+        asks.join(" && ")
+    }
+
+    /// What every note shown has, by the query: `rank == heir` makes a new one an heir.
+    pub fn settled(&self) -> Vec<(String, Vec<String>)> {
+        let Ok(q) = query::parse(&self.query) else {
+            return Vec::new();
+        };
+        let all = query::conjuncts(q).into_iter();
+        all.filter_map(|e| match e {
+            Expr::Cmp {
+                field,
+                op: Op::Eq,
+                value,
+                ..
+            } if value.len() == 1
+                && !value[0].is_empty()
+                && !["name", "path", "traits", "body", "links"].contains(&field.as_str()) =>
+            {
+                Some((field, value))
+            }
+            _ => None,
+        })
+        .collect()
     }
 
     /// The notes it shows, in order and in groups. `this` is the note it is in.
