@@ -1472,7 +1472,7 @@ impl NoteEditor {
     fn shown(&mut self, body: &str, cx: &mut Context<Self>) -> wikilinks::Shown {
         let screen = RefCell::new(std::mem::take(&mut self.screen));
         let large = RefCell::new(Vec::new());
-        let lore_r = self.lore.read(cx);
+        let (note, lore_r) = (self.note, self.lore.read(cx));
         let shown = wikilinks::shown(
             body,
             &self.folds,
@@ -1491,14 +1491,19 @@ impl NoteEditor {
             },
             &|t| {
                 let v = lore_r.vault.as_ref()?;
-                match v.resolve(t)? {
+                match Lore::led_from(note, v, t)? {
                     lorewright_core::vault::Target::Note(i) => {
                         Some((v.notes[i].stem.clone(), v.notes[i].body.clone()))
                     }
                     _ => None,
                 }
             },
-            &|t| lore_r.vault.as_ref().is_none_or(|v| v.resolve(t).is_some()),
+            &|t| {
+                lore_r
+                    .vault
+                    .as_ref()
+                    .is_none_or(|v| Lore::led_from(note, v, t).is_some())
+            },
         );
         self.screen = screen.into_inner();
         for picture in large.into_inner() {
