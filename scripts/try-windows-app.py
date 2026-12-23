@@ -21,16 +21,19 @@ import sys
 import tempfile
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ctypes.windll.shcore.SetProcessDpiAwareness(2)
 
 import pyautogui  # noqa: E402
-from PIL import Image, ImageDraw, ImageGrab, ImageOps  # noqa: E402
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageGrab, ImageOps  # noqa: E402
 from pywinauto import Desktop  # noqa: E402
 
 pyautogui.FAILSAFE = False
 pyautogui.PAUSE = 0.05
+# Each reading keeps to one core: several run at once, and more would only get in each other's way.
+os.environ["OMP_THREAD_LIMIT"] = "1"
 
 INSTALLED = Path(os.environ["LOCALAPPDATA"]) / "Lorewright"
 APP = INSTALLED / "current" / "Lorewright.exe"
@@ -72,19 +75,29 @@ def tesseract():
     return found or r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 
 
-def words(img, scale, cut):
+def on_orange(img):
+    """Only the words on orange buttons, black on white, which are lost in a reading of the whole screen."""
+    red, _, blue = img.split()
+    orange = ImageChops.subtract(red, blue).point(lambda v: 255 if v > 100 else 0)
+    button = orange.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.MinFilter(9))
+    return Image.composite(red, Image.new("L", img.size, 255), button)
+
+
+def on_dark(img, cut):
     grey = ImageOps.grayscale(img)
     if sum(grey.resize((1, 1)).getdata()) < 128:
         grey = ImageOps.invert(grey)
-    if cut:
-        grey = grey.point(lambda v: 255 if v > cut else 0)
+    return grey.point(lambda v: 255 if v > cut else 0) if cut else grey
+
+
+def words(grey, scale):
     grey = grey.resize((grey.width * scale, grey.height * scale), Image.LANCZOS)
-    file = WORK / "read.png"
-    file.parent.mkdir(parents=True, exist_ok=True)
-    grey.save(file)
-    tsv = subprocess.run(
-        [tesseract(), str(file), "-", "--psm", "11", "tsv"], capture_output=True, text=True, encoding="utf-8"
-    ).stdout
+    with tempfile.TemporaryDirectory() as d:
+        file = Path(d) / "read.png"
+        grey.save(file, compress_level=1)
+        tsv = subprocess.run(
+            [tesseract(), str(file), "-", "--psm", "11", "tsv"], capture_output=True, text=True, encoding="utf-8"
+        ).stdout
     out = []
     for line in tsv.splitlines()[1:]:
         c = line.split("\t")
@@ -118,9 +131,13 @@ def find(phrase, box=None, last=False):
         dx, dy = box[0], box[1]
         img = img.crop((box[0], box[1], min(box[2], img.width), min(box[3], img.height)))
     want = plain(phrase)
-    for scale, cut in ((2, 0), (3, 0), (2, 150), (3, 90)):
+    # Several ways at once, as each misses something; the first that finds it is believed.
+    ways = [(on_dark(img, 0), 2), (on_dark(img, 0), 3), (on_orange(img), 3), (on_dark(img, 150), 2)]
+    with ThreadPoolExecutor() as pool:
+        readings = list(pool.map(lambda way: words(*way), ways))
+    for reading in readings:
         found = []
-        all_ = [w for w in words(img, scale, cut) if plain(w[4])]
+        all_ = [w for w in reading if plain(w[4])]
         for i, first in enumerate(all_):
             text = ""
             for w in all_[i:]:
@@ -309,12 +326,13 @@ def show_log():
 
 def example():
     """The example world, made by the app itself."""
-    at = DOCUMENTS / "Saltreach"
-    for old in DOCUMENTS.glob("*altreach*"):
-        shutil.rmtree(old, ignore_errors=True)
+    at = DOCUMENTS / "Lorewright Example"
+    shutil.rmtree(at, ignore_errors=True)
     start()
-    press("example world")
-    return until("no example world", lambda: next(iter(DOCUMENTS.glob("*altreach*")), None))
+    press("Try the example world")
+    until("no example world", lambda: (at / "Index.md").is_file())
+    time.sleep(2)
+    return at
 
 
 # ---- Parts --------------------------------------------------------------------------------------
@@ -356,7 +374,7 @@ def part_new_vault():
     file_window(home, "new-vault-picker")
     time.sleep(2)
     shot("new-vault-set-up")
-    press("Set it up", 8) if find("Set it up") else press("Set up", last=True)
+    press("Set up the vault")
     time.sleep(2)
     shot("new-vault-first-note")
     print(sorted(str(p.relative_to(home)) for p in home.rglob("*")))
@@ -376,7 +394,6 @@ def part_pictures():
     def came(n):
         return lambda: len(set((vault / "images").rglob("*")) - before) >= n
 
-    keys("ctrl", "end") if False else None
     pyautogui.click(900, 600)
     keys("ctrl", "end")
     pyautogui.press("enter")
@@ -483,7 +500,7 @@ def part_import():
     command("Import from another")
     shot("import-window")
     press("Word")
-    press("Choose a file") if find("Choose a file") else press("Choose file")
+    press("Choose a file")
     file_window(away / "The Lamp Road.docx", "import-file-picker")
     see("Lamp Road")
     shot("import-preview")
@@ -494,7 +511,7 @@ def part_import():
 
     command("Import from another")
     press("Markdown files")
-    press("Choose a folder") if find("Choose a folder") else press("Choose folder")
+    press("Choose a folder")
     file_window(away / "Harbours")
     see("Saltmere")
     shot("import-folder-preview")
@@ -509,7 +526,7 @@ def part_import():
 
 def part_browse():
     """Install a plugin from the Plugins page's Browse tab, use it, and remove it."""
-    example()
+    vault = example()
     time.sleep(3)
     keys("ctrl", "shift", "x")
     time.sleep(2)
@@ -528,7 +545,7 @@ def part_browse():
     see("is installed", 180)
     time.sleep(2)
     shot("browse-installed")
-    cli(next(DOCUMENTS.glob("*altreach*")), "plugins")
+    cli(vault, "plugins")
 
 
 def part_plugins():
@@ -636,8 +653,12 @@ def part_plugins():
 
 def part_update():
     """2.0.0, as a newcomer has it now, finds the newest build and restarts into it."""
-    vault = example()
-    time.sleep(3)
+    vault = DOCUMENTS / "Old vault"
+    shutil.rmtree(vault, ignore_errors=True)
+    vault.mkdir(parents=True)
+    cli(vault, "init")
+    cli(vault, "new", "character", "Mira Vey")
+    start(vault)
     shot("old-version")
     r = subprocess.run([str(CLI), "--version"], capture_output=True, text=True)
     print("version before:", r.stdout.strip())
