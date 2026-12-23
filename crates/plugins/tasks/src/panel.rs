@@ -4,18 +4,25 @@
 use std::ops::Range;
 
 use lorewright_core::query;
+use lorewright_fields::colour_of;
+use lorewright_note_block::Spec;
 use lorewright_panel::{
     Cx, Dock, Event, Node, Panel, PanelSpec, Props, Saved, Slot, Takes, Value, badge, button, card, choice,
     column, divider, icon, icon_button, input, item, note, nothing, option, row, scroll, select, space, text,
 };
 use serde::{Deserialize, Serialize};
 
+use crate::block::{self, InNote, LANG};
 use crate::board::{Board, Card, PRIORITIES, day, due_first};
+use crate::card::Draft;
 use crate::write::{self, New, Spot};
 use crate::{card as opened, named, names, title_case};
 
 /// How many cards of what is done a board shows; the list has them all.
 const DONE_SHOWN: usize = 15;
+
+/// The same in a note, where a board should stay small.
+const DONE_IN_NOTE: usize = 5;
 
 /// Whose tasks to show, in the menu: nobody's yet. (A person can't be called this.)
 const NOBODY: &str = "-";
@@ -26,12 +33,15 @@ pub fn spec() -> PanelSpec {
             // What another version wrote is no reason not to open.
             kept: serde_json::from_str(&saved.own).unwrap_or_default(),
             query: saved.shared.text("query").unwrap_or_default().into(),
+            block: (saved.shared.text("block"))
+                .map(|text| InNote::new(text, saved.shared.text("note").map(String::from))),
             ..Default::default()
         })
     })
     .tip("What there is to do, on a board of cards")
     .icon("square-kanban")
     .slots(vec![Slot::new("Everything", Dock::Centre).order(3)])
+    .block(LANG)
     .takes(Takes::new("on the task board", "The tasks among them, as cards"))
 }
 
@@ -50,10 +60,14 @@ struct Kept {
 
 #[derive(Default)]
 struct BoardPanel {
+    /// What it shows, for a board inside a note.
+    block: Option<InNote>,
     kept: Kept,
     query: String,
     /// The card that is open, by path.
     open: Option<String>,
+    /// What is being typed in one of its fields.
+    draft: Option<Draft>,
     /// The column a card is being added to, and the name that couldn't be used, with why.
     adding: Option<usize>,
     refused: Option<(String, String)>,
@@ -72,13 +86,11 @@ const HEADS: [(&str, &str, f32); 6] = [
     ("waits", "Waits for", 0.),
 ];
 
-/// The colour a priority wears, for those that stand out.
-pub fn priority_colour(priority: &str) -> Option<&'static str> {
-    match priority {
-        "urgent" => Some("danger"),
-        "high" => Some("warning"),
-        _ => None,
-    }
+/// The colour a priority wears, for those that stand out: the same as in a table.
+fn priority_colour(priority: &str) -> Option<&'static str> {
+    ["urgent", "high"]
+        .contains(&priority)
+        .then(|| colour_of(&[], priority))
 }
 
 /// A tag's colour: any will do, as long as it is always the same.
@@ -144,6 +156,9 @@ fn moves(board: &Board, card: &Card) -> Vec<Node> {
 impl BoardPanel {
     /// The cards to show, in the board's order, or why the query isn't one.
     fn shown<'b>(&self, board: &'b Board, cx: &Cx) -> Result<Vec<&'b Card>, String> {
+        if let Some(block) = &self.block {
+            return block.cards(board, cx.vault, cx.schema);
+        }
         let query = match self.query.trim() {
             "" => None,
             q => Some(query::parse(q)?),
@@ -188,6 +203,12 @@ impl BoardPanel {
                 .maybe("error", wrong.cloned())
                 .prop("min-width", 160)
                 .grow(),
+            icon_button(
+                "for-note",
+                "copy",
+                "Copy this board as a block to paste in a note",
+            )
+            .small(),
             button("new", "New task").small().style("primary").icon("plus"),
         ])
         .prop("wrap", true)
@@ -195,9 +216,59 @@ impl BoardPanel {
         .prop("pad-y", 8)
     }
 
+    /// The line over a board in a note.
+    fn caption(&self, block: &InNote, cards: &[&Card]) -> Node {
+        let title = match block.spec.title.as_str() {
+            "" => "Tasks",
+            t => t,
+        };
+        let open = cards.iter().filter(|c| !c.task.done).count();
+        row([
+            text(title).style("strong").prop("lines", 1),
+            text(format!("{open} open")).small().muted().grow(),
+            button("tab", "Open as tab")
+                .icon("arrow-up-right")
+                .style("ghost")
+                .small(),
+        ])
+        .gap(8.)
+        .prop("pad-x", 10)
+        .prop("pad-y", 5)
+    }
+
+    /// A board inside a note: the columns it asks for, as tall as their cards.
+    fn in_note(&self, block: &InNote, board: &Board, cx: &Cx) -> Node {
+        let read = (self.shown(board, cx)).and_then(|cards| Ok((cards, block.columns(board)?)));
+        let (cards, columns) = match read {
+            Ok(read) => read,
+            Err(why) => {
+                return text(format!("This board can't be shown: {why}"))
+                    .colour("warning")
+                    .pad(12.);
+            }
+        };
+        let columns = columns.into_iter().map(|at| {
+            let here: Vec<&Card> = cards.iter().copied().filter(|c| c.column == at).collect();
+            self.column(board, at, &here)
+        });
+        let columns = row(columns).align("stretch").gap(10.).pad(10.);
+        column([
+            self.caption(block, &cards),
+            divider(),
+            scroll("board", [columns]).prop("axis", "x"),
+        ])
+        .gap(0.)
+        .prop("border", "border")
+        .prop("rounded", 6)
+    }
+
     fn column(&self, board: &Board, at: usize, cards: &[&Card]) -> Node {
         let done = at == board.last();
-        let shown = if done { DONE_SHOWN } else { usize::MAX };
+        let shown = match done {
+            true if self.block.is_some() => DONE_IN_NOTE,
+            true => DONE_SHOWN,
+            false => usize::MAX,
+        };
         let head = row([
             text(&board.columns[at]).style("strong").prop("lines", 1),
             space().grow(),
@@ -206,9 +277,11 @@ impl BoardPanel {
         .prop("pad-x", 4);
         let more = cards.len().saturating_sub(shown);
         let more = (more > 0).then(|| {
-            button("all-done", format!("{more} more in the list"))
-                .style("link")
-                .small()
+            let (key, whole) = match self.block {
+                Some(_) => ("tab", "on the board"),
+                None => ("all-done", "in the list"),
+            };
+            button(key, format!("{more} more {whole}")).style("link").small()
         });
         let faces = cards.iter().take(shown).map(|c| self.face(board, c));
         let stack = scroll(&format!("cards:{at}"), faces.chain(more))
@@ -343,6 +416,13 @@ impl BoardPanel {
             title: name,
             column,
             owner,
+            given: match &self.block {
+                Some(block) => block.given(cx.vault),
+                None => block::settled(&Spec {
+                    query: self.query.trim().into(),
+                    ..Default::default()
+                }),
+            },
             ..Default::default()
         };
         let board = Board::read(cx.vault, cx.schema);
@@ -362,7 +442,10 @@ impl BoardPanel {
             (Some(("card", to)), _) if to == what => return,
             (Some(("card", to)), Some(moved)) => {
                 let Some(under) = board.card(to) else { return };
-                shift(cx, &board, moved, under.column, Spot::Above(to))
+                // One in an order of its own goes where that puts it.
+                let sorted = self.block.as_ref().is_some_and(|b| b.spec.sort.is_some());
+                let spot = if sorted { Spot::Usual } else { Spot::Above(to) };
+                shift(cx, &board, moved, under.column, spot)
             }
             // A page dropped on a card: the task is about it.
             (Some(("card", to)), None) => opened::link(cx, to, "about", what),
@@ -390,7 +473,19 @@ impl BoardPanel {
                 self.kept.list = true;
                 (self.kept.sort, self.kept.descending) = ("status".into(), true);
             }
-            ("card", note) => self.open = Some(note.into()),
+            ("tab", _) => {
+                if let Some(block) = &self.block {
+                    cx.hand("tasks.board", block.query(cx.vault));
+                }
+            }
+            ("for-note", _) => {
+                let spec = Spec {
+                    query: self.asked(),
+                    ..Default::default()
+                };
+                cx.copy(format!("```{LANG}\n{}```\n", spec.text()));
+            }
+            ("card", note) => (self.open, self.draft) = (Some(note.into()), None),
             ("sort", field) => {
                 self.kept.descending = self.kept.sort == field && !self.kept.descending;
                 self.kept.sort = field.into();
@@ -404,7 +499,20 @@ impl BoardPanel {
         }
     }
 
-    fn changed(&mut self, key: &str, value: Value, cx: &mut Cx) {
+    /// What the bar narrows the board to, as one query.
+    fn asked(&self) -> String {
+        let query = self.query.trim();
+        let whose = match self.kept.owner.as_str() {
+            "" | NOBODY => return query.into(),
+            who => format!("owner == \"{who}\""),
+        };
+        match query {
+            "" => whose,
+            q => format!("({q}) && {whose}"),
+        }
+    }
+
+    fn changed(&mut self, key: &str, value: Value, done: bool, cx: &mut Cx) {
         let words = match &value {
             Value::Text(t) => t.as_str(),
             _ => "",
@@ -420,7 +528,7 @@ impl BoardPanel {
             }
             ("menu", note) => {
                 if words == "open-card" {
-                    self.open = Some(note.into());
+                    (self.open, self.draft) = (Some(note.into()), None);
                 } else {
                     pick(note, words, cx);
                 }
@@ -430,6 +538,7 @@ impl BoardPanel {
                     pick(&note, words, cx);
                 }
             }
+            ("field", rest) => self.draft = opened::typed(rest, words, done, cx),
             _ => opened::changed(key, &value, cx),
         }
     }
@@ -496,6 +605,12 @@ pub fn shift(cx: &mut Cx, board: &Board, card: &Card, to: usize, spot: Spot) -> 
 impl Panel for BoardPanel {
     fn view(&mut self, cx: &Cx) -> Node {
         let board = Board::read(cx.vault, cx.schema);
+        // A card that was deleted shuts.
+        let open = self.open.as_ref().and_then(|n| board.card(n));
+        let open = open.map(|c| opened::view(cx, &board, c, self.draft.as_ref()));
+        if let Some(block) = &self.block {
+            return column([self.in_note(block, &board, cx)].into_iter().chain(open));
+        }
         let (cards, wrong) = match self.shown(&board, cx) {
             Ok(cards) => (cards, None),
             // A query being put right leaves the board as it is.
@@ -520,9 +635,6 @@ impl Panel for BoardPanel {
             .prop("axis", "x")
             .grow()
         };
-        // A card that was deleted shuts.
-        let open = self.open.as_ref().and_then(|n| board.card(n));
-        let open = open.map(|c| opened::view(cx, &board, c));
         column([bar, body].into_iter().chain(open))
             .gap(0.)
             .grow()
@@ -536,19 +648,15 @@ impl Panel for BoardPanel {
         some.filter_map(|n| board.card(n))
             .map(|c| {
                 let t = &c.task;
-                let priority = cell(&title_case(&t.priority));
-                let priority = match priority_colour(&t.priority).filter(|_| !t.done) {
-                    Some(hue) => priority.colour(hue),
-                    None => priority.muted(),
-                };
+                let label = |t: &str, hue: &str| row([badge(t).colour(hue)]);
                 let when = cell(&day(&t.due)).colour(if c.late() { "danger" } else { "text" });
                 let name = cell(&t.name).when(t.done, Node::muted);
                 item(
                     format!("row:{}", t.note),
                     [
                         name,
-                        cell(&t.status),
-                        priority,
+                        label(&t.status, colour_of(&board.columns, &t.status)),
+                        label(&title_case(&t.priority), colour_of(&[], &t.priority)),
                         cell(&t.owner),
                         when,
                         cell(&names(&t.about)),
@@ -569,9 +677,11 @@ impl Panel for BoardPanel {
     fn event(&mut self, event: Event, cx: &mut Cx) {
         match event {
             Event::Clicked(click) => self.clicked(&click.key, cx),
-            Event::Changed { key, value, .. } => self.changed(&key, value, cx),
+            Event::Changed { key, value, done, .. } => self.changed(&key, value, done, cx),
             Event::Selected { keys, .. } => self.chosen = keys,
-            Event::Opened { row, .. } => self.open = row.strip_prefix("row:").map(String::from),
+            Event::Opened { row, .. } => {
+                (self.open, self.draft) = (row.strip_prefix("row:").map(String::from), None);
+            }
             Event::Dropped(drop) => {
                 for what in drop.items.iter().filter_map(|i| i.strip_prefix("note:")).take(1) {
                     self.dropped(&drop.key, what, cx);

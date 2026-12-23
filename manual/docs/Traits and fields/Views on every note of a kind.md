@@ -7,6 +7,7 @@ audience: writer
 uses:
   - "[[Types folder]]"
   - "[[Table blocks]]"
+  - "[[Board blocks]]"
   - "[[Dataview queries]]"
 covers:
   - crates/core/src/types.rs
@@ -42,7 +43,8 @@ In a vault from before, add the ones you like as below. The files a new one gets
    its text. Nothing is written in the notes.
 
 2. **Add as many as are useful.** Each has a title, and beside it what it is: `table`
-   ([[Table blocks]]) or `dataview` ([[Dataview queries]]), where `this` is the note it is shown on:
+   ([[Table blocks]]), `board` ([[Board blocks]]) or `dataview` ([[Dataview queries]]), where `this` is the
+   note it is shown on:
 
    ```toml
    [[views]]
@@ -69,4 +71,4 @@ note that already links back to the house.
 
 ## What next
 
-[[Table blocks]] has everything a table can say.
+[[Table blocks]] has everything a table can say, and [[Board blocks]] everything a board can.
