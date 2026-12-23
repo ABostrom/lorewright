@@ -88,7 +88,7 @@ fn for_all(world: &World, rows: &[Row], e: &Expr) -> Res<Vec<Value>> {
 
 pub fn run(q: &Query, world: &World) -> Res<String> {
     let mut rows: Vec<Row> = Vec::new();
-    for i in world.by_path() {
+    for &i in world.by_path() {
         if !q.source.as_ref().is_none_or(|s| world.in_source(s, i)) {
             continue;
         }

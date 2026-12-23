@@ -48,14 +48,23 @@ pub fn quote(v: &str) -> String {
 fn is_plain(v: &str) -> bool {
     let whole = |v: &str| v.parse::<i64>().is_ok_and(|n| n.to_string() == v);
     let number = whole(v) || (v.contains('.') && v.parse::<f64>().is_ok_and(|n| n.to_string() == v));
-    let date = || {
-        let parts: Vec<&str> = v.split('-').collect();
-        let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
-        let upto = |s: &str, most: u32| s.parse::<u32>().is_ok_and(|n| (1..=most).contains(&n));
-        let [y, m, d] = parts[..] else { return false };
-        digits(y, 4) && digits(m, 2) && digits(d, 2) && upto(m, 12) && upto(d, 31)
-    };
-    matches!(v, "true" | "false") || number || date()
+    matches!(v, "true" | "false") || number || is_day(v)
+}
+
+/// Whether a value is a day as `2026-12-23`, with no time.
+pub fn is_day(v: &str) -> bool {
+    let parts: Vec<&str> = v.split('-').collect();
+    let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
+    let upto = |s: &str, most: u32| s.parse::<u32>().is_ok_and(|n| (1..=most).contains(&n));
+    let [y, m, d] = parts[..] else { return false };
+    digits(y, 4) && digits(m, 2) && digits(d, 2) && upto(m, 12) && upto(d, 31)
+}
+
+/// Whether today's date may go in a field that holds `v`: one with a day in it, or nothing yet. A day with
+/// a time (`2024-10-23T17:47`), or one written out in words, is kept by something else in its own way.
+pub fn takes_day(v: &str) -> bool {
+    let v = scalar(v.trim());
+    v.is_empty() || is_day(v)
 }
 
 /// What follows the dash of a list's item: `- town`. A dash with no space after it is part of what it

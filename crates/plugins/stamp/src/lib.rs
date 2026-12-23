@@ -47,8 +47,8 @@ fn stamp(cx: &HookCx, text: &mut String) -> Result<(), String> {
     Ok(())
 }
 
-/// `text` with its frontmatter's `field:` set to `today`; None when it has no such line or it
-/// already says today.
+/// `text` with its frontmatter's `field:` set to `today`; None when it has no such line, it already
+/// says today, or what it says is no plain day (a day with a time, say).
 pub fn with_date(text: &str, field: &str, today: &str) -> Option<String> {
     let key = format!("{field}:");
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -66,7 +66,7 @@ pub fn with_date(text: &str, field: &str, today: &str) -> Option<String> {
         match line.strip_prefix(key.as_str()) {
             Some(v) if !changed => {
                 let v = v.trim().trim_matches(['\'', '"']);
-                if v == today {
+                if v == today || !lorewright_core::fm::takes_day(v) {
                     return None;
                 }
                 out.push_str(&format!("{key} {today}"));
@@ -96,6 +96,12 @@ mod tests {
         assert_eq!(
             with_date("---\nstatus: draft\n---\nBody\n", "updated", "2026-12-21"),
             None
+        );
+        let timed = "---\nupdated: 2024-10-23T17:47\n---\n";
+        assert_eq!(
+            with_date(timed, "updated", "2026-12-21"),
+            None,
+            "kept by something else"
         );
         assert_eq!(with_date("No frontmatter\n", "updated", "2026-12-21"), None);
         assert_eq!(

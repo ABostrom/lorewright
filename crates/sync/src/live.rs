@@ -174,8 +174,7 @@ pub fn still_as_written(root: &Path) -> BTreeSet<String> {
     let Ok(journal) = Journal::for_vault(root) else {
         return BTreeSet::new();
     };
-    let docs = root.join("docs");
-    let docs = if docs.is_dir() { docs } else { root.to_path_buf() };
+    let docs = lorewright_core::vault::docs_of(root);
     let mut newest: BTreeMap<String, Option<String>> = BTreeMap::new();
     for e in journal.entries() {
         for ed in e.edits {

@@ -1914,9 +1914,19 @@ fn mentions_of(
         i,
         if first { usize::MAX } else { limit },
     );
-    if !first {
-        return all;
+    match first {
+        true => first_in_each(vault, all, i, limit),
+        false => all,
     }
+}
+
+/// The first mention of note `i` in each note that doesn't link it anywhere yet.
+fn first_in_each(
+    vault: &lorewright_core::Vault,
+    all: Vec<lorewright_core::search::Mention>,
+    i: usize,
+    limit: usize,
+) -> Vec<lorewright_core::search::Mention> {
     // Linking by habit is for names, so "map" or "nature" in lower case is left alone.
     let all: Vec<_> = all
         .into_iter()
@@ -1938,10 +1948,15 @@ fn mentions_of(
 
 fn cmd_mentions_all(cx: &Ctx, first: bool, limit: usize, only_names: bool) -> Res<ExitCode> {
     let v = &cx.vault;
-    let names = lorewright_core::search::AllNames::of(v);
-    let mut rows: Vec<(usize, usize, usize)> = (0..v.notes.len())
-        .filter_map(|i| {
-            let found: Vec<_> = mentions_of(v, &names, i, first, usize::MAX)
+    let every = lorewright_core::search::all_unlinked_mentions(v);
+    let mut rows: Vec<(usize, usize, usize)> = (every.into_iter().enumerate())
+        .filter_map(|(i, all)| {
+            let all = if first {
+                first_in_each(v, all, i, usize::MAX)
+            } else {
+                all
+            };
+            let found: Vec<_> = all
                 .into_iter()
                 .filter(|m| m.said.chars().next().is_some_and(char::is_uppercase))
                 .collect();
