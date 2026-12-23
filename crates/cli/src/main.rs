@@ -23,7 +23,8 @@ use part::Part;
 
 use clap::{Parser, Subcommand};
 use lorewright_core::fm::list_items;
-use lorewright_core::note::{Note, links};
+use lorewright_core::mdlink::md_links;
+use lorewright_core::note::{Note, links, wikilinks};
 use lorewright_core::ops::Ops;
 use lorewright_core::vault::Target;
 use lorewright_core::{Finding, Gate, Journal, Schema, Vault, check};
@@ -1763,9 +1764,14 @@ fn cmd_context(cx: &Ctx, name: &str) -> Res<ExitCode> {
     let i = cx.vault.index_of(&n.rel).ok_or("note vanished")?;
     let mut out_links: Vec<String> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
-    for t in links(&n.body) {
+    let named = wikilinks(&n.body).into_iter().map(|t| (cx.vault.resolve(&t), t));
+    let md = md_links(&n.body).into_iter();
+    let md = md.map(|l| (cx.vault.led_to(i, &l).map(Target::Note), l.name));
+    let there: Vec<_> = named.chain(md.filter(|(to, _)| to.is_some())).collect();
+    let not = cx.vault.unwritten(n).into_iter().map(|t| (None, t));
+    for (to, t) in there.into_iter().filter(|(to, _)| to.is_some()).chain(not) {
         // A path-style link (`[[Races/Korrin/Lowkin/Lowkin]]`) is listed by the note's name.
-        let (t, list) = match cx.vault.resolve(&t) {
+        let (t, list) = match to {
             Some(Target::Note(j)) => (cx.vault.notes[j].stem.clone(), &mut out_links),
             Some(_) => (t, &mut out_links),
             None => (t, &mut missing),

@@ -34,8 +34,11 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 - **Hover** a link for a preview card ([[Hover previews]]); **Ctrl click** opens it in a new tab.
 - **Renaming** a note rewrites every link to it, keeping display text and anchors
   ([[Rename and move notes]]).
-- **Markdown links** to a note's file (`[the ford](../Places/Ashwick.md#history)`) are links too, by
-  the file's name. `lorewright import markdown --opt wikilinks=yes` turns them into `[[links]]`.
+- **Markdown links** to a note's file (`[the ford](../Places/Ashwick.md#history)`) are links too, with
+  or without the `.md` (`[the ford](Ashwick)`; a space is `%20`, or put the path in `<...>`). A bare name
+  finds the note wherever it lives, but a path has to be right: a link to a folder the note isn't in leads
+  nowhere, and [[Broken link in the text|the checker]] says where the note is. `lorewright import markdown --opt wikilinks=yes` turns them
+  into `[[links]]`. Web addresses, and links to pictures and other files, aren't links between notes.
 - A link to a **heading that isn't there** is a warning ([[Broken link to a heading]]).
 - Links in frontmatter fields are links like any other: the graph, the checker and "linked from"
   all see them.

@@ -373,3 +373,50 @@ fn how_far_apart_two_notes_are() {
             .is_empty()
     );
 }
+
+/// The real `Mill.md` next to a note named `Mill.md` (`Mill.md.md`), and Markdown links as Obsidian has them.
+#[test]
+fn markdown_links_lead_where_obsidian_says() {
+    let v = Vault::new();
+    v.put("docs/Hills/Three Oaks.md", "Trees.\n");
+    v.put("docs/Mill.md", "The mill.\n");
+    v.put("docs/Mill.md.md", "Notes on the file.\n");
+    v.put(
+        "docs/Roads.md",
+        "[a](Stoke) [b](Hills/Three%20Oaks) [c](<Three Oaks>) [d](Mill.md) [e](https://x.org/Ashford) [f](Ashford.png)\n",
+    );
+    v.put(
+        "docs/Low/Wrong.md",
+        "[a](../Vales/Three%20Oaks.md) and [b](Vales/Millford)\n",
+    );
+    assert_eq!(v.lines(&["refs", "Stoke", "--names"]), ["Roads"]);
+    assert_eq!(v.lines(&["refs", "Three Oaks", "--names"]), ["Roads"]);
+    assert_eq!(v.lines(&["refs", "Mill", "--names"]), ["Roads"]);
+    assert_eq!(v.lines(&["chains", "Roads", "Ashford", "--count"]), ["none"]);
+    let missing = v.lines(&["missing", "--names"]);
+    assert_eq!(
+        missing,
+        [
+            "../Vales/Three Oaks",
+            "Aldric Vey",
+            "The Old Weir",
+            "Vales/Millford"
+        ]
+    );
+    let check = String::from_utf8(v.run(&["check"]).stdout).unwrap();
+    assert!(
+        check.contains("../Vales/Three Oaks: no note there (is it Hills/Three Oaks.md?)"),
+        "{check}"
+    );
+
+    v.says(&["rename", "Three Oaks", "Four Oaks", "--force"]);
+    v.says(&["move", "Stoke", "Hills", "--force"]);
+    let read = |rel: &str| std::fs::read_to_string(v.0.path().join(rel)).unwrap();
+    assert!(
+        read("docs/Roads.md")
+            .starts_with("[a](Hills/Stoke) [b](Hills/Four%20Oaks) [c](<Four Oaks>) [d](Mill.md)"),
+        "{}",
+        read("docs/Roads.md")
+    );
+    assert!(read("docs/Low/Wrong.md").contains("(../Vales/Three%20Oaks.md)"));
+}
