@@ -27,7 +27,7 @@ from lwbench.tasks import FAMILIES, LEVEL  # noqa: E402
 
 LW = "lorewright-text"
 KEYS = {"saved-script": "saved", "one-off": "one", "grep": "grep", "naive-grep": "naive", "talon": "talon", "lorewright": "json"}
-REVISED = {"saved-script-links": "saved script, links fixed", "saved-script-full": "saved script, all fixed",
+REVISED = {"saved-script-links": "saved script, links fixed", "saved-script-full": "saved script, links, fields and phrases fixed",
            "one-off-revised": "one-off script, fields fixed"}
 # How the hard set's traps are grouped in the paper: (group, the traps in it).
 NONE = ["nothing to find", "no such note", "no match", "no route", "phrase: the words, apart", "field: empty"]
@@ -261,6 +261,8 @@ def build(res: Path, author: str):
     failed = lambda a: {trap for trap in traps if not any(x["f1"] == 1 for x in of(a, lambda x: x["trap"] == trap))}
     for a in harms:
         v[f"equal_{'lw' if a == LW else KEYS[a]}"] = f"{equal(a):.0%}"
+    for a in ("saved-script", "saved-script-links"):
+        v["loops_" + a.split("-")[-1].replace("script", "saved")] = f"{share(of(a, lambda x: group(x['trap']) == 'loops, long routes and several steps')):.0%}"
     v["cleared_links"] = str(len(failed("saved-script") - failed("saved-script-links")))
     exact = lambda a: {(x["dataset"], x["id"]) for x in of(a) if x["f1"] == 1}
     v["grep_beats_lw"] = num(len(exact("grep") - exact(LW)))
