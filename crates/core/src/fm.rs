@@ -33,11 +33,58 @@ pub fn quote(v: &str) -> String {
             "yes" | "no" | "true" | "false" | "null" | "~" | "on" | "off"
         )
         || v.chars().all(|c| c.is_ascii_digit() || c == '-' || c == '.');
-    if risky {
+    if risky && !is_plain(v) {
         format!("'{}'", v.replace('\'', "''"))
     } else {
         v.to_string()
     }
+}
+
+/// Whether a value is a number, a yes or no, or a date just as YAML writes one. In quotes it would be
+/// text, and Obsidian would show a number, a checkbox or a date as words. `007` and `1.10` would come
+/// back from YAML as something else, so those are text.
+fn is_plain(v: &str) -> bool {
+    let whole = |v: &str| v.parse::<i64>().is_ok_and(|n| n.to_string() == v);
+    let number = whole(v) || (v.contains('.') && v.parse::<f64>().is_ok_and(|n| n.to_string() == v));
+    let date = || {
+        let parts: Vec<&str> = v.split('-').collect();
+        let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
+        let upto = |s: &str, most: u32| s.parse::<u32>().is_ok_and(|n| (1..=most).contains(&n));
+        let [y, m, d] = parts[..] else { return false };
+        digits(y, 4) && digits(m, 2) && digits(d, 2) && upto(m, 12) && upto(d, 31)
+    };
+    matches!(v, "true" | "false") || number || date()
+}
+
+/// What follows the dash of a list's item: `- town`. A dash with no space after it is part of what it
+/// stands in, as in `-5`.
+pub fn bullet(line: &str) -> Option<&str> {
+    let rest = line.trim().strip_prefix('-')?;
+    (rest.is_empty() || rest.starts_with([' ', '\t'])).then(|| rest.trim())
+}
+
+/// Whether a field's raw text is a list, inline or a line an item, and not one value.
+pub fn is_list(raw: &str) -> bool {
+    let raw = raw.trim();
+    (raw.starts_with('[') && !raw.starts_with("[[")) || raw.contains('\n') || bullet(raw).is_some()
+}
+
+/// The fields inside a field, each with its raw text: `address:` over `  city: Leeds`.
+pub fn nested(raw: &str) -> Vec<(String, String)> {
+    // On the line of the field itself stands a value, if anything.
+    let Some(under) = raw.trim_start_matches([' ', '\t']).strip_prefix('\n') else {
+        return Vec::new();
+    };
+    let depth = |l: &str| l.len() - l.trim_start().len();
+    let lines = || under.lines().filter(|l| !l.trim().is_empty());
+    let Some(first) = lines().next().map(depth).filter(|d| *d > 0) else {
+        return Vec::new();
+    };
+    let text: Vec<&str> = lines().map(|l| &l[first.min(depth(l))..]).collect();
+    if bullet(text[0]).is_some() {
+        return Vec::new();
+    }
+    crate::note::parse_meta(&text.join("\n"))
 }
 
 /// `Name` or `[[Name]]` or `[[Name|shown]]` → `[[Name]]`-style link text (keeps a display part).
@@ -97,14 +144,26 @@ pub fn list_items(raw: &str) -> Vec<String> {
             .filter(|s| !s.is_empty())
             .collect();
     }
-    if raw.contains('\n') || raw.starts_with('-') {
-        return raw
-            .lines()
-            .map(|l| l.trim())
-            .filter_map(|l| l.strip_prefix('-'))
-            .map(|l| scalar(l.trim()).to_string())
+    if let Some((mark, text)) = raw.split_once('\n')
+        && mark.starts_with(['|', '>'])
+    {
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        return vec![lines.join(if mark.starts_with('>') { " " } else { "\n" })];
+    }
+    if raw.contains('\n') || bullet(raw).is_some() {
+        let items: Vec<String> = (raw.lines().filter_map(bullet))
+            .map(|l| scalar(l).to_string())
             .filter(|s| !s.is_empty())
             .collect();
+        if raw.lines().any(|l| bullet(l).is_some()) {
+            return items;
+        }
+        // Fields inside the field, a line each; or one value that runs on.
+        let lines = || raw.lines().map(str::trim).filter(|l| !l.is_empty());
+        if lines().next().is_some_and(|l| crate::note::key_line(l).is_some()) {
+            return lines().map(str::to_string).collect();
+        }
+        return vec![scalar(&lines().collect::<Vec<_>>().join(" ")).to_string()];
     }
     vec![scalar(raw).to_string()]
 }
@@ -235,12 +294,36 @@ fn crlf(text: &str) -> bool {
     text.contains("\r\n")
 }
 
-/// An edit written for `\n` line ends, on text that may have CRLF ones: they come back as they were.
+/// An edit written for `\n` line ends, on text that may have CRLF ones: they come back as they were,
+/// line by line where the text has both.
 fn keeping_line_ends(text: &str, edit: impl Fn(&str) -> String) -> String {
     if !crlf(text) {
         return edit(text);
     }
-    edit(&text.replace("\r\n", "\n")).replace('\n', "\r\n")
+    let plain = text.replace("\r\n", "\n");
+    let new = edit(&plain);
+    let (was, now): (Vec<&str>, Vec<&str>) = (plain.split('\n').collect(), new.split('\n').collect());
+    let ends: Vec<&str> = (text
+        .split('\n')
+        .map(|l| if l.ends_with('\r') { "\r\n" } else { "\n" }))
+    .collect();
+    let same = was.iter().zip(&now).take_while(|(a, b)| a == b).count();
+    let after = was[same..].iter().rev().zip(now[same..].iter().rev());
+    let after = after.take_while(|(a, b)| a == b).count();
+    let mut out = String::with_capacity(text.len() + 16);
+    for (i, line) in now.iter().enumerate() {
+        out.push_str(line);
+        if i + 1 == now.len() {
+            break;
+        }
+        // Changed lines end as the first line does.
+        out.push_str(match i {
+            i if i < same => ends[i],
+            i if i + after >= now.len() => ends[i + was.len() - now.len()],
+            _ => ends[0],
+        });
+    }
+    out
 }
 
 /// The raw value of `key`, if the note has it.
@@ -284,6 +367,14 @@ fn set_lf(text: &str, key: &str, value: &Value) -> String {
     let mut lines: Vec<String> = fm.split('\n').map(str::to_string).collect();
     match field_spans(fm).into_iter().find(|(k, _, _)| k == key) {
         Some((_, a, b)) => {
+            // What was in quotes stays in them: `created: '2023-01-01'` is how that note writes dates.
+            let had = lines[a].split_once(':').map_or("", |(_, v)| v.trim());
+            let line = match value {
+                Value::Scalar(s) if is_plain(s.trim()) && had.len() > 2 && had.starts_with(['\'', '"']) => {
+                    format!("{key}: {q}{}{q}", s.trim(), q = &had[..1])
+                }
+                _ => line,
+            };
             lines.splice(a..b, line.split('\n').map(str::to_string));
         }
         None => {
@@ -381,6 +472,57 @@ mod tests {
             set("Text.\r\n", "size", &one),
             "---\r\nsize: city\r\n---\r\nText.\r\n"
         );
+    }
+
+    #[test]
+    fn a_dash_is_a_bullet_only_before_a_space() {
+        let text = "---\na: -5\nb: [-3, 4]\nc:\n  - -7\n  - x\nd: -1.5\ncomponents: -odd\n---\n";
+        let n = crate::note::Note::parse("A.md".into(), text);
+        assert_eq!(n.values("a"), ["-5"]);
+        assert_eq!(n.values("b"), ["-3", "4"]);
+        assert_eq!(n.values("c"), ["-7", "x"]);
+        assert_eq!(n.values("d"), ["-1.5"]);
+        assert_eq!(n.traits, ["-odd"]);
+        assert!(add_item(text, "a", "6").unwrap().contains("a:\n  - -5\n  - 6"));
+    }
+
+    #[test]
+    fn a_number_a_yes_and_a_date_are_written_as_what_they_are() {
+        for (v, want) in [
+            ("42", "42"),
+            ("-1.5", "-1.5"),
+            ("true", "true"),
+            ("2020-01-31", "2020-01-31"),
+            ("2020-13-31", "'2020-13-31'"),
+            ("007", "'007'"),
+            ("1.10", "'1.10'"),
+            ("yes", "'yes'"),
+            ("-x", "'-x'"),
+        ] {
+            assert_eq!(quote(v), want);
+        }
+        // A note that has its dates in quotes keeps them so.
+        assert!(set(NOTE, "updated", &Value::Scalar("2024-02-03".into())).contains("updated: '2024-02-03'"));
+        assert!(set("---\nn: ''\n---\n", "n", &Value::Scalar("3".into())).contains("n: 3\n"));
+    }
+
+    #[test]
+    fn values_of_many_lines_are_read() {
+        let text = "---\naddress:\n  city: Leeds\n  owner: \"[[Vey]]\"\nnotes: |\n  One.\n  Two.\nlong: this\n  runs on\n---\n";
+        let n = crate::note::Note::parse("A.md".into(), text);
+        let inner = nested(n.field("address").unwrap());
+        assert_eq!(inner[0], ("city".to_string(), "Leeds".to_string()));
+        assert_eq!(n.values("notes"), ["One.\nTwo."]);
+        assert_eq!(n.values("long"), ["this runs on"]);
+        assert!(nested(n.field("long").unwrap()).is_empty());
+        assert!(nested("\n  - a: b").is_empty());
+    }
+
+    #[test]
+    fn only_the_line_that_changes_is_rewritten() {
+        let mixed = "---\r\na: 1\nb: 2\r\n---\nOne.\r\nTwo.\n";
+        let out = set(mixed, "b", &Value::Scalar("3".into()));
+        assert_eq!(out, mixed.replace("b: 2", "b: 3"));
     }
 
     #[test]

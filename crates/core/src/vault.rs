@@ -148,13 +148,18 @@ impl Vault {
             root.to_path_buf()
         };
         let mut paths = Vec::new();
-        let walker = WalkDir::new(&docs).into_iter().filter_entry(|e| {
-            let name = e.file_name().to_string_lossy();
-            match e.file_type().is_dir() {
-                true => e.depth() == 0 || !is_hidden(&name),
-                false => docs != root || e.depth() > 1 || !FOR_AGENTS.contains(&name.as_ref()),
-            }
-        });
+        // In the order of their names and not the disk's: which of two notes with one name comes first
+        // must not hang on the computer.
+        let walker = WalkDir::new(&docs)
+            .sort_by_file_name()
+            .into_iter()
+            .filter_entry(|e| {
+                let name = e.file_name().to_string_lossy();
+                match e.file_type().is_dir() {
+                    true => e.depth() == 0 || !is_hidden(&name),
+                    false => docs != root || e.depth() > 1 || !FOR_AGENTS.contains(&name.as_ref()),
+                }
+            });
         for entry in walker.filter_map(Result::ok) {
             let p = entry.path();
             if entry.file_type().is_file() && p.extension().is_some_and(|x| x == "md") {
@@ -428,7 +433,7 @@ impl Vault {
 
     /// The note that a Markdown link in note `i` leads to. Its folders tell apart notes with one name,
     /// read from the note's own folder first; where they lead nowhere, the name alone finds it.
-    fn led_to(&self, i: usize, link: &crate::mdlink::MdLink) -> Option<usize> {
+    pub(crate) fn led_to(&self, i: usize, link: &crate::mdlink::MdLink) -> Option<usize> {
         let hits = self.by_stem.get(&link.name.to_lowercase())?;
         if hits.len() < 2 {
             return hits.first().copied();

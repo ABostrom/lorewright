@@ -18,6 +18,7 @@ Run it from the folder holding `docs/` and `.types/`, or with `--root <path>`.
 lorewright query 'settlement && province == [[Greyvale]] && status != canon' --select size,controlled_by
 lorewright query settlement --count                      # or --count-by <field>, --sort -<field> --limit 5
 lorewright get Millford --fields province,size         # several notes at once: get A B C
+lorewright get Millford --fields province --names     # only what it holds; province.name follows the link
 lorewright outline Millford                    # its sections and their sizes, before reading a long note
 lorewright get Millford --section History
 lorewright context Millford                    # its fields, headings, and links out and in

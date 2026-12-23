@@ -3,7 +3,9 @@
 The same core as the app. Every change is planned in memory, checked, then written in one go or not
 at all, and lands in the journal (`lorewright undo` takes it back; so does Ctrl Alt Z in the app).
 Run it from the vault's folder, or pass `--root <path>`. Notes live in the folder's `docs/` when it has
-one, else anywhere in it: both layouts work for every command.
+one, else anywhere in it: both layouts work for every command. In a folder that holds several projects, or
+is a folder inside a vault, a command says so; one that changes notes does nothing until `--root` names the
+folder to work in.
 
 `init [--preset lore|wiki] [--type <trait>]` starts a vault in a folder, with notes in it or not: a few
 traits in `.types/` to change as you like and, for a wiki, the worldbuilding plugins switched off.
@@ -38,14 +40,14 @@ date (`LOREWRIGHT_BLESS=1 cargo test -p lorewright shipped_skill` rewrites it).
 
 | Command | What you get |
 |---|---|
-| `get <note>... [--fields a,b] [--section "History"] [--body]` | fields, a few fields, or one section; of several notes too (`--json`: a list) |
+| `get <note>... [--fields a,b [--names]] [--section "History"] [--body]` | fields, a few fields, or one section; of several notes too (`--json`: a list). `province.ruler` is the ruler of the province it links to, and `address.city` a field inside a field |
 | `outline <note>` | headings, each with its section's lines and characters |
 | `context <note>` | fields, headings, links out, unwritten links, linked from: one call |
 | `query '<expr>' [--select a,b] [--count] [--limit n]` | matching notes, with chosen fields (`name`, `path`, `traits`, `tags`, `links` work too). `field == ''` finds notes with no value, `field != ''` notes with one |
 | `query [<expr>] --count-by <field>` | how many of the matches have each value of a field, the commonest first (`--count-by tags`, `--count-by owner.city`) |
 | `query [<expr>] --sort <field>` | in a field's order, `-field` for the largest first: `query character --sort -links_in --select links_in --limit 10` lists the most linked |
 | `missing [--limit n]` | link targets with no note yet, most linked first |
-| `orphans [--only <path>]` | notes nothing links to |
+| `orphans [--only <path>] [--limit n]` | notes nothing links to |
 | `mentions <note> [--names] [--link] [--limit N]` | notes that name it (or an alias) in plain text without a link; `--link` links them all |
 | `stats` | counts by trait, status, folder; checker errors |
 | `check [--summary] [--only <path>]` | the checker: the core's rules, then plugins' rules |
@@ -62,7 +64,8 @@ says so; `--limit 0` is all of it.
 
 **What a query can ask.** Besides fields: `links_to == [[A]]` (in a field or the text), `links` (the text
 only), `linked_from == [[A]]`, `links_in` (how many notes link to it), and `owner.city == [[A]]` for a field of
-the note that `owner` links to. A trait, field, value or note that the vault doesn't have is said on stderr,
+the note that `owner` links to (or a field inside `owner` itself). A field's name with a space in it goes in
+quotes: `"due date" < 2025-01-01`. So does a value with marks in it. A trait, field, value or note that the vault doesn't have is said on stderr,
 with the nearest one.
 
 A command that isn't there gets a pointer to the one that does it (`search` to `find`, `backlinks` to `refs`).
@@ -152,9 +155,9 @@ The browser's columns, chips, default order and sentence wording per trait can b
 
 | Command | Notes |
 |---|---|
-| `set <note> <field> <values...>` | lists take several values; link fields get `[[ ]]`; enums are checked |
+| `set <note> <field> <values...>` | lists take several values; link fields get `[[ ]]`; enums are checked. Numbers, `true`, `false` and dates are written plain, or in quotes where the note had them in quotes |
 | `add` / `remove <note> <field> <items...>` | list fields |
-| `rename <note> <new name> [--alias]` | relinks every `[[link]]`, keeps display text and anchors |
+| `rename <note> <new name> [--alias]` | relinks every `[[link]]` and Markdown link to it, keeps display text and anchors; links in code, or to another note of that name, stay |
 | `move <note> <folder>` | folder under docs/ |
 | `move-folder <from> <to>` | rename or move a folder (under docs/) and every note in it |
 | `new <traits> <name> [--in <folder>] [--set a=1 b=2 ...]` | from the traits' templates; `;` splits list values. Without `--in` (or `--from`), it goes where notes of its first trait mostly live, and says so |

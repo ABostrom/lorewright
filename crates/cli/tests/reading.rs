@@ -164,6 +164,78 @@ fn a_phrase_may_come_with_its_quotes() {
 }
 
 #[test]
+fn get_follows_a_link_and_says_when_there_is_no_such_field() {
+    let v = Vault::new();
+    let names = ["get", "Millford", "--fields", "region.ruler", "--names"];
+    assert_eq!(v.lines(&names), ["Aldric Vey"]);
+    assert!(
+        v.says(&["get", "Millford", "--fields", "region.ruler"])
+            .contains("region.ruler: [[Aldric Vey]]")
+    );
+    let o = v.run(&["get", "Millford", "--fields", "peopel"]);
+    assert!(err(&o).contains("did you mean 'people'"), "{}", err(&o));
+    // Blank, but a field all the same.
+    assert_eq!(err(&v.run(&["get", "Stoke", "--fields", "region"])), "");
+    v.put("docs/Inn.md", "---\naddress:\n  street: High\n  no: -5\n---\n");
+    let inn = v.says(&["get", "Inn", "--fields", "address,address.no", "--json"]);
+    assert!(
+        inn.contains(r#""street":"High""#) && inn.contains(r#""address.no":"-5""#),
+        "{inn}"
+    );
+}
+
+#[test]
+fn a_number_goes_in_as_a_number() {
+    let v = Vault::new();
+    v.says(&["set", "Stoke", "people", "-5"]);
+    assert_eq!(v.lines(&["query", "people < 0", "--names"]), ["Stoke"]);
+    let text = std::fs::read_to_string(v.0.path().join("docs/Stoke.md")).unwrap();
+    assert!(text.contains("people: -5\n"), "{text}");
+}
+
+#[test]
+fn a_folder_of_projects_is_not_taken_for_a_vault() {
+    let v = Vault::new();
+    for p in ["one", "two"] {
+        v.put(&format!("work/{p}/docs/Index.md"), "[[Setup]]\n");
+    }
+    let work = v.0.path().join("work");
+    let run = |dir: &std::path::Path, args: &[&str]| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_lorewright"));
+        c.current_dir(dir).args(args).output().unwrap()
+    };
+    // Inside another vault, and then on its own.
+    let o = run(&work, &["missing"]);
+    assert!(
+        o.status.success() && err(&o).contains("inside the vault"),
+        "{}",
+        err(&o)
+    );
+    let alone = tempfile::tempdir().unwrap();
+    std::fs::rename(&work, alone.path().join("work")).unwrap();
+    let work = alone.path().join("work");
+    let o = run(&work, &["missing"]);
+    assert!(
+        o.status.success() && err(&o).contains("holds 2: one, two"),
+        "{}",
+        err(&o)
+    );
+    let rename = ["rename", "Index", "Home"];
+    let o = run(&work, &rename);
+    assert_eq!(o.status.code(), Some(2), "{}", err(&o));
+    assert!(work.join("one/docs/Index.md").exists());
+    assert_eq!(err(&run(&work.join("one"), &rename)), "");
+    assert!(work.join("one/docs/Home.md").exists());
+    // A plain folder of notes is a vault like any other.
+    std::fs::create_dir_all(alone.path().join("notes/people")).unwrap();
+    std::fs::write(alone.path().join("notes/people/Ada.md"), "Hi.\n").unwrap();
+    assert_eq!(
+        err(&run(&alone.path().join("notes"), &["rename", "Ada", "Bea"])),
+        ""
+    );
+}
+
+#[test]
 fn a_name_two_notes_share_is_said() {
     let v = Vault::new();
     v.put(

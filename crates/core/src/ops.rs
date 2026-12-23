@@ -568,32 +568,48 @@ impl<'a> Ops<'a> {
             Some((dir, _)) => format!("{dir}/{new_name}.md"),
             None => format!("{new_name}.md"),
         };
-        // Rewrite links everywhere, this note included.
+        // Rewrite links everywhere, this note included. One that leads to another note of the same name
+        // stays, and so does one in code, which is an example.
+        let me = self.vault.index_of(&rel);
+        let elsewhere = |to: Option<usize>| me.is_some() && to.is_some() && to != me;
         let mut touched = 0;
         for r in self.all_rels() {
             let Ok(text) = self.text(&r) else { continue };
-            let out = LINK_RE.replace_all(&text, |c: &regex::Captures| {
+            let relink = |c: &regex::Captures| {
                 let target = c[2].trim();
                 let base = target
                     .rsplit('/')
                     .next()
                     .unwrap_or(target)
                     .trim_end_matches(".md");
-                if base.eq_ignore_ascii_case(&old_stem) {
+                let to = match self.vault.resolve(target) {
+                    Some(Target::Note(i)) => Some(i),
+                    _ => None,
+                };
+                if base.eq_ignore_ascii_case(&old_stem) && !elsewhere(to) {
                     let display = c.get(4).map_or("", |m| m.as_str());
                     let anchor = c.get(3).map_or("", |m| m.as_str());
                     format!("{}[[{new_name}{anchor}{display}]]", &c[1])
                 } else {
                     c[0].to_string()
                 }
-            });
-            let out = match crate::mdlink::renamed(&out, &old_stem, new_name) {
-                Some(md) => md.into(),
-                None => out,
             };
+            let body = text.len() - crate::note::split_frontmatter(&text).1.len();
+            let out = LINK_RE.replace_all(&text[..body], relink).into_owned()
+                + &crate::note::map_outside_code(
+                    &text[body..],
+                    |prose| LINK_RE.replace_all(prose, relink).into_owned(),
+                    str::to_string,
+                );
+            let from = self.vault.index_of(&r);
+            let ours = |l: &crate::mdlink::MdLink| {
+                l.name.eq_ignore_ascii_case(&old_stem)
+                    && !elsewhere(from.and_then(|i| self.vault.led_to(i, l)))
+            };
+            let out = crate::mdlink::relinked(&out, new_name, ours).unwrap_or(out);
             if out != text {
                 touched += 1;
-                self.put(&r, out.into_owned())?;
+                self.put(&r, out)?;
             }
         }
         let mut text = self.text(&rel)?;
@@ -1501,6 +1517,28 @@ mod tests {
             n.contains("| [[Grey Vale\\|the vale]] | ![[Grey Vale#Borders]] |"),
             "{n}"
         );
+    }
+
+    #[test]
+    fn rename_leaves_code_and_other_notes_of_the_name() {
+        let root = fixture("rename-twins");
+        let docs = root.join("docs");
+        for d in ["a", "b"] {
+            std::fs::create_dir_all(docs.join(d)).unwrap();
+            std::fs::write(docs.join(d).join("Index.md"), "[here](Index.md)\n").unwrap();
+        }
+        let links = "[[a/Index]] [[b/Index]] [x](a/Index.md) [y](b/Index.md) `[[a/Index]]`\n\n```\n[[a/Index]]\n```\n";
+        std::fs::write(docs.join("Links.md"), links).unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let mut ops = Ops::new(&vault, None, "rename");
+        ops.rename("a/Index", "Home", false).unwrap();
+        ops.plan().commit(Gate::Warn, None).unwrap();
+        let want = links
+            .replacen("[[a/Index]]", "[[Home]]", 1)
+            .replace("(a/Index.md)", "(a/Home.md)");
+        assert_eq!(read(&root, "Links.md"), want);
+        assert_eq!(read(&root, "a/Home.md"), "[here](Home.md)\n");
+        assert_eq!(read(&root, "b/Index.md"), "[here](Index.md)\n");
     }
 
     #[test]

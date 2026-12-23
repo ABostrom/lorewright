@@ -14,6 +14,7 @@ mod agents;
 mod find;
 mod package;
 mod part;
+mod root;
 mod words;
 
 use find::{Ask, cmd_query, limit, print_names, say_doubts};
@@ -119,16 +120,19 @@ enum Cmd {
     },
     /// Read a note: its fields, or just some of them, or one section of its body.
     #[command(
-        after_help = "Examples:\n  lorewright get Millford --json\n  lorewright get Millford --fields province,size\n  lorewright get Millford Greyvale \"House Vey\" --fields status\n  lorewright get Millford --section History\n  lorewright get Millford --section History --brief\n  lorewright get Millford --section History --limit 20000 --from 212"
+        after_help = "Examples:\n  lorewright get Millford --json\n  lorewright get Millford --fields province,size\n  lorewright get Millford --fields province.ruler --names\n  lorewright get Millford Greyvale \"House Vey\" --fields status\n  lorewright get Millford --section History\n  lorewright get Millford --section History --brief\n  lorewright get Millford --section History --limit 20000 --from 212"
     )]
     Get {
         /// The note's name, an alias or its path. Case and apostrophes are forgiven. Several notes
         /// are answered one after another (with --json, as a list).
         #[arg(required = true)]
         note: Vec<String>,
-        /// Comma-separated fields to show (default: all).
+        /// Comma-separated fields to show (default: all). `province.ruler` is a field of the note province links to.
         #[arg(long, value_delimiter = ',', value_name = "a,b")]
         fields: Vec<String>,
+        /// Only what those fields hold, one a line: the names of the notes they link to.
+        #[arg(long, requires = "fields", conflicts_with_all = ["section", "body", "brief", "limit", "from"])]
+        names: bool,
         /// Show only this section of the body (heading text).
         #[arg(long, value_name = "heading")]
         section: Option<String>,
@@ -199,7 +203,7 @@ enum Cmd {
     )]
     Set {
         /// `<note> <field> <values...>`, or `<field> <values...>` with --where.
-        #[arg(required = true)]
+        #[arg(required = true, allow_negative_numbers = true)]
         args: Vec<String>,
         /// Every note this query matches (then leave out the note).
         #[arg(long = "where", value_name = "query")]
@@ -211,7 +215,7 @@ enum Cmd {
     )]
     Add {
         /// `<note> <field> <items...>`, or `<field> <items...>` with --where.
-        #[arg(required = true)]
+        #[arg(required = true, allow_negative_numbers = true)]
         args: Vec<String>,
         /// Every note this query matches (then leave out the note).
         #[arg(long = "where", value_name = "query")]
@@ -224,7 +228,7 @@ enum Cmd {
     Remove {
         /// `<note> <field> [<items...>]` (no items clears the field), or the same without the note
         /// with --where.
-        #[arg(required = true)]
+        #[arg(required = true, allow_negative_numbers = true)]
         args: Vec<String>,
         /// Every note this query matches (then leave out the note).
         #[arg(long = "where", value_name = "query")]
@@ -351,6 +355,9 @@ enum Cmd {
         /// Only the names, not the paths.
         #[arg(long)]
         names: bool,
+        /// How many to list (all unless given).
+        #[arg(long, value_name = "n")]
+        limit: Option<usize>,
         /// Only notes whose path contains this text.
         #[arg(long, default_value = "", value_name = "path")]
         only: String,
@@ -658,6 +665,26 @@ fn switches_here(words: Vec<String>) -> lorewright_plugin::Settings {
     lorewright_plugin::Settings::load(Path::new(root.as_deref().unwrap_or("."))).unwrap_or_default()
 }
 
+/// Whether the command typed changes notes, as its entry in `lorewright commands` says.
+fn changes_notes(words: &[String]) -> bool {
+    use clap::CommandFactory;
+    let typed: Vec<&str> = words
+        .iter()
+        .map(String::as_str)
+        .filter(|w| !w.starts_with('-'))
+        .collect();
+    let settings = lorewright_plugin::Settings::default();
+    let list = agents::catalogue(&Cli::command(), &plugins(), &settings);
+    let is = |e: &&agents::Entry| typed.starts_with(&e.name.split(' ').collect::<Vec<_>>());
+    list.iter().find(is).is_some_and(|e| match e.effect {
+        lorewright_plugin::Effect::Writes => true,
+        lorewright_plugin::Effect::WritesWith(flags) => {
+            flags.split('/').any(|f| words.iter().any(|w| w == f))
+        }
+        _ => false,
+    })
+}
+
 /// The words again where one of them is taken for an option and is the name of a note (`get -Vel`), with
 /// the `--` that says so. None where no note is called that.
 fn with_dashed_names(words: &[String]) -> Option<Vec<String>> {
@@ -750,6 +777,18 @@ fn run(cli: Cli) -> Res<ExitCode> {
             eprintln!("warning: {e}");
         }
     }
+    let named = std::env::args().any(|a| a == "--root" || a.starts_with("--root="));
+    if !named && let Some(why) = root::doubt(&cli.root, &vault) {
+        let words: Vec<String> = std::env::args().skip(1).collect();
+        if !cli.dry_run && !cli.force && changes_notes(&words) {
+            return Err(format!(
+                "{why}. Nothing was changed: say which with --root <folder> (--root . for this one)"
+            ));
+        }
+        if !cli.quiet {
+            eprintln!("note: {why}. Say which with --root <folder>");
+        }
+    }
     let types = cli.root.join(".types");
     let schema = if types.is_dir() || lorewright_core::types::world_pack() {
         Some(Schema::load(&types)?)
@@ -771,6 +810,13 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Get {
             note,
             fields,
+            names: true,
+            ..
+        } => cmd_get_names(&cx, &note, &fields),
+        Cmd::Get {
+            note,
+            fields,
+            names: _,
             section,
             body,
             brief,
@@ -942,7 +988,11 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Apply { file } => cmd_apply(&cx, &file),
         Cmd::Build { steps, notes } => cmd_build(&cx, &steps, &notes),
         Cmd::Missing { limit: n, names } => cmd_missing(&cx, limit(n, 30, names), names),
-        Cmd::Orphans { only, names } => cmd_orphans(&cx, &only, names),
+        Cmd::Orphans {
+            only,
+            names,
+            limit: n,
+        } => cmd_orphans(&cx, &only, names, limit(n, 0, true)),
         Cmd::Mentions {
             all: true,
             first,
@@ -1432,8 +1482,15 @@ fn find<'c>(cx: &'c Ctx, name: &str) -> Res<&'c Note> {
 }
 
 fn field_json(raw: &str) -> Json {
+    let inside = lorewright_core::fm::nested(raw);
+    if !inside.is_empty() {
+        let fields = inside.iter().map(|(k, v)| (k.clone(), field_json(v)));
+        return Json::Object(fields.collect());
+    }
     let raw = raw.trim();
-    if raw.starts_with('[') || raw.starts_with('-') || raw.contains('\n') {
+    if raw.starts_with(['|', '>']) && raw.contains('\n') {
+        json!(list_items(raw).concat())
+    } else if raw.starts_with('[') || lorewright_core::fm::is_list(raw) {
         json!(list_items(raw))
     } else {
         json!(lorewright_core::note::scalar(raw))
@@ -1441,21 +1498,7 @@ fn field_json(raw: &str) -> Json {
 }
 
 fn field_text(raw: &str) -> String {
-    match field_json(raw) {
-        Json::Array(a) => a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join("; "),
-        Json::String(s) => s,
-        v => v.to_string(),
-    }
-}
-
-fn note_fields(n: &Note, only: &[String]) -> Vec<(String, String)> {
-    if only.is_empty() {
-        n.meta.clone()
-    } else {
-        only.iter()
-            .map(|k| (k.clone(), n.field(k).unwrap_or("").to_string()))
-            .collect()
-    }
+    find::text(&field_json(raw))
 }
 
 /// Which part of the body `get` shows.
@@ -1465,6 +1508,18 @@ struct Shown<'a> {
     brief: bool,
     limit: Option<usize>,
     from: Option<usize>,
+}
+
+/// What a note's fields hold, bare: the names of the notes they link to, and any other value as it is.
+fn cmd_get_names(cx: &Ctx, names: &[String], fields: &[String]) -> Res<ExitCode> {
+    let mut all = Vec::new();
+    for name in names {
+        let n = find(cx, name)?;
+        let i = cx.vault.index_of(&n.rel).ok_or("note not found")?;
+        all.extend(find::names_in(cx, i, fields));
+    }
+    print_names(cx, all.iter().map(String::as_str), usize::MAX);
+    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_get(cx: &Ctx, names: &[String], fields: &[String], show: &Shown) -> Res<ExitCode> {
@@ -1517,13 +1572,14 @@ fn get(cx: &Ctx, name: &str, fields: &[String], show: &Shown) -> Res<GetAnswer> 
     let fs = if text.is_some() && !show.body && fields.is_empty() {
         vec![]
     } else {
-        note_fields(n, fields)
+        let i = cx.vault.index_of(&n.rel).ok_or("note not found")?;
+        find::fields(cx, i, fields)
     };
     let json = {
         let mut o = json!({"name": n.stem, "path": n.rel, "traits": n.traits});
         let mut m = serde_json::Map::new();
         for (k, v) in &fs {
-            m.insert(k.clone(), field_json(v));
+            m.insert(k.clone(), v.clone());
         }
         o["fields"] = Json::Object(m);
         if let Some(t) = &text {
@@ -1543,7 +1599,7 @@ fn get(cx: &Ctx, name: &str, fields: &[String], show: &Shown) -> Res<GetAnswer> 
         if text.is_none() || show.body || !fields.is_empty() {
             writeln!(out, "{} ({})", n.stem, n.rel)?;
             for (k, v) in &fs {
-                writeln!(out, "{k}: {}", field_text(v))?;
+                writeln!(out, "{k}: {}", find::text(v))?;
             }
         }
         if let Some(t) = text {
@@ -1690,21 +1746,22 @@ fn cmd_missing(cx: &Ctx, limit: usize, names: bool) -> Res<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn cmd_orphans(cx: &Ctx, only: &str, names: bool) -> Res<ExitCode> {
+fn cmd_orphans(cx: &Ctx, only: &str, names: bool, limit: usize) -> Res<ExitCode> {
     let linked = cx.vault.linked_to();
     let v: Vec<&Note> = (cx.vault.notes.iter().zip(linked))
         .filter(|(n, linked)| !linked && n.rel.contains(only))
         .map(|(n, _)| n)
         .collect();
     if names {
-        print_names(cx, v.iter().map(|n| n.stem.as_str()), usize::MAX);
+        print_names(cx, v.iter().map(|n| n.stem.as_str()), limit);
         return Ok(ExitCode::SUCCESS);
     }
+    let shown = v.iter().take(limit);
     if cx.json {
-        let o: Vec<Json> = v.iter().map(|n| json!({"name": n.stem, "path": n.rel})).collect();
+        let o: Vec<Json> = shown.map(|n| json!({"name": n.stem, "path": n.rel})).collect();
         println!("{}", Json::Array(o));
     } else {
-        for n in &v {
+        for n in shown {
             println!("{}", n.rel);
         }
         if !cx.quiet {

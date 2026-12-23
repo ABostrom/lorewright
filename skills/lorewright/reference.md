@@ -85,11 +85,12 @@ Changes: files outside the notes, only with --write; otherwise nothing. From: bu
 Read a note: its fields, or just some of them, or one section of its body
 
 ```
-lorewright get <note>... [--fields <a,b>] [--section <heading>] [--body] [--brief] [--limit <characters>] [--from <line>]
+lorewright get <note>... [--fields <a,b>] [--names] [--section <heading>] [--body] [--brief] [--limit <characters>] [--from <line>]
 ```
 
 - `<note>`: The note's name, an alias or its path. Case and apostrophes are forgiven. Several notes are answered one after another (with --json, as a list) (repeatable)
-- `--fields <a,b>`: Comma-separated fields to show (default: all) (repeatable)
+- `--fields <a,b>`: Comma-separated fields to show (default: all). `province.ruler` is a field of the note province links to (repeatable)
+- `--names`: Only what those fields hold, one a line: the names of the notes they link to
 - `--section <heading>`: Show only this section of the body (heading text)
 - `--body`: Include the whole body
 - `--brief`: Only the opening of the section (or of the body), and the headings below it with their sizes
@@ -99,6 +100,7 @@ lorewright get <note>... [--fields <a,b>] [--section <heading>] [--body] [--brie
 ```
 lorewright get Millford --json
 lorewright get Millford --fields province,size
+lorewright get Millford --fields province.ruler --names
 lorewright get Millford Greyvale "House Vey" --fields status
 lorewright get Millford --section History
 lorewright get Millford --section History --brief
@@ -195,10 +197,11 @@ Changes: nothing (read only). From: built-in.
 Notes nothing links to
 
 ```
-lorewright orphans [--names] [--only <path>]
+lorewright orphans [--names] [--limit <n>] [--only <path>]
 ```
 
 - `--names`: Only the names, not the paths
+- `--limit <n>`: How many to list (all unless given)
 - `--only <path>`: Only notes whose path contains this text
 
 ```

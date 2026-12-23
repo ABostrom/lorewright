@@ -829,6 +829,7 @@ Run it from @holding@, or with `--root <path>`.
 lorewright query '@query@' --select @select@
 lorewright query @kind@ --count                      # or --count-by <field>, --sort -<field> --limit 5
 lorewright get @note@ --fields @fields@         # several notes at once: get A B C
+lorewright get @note@ --fields @link@ --names     # only what it holds; @link@.name follows the link
 lorewright outline @note@                    # its sections and their sizes, before reading a long note
 lorewright get @note@ --section @heading@
 lorewright context @note@                    # its fields, headings, and links out and in

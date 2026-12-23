@@ -89,7 +89,7 @@ pub fn plain_links(text: &str) -> String {
 
 /// A frontmatter line that starts a field, as its key and what follows the colon: `size: town`. By
 /// hand rather than with a regex where it can be, since every line of every note's frontmatter comes through here.
-fn key_line(line: &str) -> Option<(&str, &str)> {
+pub(crate) fn key_line(line: &str) -> Option<(&str, &str)> {
     let (key, rest) = line.split_once(':')?;
     static WORDS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w -]*$").unwrap());
     let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b' ');
@@ -285,7 +285,7 @@ pub fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
 }
 
 /// key -> raw value text. A key line starts at column 0; following lines belong to it.
-fn parse_meta(fm: &str) -> Vec<(String, String)> {
+pub(crate) fn parse_meta(fm: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for line in fm.split('\n') {
         // A comment is no part of the field above it.
@@ -334,7 +334,7 @@ pub fn parse_components(raw: &str) -> Vec<String> {
         raw.trim_matches(|c| c == '[' || c == ']').split(',').collect()
     } else {
         raw.split('\n')
-            .map(|l| l.trim().trim_start_matches('-'))
+            .map(|l| crate::fm::bullet(l).unwrap_or(l))
             .collect()
     };
     items

@@ -152,7 +152,7 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
                 out.push(Tok::Comma);
                 i += 1;
             }
-            '.' => {
+            '.' if !in_value(&out) => {
                 out.push(Tok::Dot);
                 i += 1;
             }
@@ -171,11 +171,14 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
             }
             _ if ch.is_alphanumeric() || ch == '_' || ch == '-' => {
                 let start = i;
+                let value = in_value(&out);
                 // An apostrophe inside a word is part of it: `Lark's Rest`, `Marcus’ Rest`.
                 let inner = |k: usize| {
                     c[k].is_alphanumeric()
                         || c[k] == '_'
                         || c[k] == '-'
+                        // `1.5`, `staff/lead`, `12:30` and `C++` are values, and no field has such a name.
+                        || (value && matches!(c[k], '.' | '/' | ':' | '+'))
                         || (matches!(c[k], '\'' | '’') && c.get(k + 1).is_some_and(|n| n.is_alphanumeric()))
                 };
                 while i < c.len() && inner(i) {
@@ -191,10 +194,21 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
                     _ => out.push(Tok::Ident(w)),
                 }
             }
+            _ if in_value(&out) => {
+                return Err(format!(
+                    "unexpected '{ch}': put a value with marks in it in quotes, \"like this\""
+                ));
+            }
             _ => return Err(format!("unexpected '{ch}'")),
         }
     }
     Ok(out)
+}
+
+/// Whether what comes next is (more of) a value: only words since the operator, bracket or comma.
+fn in_value(before: &[Tok]) -> bool {
+    let last = before.iter().rev().find(|t| !matches!(t, Tok::Ident(_)));
+    matches!(last, Some(Tok::Op(_) | Tok::LBrack | Tok::Comma))
 }
 
 struct Parser {
@@ -256,8 +270,26 @@ impl Parser {
             Some(t) => Err(format!("expected a value, found {}", t.shown())),
         }
     }
-    fn atom(&mut self) -> Result<Expr, String> {
+    /// A field's name of several words, before an operator (`due date == x`) or in quotes, as one word.
+    fn joined(&mut self) -> Option<Tok> {
+        let words = self.toks[self.pos.min(self.toks.len())..].iter();
+        let words: Vec<&str> = (words.map_while(|t| match t {
+            Tok::Ident(w) => Some(w.as_str()),
+            _ => None,
+        }))
+        .collect();
+        if words.len() > 1 && matches!(self.toks.get(self.pos + words.len()), Some(Tok::Op(_))) {
+            let name = words.join(" ");
+            self.pos += words.len();
+            return Some(Tok::Ident(name));
+        }
         match self.next() {
+            Some(Tok::Str(s)) if !s.is_empty() && !s.starts_with("[[") => Some(Tok::Ident(s)),
+            t => t,
+        }
+    }
+    fn atom(&mut self) -> Result<Expr, String> {
+        match self.joined() {
             Some(Tok::LParen) => {
                 let e = self.or()?;
                 match self.next() {
@@ -268,7 +300,7 @@ impl Parser {
             Some(Tok::Ident(first)) => {
                 let (trait_, field) = if self.peek() == Some(&Tok::Dot) {
                     self.pos += 1;
-                    match self.next() {
+                    match self.joined() {
                         Some(Tok::Ident(f)) => (Some(first.clone()), field_name(&f)),
                         t => Err(format!("a field name should follow '.'{}", found(&t)))?,
                     }
@@ -406,9 +438,13 @@ pub fn to_text(e: &Expr) -> String {
         }
     }
     fn head(field: &str, trait_: &Option<String>) -> String {
+        let name = |f: &str| match f.contains(' ') {
+            true => format!("\"{f}\""),
+            false => f.to_string(),
+        };
         match trait_ {
-            Some(t) => format!("{t}.{field}"),
-            None => field.to_string(),
+            Some(t) => format!("{}.{}", name(t), name(field)),
+            None => name(field),
         }
     }
     match e {
@@ -481,6 +517,14 @@ pub fn norm(v: &str) -> String {
         Some(l) => l.rsplit('/').next().unwrap_or(l).trim().to_lowercase(),
         None => v.trim().to_lowercase(),
     }
+}
+
+/// The field `name` inside a note's `field`, if it has it: `address.city`.
+fn inner(note: &Note, field: &str, name: &str) -> Vec<(String, String)> {
+    let own = note.meta.iter().find(|(k, _)| k.eq_ignore_ascii_case(field));
+    let mut all = own.map(|(_, v)| crate::fm::nested(v)).unwrap_or_default();
+    all.retain(|(k, _)| k.eq_ignore_ascii_case(name));
+    all
 }
 
 pub fn values(note: &Note, field: &str) -> Vec<String> {
@@ -749,7 +793,13 @@ impl<'v> Known<'v> {
                     doubt(format!("there is no trait or field '{t}'{}", near(t, &all)));
                     return e;
                 }
-                if !self.fields.contains(field) && !PSEUDO.contains(&field.as_str()) {
+                let inside = |t: &&String| self.vault.notes.iter().any(|n| !inner(n, t, field).is_empty());
+                let nested = first
+                    .as_ref()
+                    .filter(|t| self.fields.contains(*t))
+                    .filter(inside)
+                    .is_some();
+                if !nested && !self.fields.contains(field) && !PSEUDO.contains(&field.as_str()) {
                     let bare = matches!(e, Expr::Has { trait_: None, .. });
                     let (what, all) = match bare {
                         true => (
@@ -870,7 +920,17 @@ impl<'v> Known<'v> {
         let passes: Vec<bool> = (self.vault.notes.iter())
             .map(|n| matches(&rest, n, self.schema))
             .collect();
+        let name = match e {
+            Expr::Has { field, .. } | Expr::Cmp { field, .. } => field.as_str(),
+            _ => "",
+        };
         self.among(e.clone(), |_, n| {
+            // Fields inside the field itself: `address.city`.
+            let own = inner(n, field, name);
+            if !own.is_empty() {
+                let own = Note::from_parts(n.rel.clone(), true, own, 1, String::new());
+                return matches(&rest, &own, self.schema);
+            }
             if is_trait && matches(e, n, self.schema) {
                 return true;
             }
@@ -958,6 +1018,42 @@ impl<'v> Known<'v> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_and_values_of_more_than_letters() {
+        let mut v = Vault::empty();
+        v.put_many([
+            (
+                "A.md",
+                Some("---\ndue date: 12:30\nscore: -1.5\ntags: [staff/lead]\naddress:\n  city: Leeds\n---\n"),
+            ),
+            ("C++.md", Some("---\nscore: 2\ntags: [staff]\n---\n")),
+        ]);
+        for (q, want) in [
+            ("\"due date\" == 12:30", "A"),
+            ("due date == 12:30", "A"),
+            ("\"due date\"", "A"),
+            ("score < -1.2", "A"),
+            ("score > -1.5 && score <= 2.0", "C++"),
+            ("tags contains staff/lead", "A"),
+            ("tags contains staff", "A C++"),
+            ("name == C++", "C++"),
+            ("address.city == Leeds", "A"),
+            ("address.city", "A"),
+        ] {
+            let e = parse(q).unwrap();
+            assert_eq!(parse(&to_text(&e)).unwrap(), e, "{q}");
+            let p = plan(e, &v, None);
+            assert!(p.doubts.is_empty(), "{q}: {:?}", p.doubts);
+            let found = v.notes.iter().filter(|n| matches(&p.expr, n, None));
+            assert_eq!(
+                found.map(|n| n.stem.as_str()).collect::<Vec<_>>().join(" "),
+                want,
+                "{q}"
+            );
+        }
+        assert!(parse("name == $x").unwrap_err().contains("in quotes"));
+    }
 
     #[test]
     fn a_plan_follows_links_and_names_slips() {

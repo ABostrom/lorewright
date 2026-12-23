@@ -82,6 +82,12 @@ impl<'k> Column<'k> {
 
     fn value(&self, cx: &Ctx, i: usize) -> Json {
         let n = &cx.vault.notes[i];
+        if let Some((outer, name)) = self.key.split_once('.')
+            && let inside = lorewright_core::fm::nested(n.field(outer).unwrap_or(""))
+            && let Some((_, v)) = inside.iter().find(|(k, _)| k.eq_ignore_ascii_case(name))
+        {
+            return field_json(v);
+        }
         if n.field(self.key).is_none()
             && let Some((through, rest)) = self.key.split_once('.')
         {
@@ -126,9 +132,54 @@ fn select_json(n: &Note, k: &str) -> Json {
     }
 }
 
+/// The fields of one note that `get` prints: all, or the ones asked for, `owner.city` among them.
+/// One that no note has is said on the error output, since its blank would read as an empty field.
+pub fn fields(cx: &Ctx, i: usize, only: &[String]) -> Vec<(String, Json)> {
+    let n = &cx.vault.notes[i];
+    if only.is_empty() {
+        return n.meta.iter().map(|(k, v)| (k.clone(), field_json(v))).collect();
+    }
+    let one = |k: &String| {
+        let v = match n.field(k) {
+            Some(raw) => field_json(raw),
+            None => Column::of(cx, k).value(cx, i),
+        };
+        if text(&v).is_empty() {
+            let asked = query::Expr::Has {
+                field: k.rsplit('.').next().unwrap_or(k).to_lowercase(),
+                trait_: k.rsplit_once('.').map(|(t, _)| t.to_lowercase()),
+            };
+            say_doubts(&query::plan(asked, &cx.vault, cx.schema.as_ref()).doubts);
+            // A field the schema gives a note is there to be blank; so is one written in it.
+        }
+        (
+            k.clone(),
+            match v {
+                Json::Array(a) if a.is_empty() && n.field(k).is_none() => json!(""),
+                v => v,
+            },
+        )
+    };
+    only.iter().map(one).collect()
+}
+
+/// What those fields hold, a link as the name of its note.
+pub fn names_in(cx: &Ctx, i: usize, only: &[String]) -> Vec<String> {
+    let flat = |(_, v): (String, Json)| match v {
+        Json::Array(a) => a,
+        v => vec![v],
+    };
+    let all = fields(cx, i, only).into_iter().flat_map(flat);
+    all.map(|v| plain(cx, &v)).filter(|v| !v.is_empty()).collect()
+}
+
 /// A value as words, a list's items parted by `; `.
-fn text(v: &Json) -> String {
+pub fn text(v: &Json) -> String {
     match v {
+        Json::Object(o) => {
+            let one = |(k, v): (&String, &Json)| format!("{k}: {}", text(v));
+            o.iter().map(one).collect::<Vec<_>>().join("; ")
+        }
         Json::Array(a) => a.iter().map(text).collect::<Vec<_>>().join("; "),
         Json::String(s) => s.clone(),
         v => v.to_string(),
