@@ -425,6 +425,17 @@ impl AllNames {
         out
     }
 
+    /// Every name of every note.
+    pub(crate) fn each(&self) -> impl Iterator<Item = &str> {
+        self.names.iter().flatten().map(|(n, _)| n.as_str())
+    }
+
+    /// The places where `text` says a note's name, and which note.
+    pub(crate) fn places(&self, text: &str) -> Vec<(usize, std::ops::Range<usize>)> {
+        let said = self.said_in(text).into_iter();
+        said.map(|s| (s.note, s.from..s.to)).collect()
+    }
+
     /// Other notes' names and aliases that hold one of note `i`'s names as a whole word: "Vel"
     /// inside "Vel Harrow", "2026-09-21" inside "2026-09-21 Design sync". Words that say the
     /// longer name are about that note, not this one.
@@ -534,7 +545,7 @@ fn without_fences(body: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// A body with its links and code blocks blanked, every byte left standing where it was.
-fn plain(body: &str) -> String {
+pub(crate) fn plain(body: &str) -> String {
     static LINKS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"!?\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)").expect("link pattern")
     });
@@ -613,7 +624,7 @@ pub fn all_unlinked_mentions(vault: &Vault) -> Vec<Vec<Mention>> {
 }
 
 /// The mentions at these places in the body of note `j`, one a line.
-fn mentions_at(vault: &Vault, j: usize, places: &[(usize, usize)]) -> Vec<Mention> {
+pub(crate) fn mentions_at(vault: &Vault, j: usize, places: &[(usize, usize)]) -> Vec<Mention> {
     let n = &vault.notes[j];
     let mut out = Vec::new();
     if places.is_empty() {

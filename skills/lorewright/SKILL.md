@@ -24,7 +24,7 @@ lorewright outline Millford                    # its sections and their sizes, b
 lorewright get Millford --section History
 lorewright context Millford                    # its fields, headings, and links out and in
 lorewright missing --names                     # linked to, but not written yet
-lorewright mentions "Greyvale" --names         # says the name without linking it
+lorewright mentions "Greyvale" --names         # says it without a link (--misspelt)
 lorewright refs "One note" --names            # who links to it (two: who links to both)
 lorewright refs "One note"                    # the same with the field, or the sentence, of each link
 lorewright around "One note" --depth 2 --names # everything within two links of it
