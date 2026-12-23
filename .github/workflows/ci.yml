@@ -38,3 +38,11 @@ jobs:
           cargo build -p lorewright
           python3 -c 'import yaml' || python3 -m pip install --break-system-packages pyyaml
           cd bench && python3 -m unittest discover -s tests -t . -v
+  # Files are locked, renamed and deleted by other rules on Windows, and most people run it there.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p lorewright-core -p lorewright --no-fail-fast

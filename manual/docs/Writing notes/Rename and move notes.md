@@ -14,8 +14,8 @@ uses:
 
 ## Before you start
 
-Links go by name, not by folder: moving a note never breaks a link; renaming one would, so
-Lorewright rewrites them for you.
+Links go by name, so most of them don't mind a move. Those that would break, by a rename or because
+they name a folder, Lorewright rewrites for you.
 
 ## Steps
 
@@ -42,5 +42,6 @@ lorewright move-folder "Places/Greyfen" "Places/The fen"
 
 Each is one change: **Ctrl Alt Z** puts everything back.
 
-A Markdown link (`[text](Places/Ashwick.md)`) finds its note by the file's name, so in Lorewright it
-survives a move like any other. Its folder isn't rewritten, though: on GitHub the link would break.
+A link that names a folder (`[[Places/Ashwick]]`, `[text](Places/Ashwick.md)`) is rewritten when its note
+moves, and so are the Markdown links in the note itself, to notes and pictures, so they work on GitHub too. Links in code stay as
+they are.

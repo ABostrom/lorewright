@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 mod agents;
 mod find;
@@ -245,7 +246,7 @@ enum Cmd {
         #[arg(long)]
         alias: bool,
     },
-    /// Move a note to another folder (under docs/). Links are by name, so none change.
+    /// Move a note to another folder (under docs/). Links that name the old folder are mended.
     #[command(
         after_help = "Examples:\n  lorewright move Millford Places/Greyvale\n  lorewright move Places/Towns --where 'settlement && size == town'"
     )]
@@ -568,6 +569,35 @@ struct Ctx {
     dry_run: bool,
     force: bool,
     quiet: bool,
+    /// The vault, held while a command changes it.
+    held: std::cell::RefCell<Option<lorewright_core::tx::Lock>>,
+    given: Given,
+}
+
+/// What a command reads from its standard input, read before the vault is held: others would wait for as
+/// long as the text takes to come.
+#[derive(Default)]
+struct Given(String);
+
+impl Given {
+    fn read(cmd: &Cmd) -> Res<Given> {
+        let mut text = String::new();
+        let asks = match cmd {
+            Cmd::Write {
+                text,
+                section,
+                append,
+                whole,
+                ..
+            } => (section.is_some() || *append || *whole) && text.as_deref().is_none_or(|t| t == "-"),
+            Cmd::Apply { file } => file == "-",
+            _ => false,
+        };
+        if asks {
+            (std::io::stdin().read_to_string(&mut text)).map_err(|e| e.to_string())?;
+        }
+        Ok(Given(text))
+    }
 }
 
 impl Ctx {
@@ -594,7 +624,22 @@ fn stop_when_nobody_reads() {
     }));
 }
 
+/// Windows gives a program's first thread 1 MiB of stack, an eighth of what Linux and a Mac do, and a
+/// debug build needs more than that to put its commands together. So all have the same.
 fn main() -> ExitCode {
+    let work = std::thread::Builder::new().stack_size(8 << 20).spawn(start);
+    match work.map(std::thread::JoinHandle::join) {
+        Ok(Ok(code)) => code,
+        // It has already said why.
+        Ok(Err(_)) => ExitCode::from(101),
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn start() -> ExitCode {
     use clap::{CommandFactory, FromArgMatches};
     stop_when_nobody_reads();
     // The plugins' commands that declare their arguments join the built-in ones, so clap checks them
@@ -671,7 +716,9 @@ fn changes_notes(words: &[String]) -> bool {
     let typed: Vec<&str> = words
         .iter()
         .map(String::as_str)
-        .filter(|w| !w.starts_with('-'))
+        .enumerate()
+        .filter(|(i, w)| !w.starts_with('-') && (*i == 0 || words[i - 1] != "--root"))
+        .map(|(_, w)| w)
         .collect();
     let settings = lorewright_plugin::Settings::default();
     let list = agents::catalogue(&Cli::command(), &plugins(), &settings);
@@ -768,6 +815,24 @@ fn run(cli: Cli) -> Res<ExitCode> {
         }
         _ => {}
     }
+    // One change at a time, from reading the notes to writing them: agents run commands side by side.
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let changes = !cli.dry_run && changes_notes(&words);
+    let given = Given::read(&cli.cmd)?;
+    let mut held = None;
+    let mut taken_back = None;
+    if changes && cli.root.is_dir() {
+        let journal = Journal::for_vault(&cli.root).map_err(|e| e.to_string())?;
+        let docs = lorewright_core::vault::docs_of(&cli.root);
+        let mut lock = (journal.lock(&docs, Duration::from_secs(30))).map_err(|e| e.to_string())?;
+        taken_back = lock.taken_back.take();
+        held = Some(lock);
+    } else if cli.root.is_dir() {
+        taken_back = lorewright_core::tx::take_back_unfinished(&cli.root);
+    }
+    if let Some(what) = taken_back {
+        eprintln!("note: {what}");
+    }
     let vault = Vault::open(&cli.root).map_err(|e| format!("{}: {e}", cli.root.display()))?;
     // The vault's switched-on plugins add their checker rules and traits.
     {
@@ -779,8 +844,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
     }
     let named = std::env::args().any(|a| a == "--root" || a.starts_with("--root="));
     if !named && let Some(why) = root::doubt(&cli.root, &vault) {
-        let words: Vec<String> = std::env::args().skip(1).collect();
-        if !cli.dry_run && !cli.force && changes_notes(&words) {
+        if changes && !cli.force {
             return Err(format!(
                 "{why}. Nothing was changed: say which with --root <folder> (--root . for this one)"
             ));
@@ -803,6 +867,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
         dry_run: cli.dry_run,
         force: cli.force,
         quiet: cli.quiet,
+        held: held.into(),
+        given,
     };
     match cli.cmd {
         Cmd::Check { profile: true, .. } => cmd_check_profile(&cx),
@@ -909,10 +975,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Move { args, where_ } => {
             let (note, folder, _) = split_args(&args, where_.is_some(), "folder")?;
             change(&cx, &format!("move to {folder}"), |ops| {
-                for n in targets(ops, note.as_deref(), where_.as_deref())? {
-                    ops.move_to(&n, &folder)?;
-                }
-                Ok(())
+                let notes = targets(ops, note.as_deref(), where_.as_deref())?;
+                ops.move_all(notes, &folder)
             })
         }
         Cmd::New {
@@ -953,13 +1017,13 @@ fn run(cli: Cli) -> Res<ExitCode> {
             }
             let text = match text.as_deref() {
                 Some(t) if t != "-" => t.to_string(),
-                _ => {
-                    let mut t = String::new();
-                    std::io::stdin()
-                        .read_to_string(&mut t)
-                        .map_err(|e| e.to_string())?;
-                    t
+                _ if cx.given.0.trim().is_empty() => {
+                    return Err(
+                        "no text came in, so nothing was changed; to empty that part, give \"\" as the text"
+                            .into(),
+                    );
                 }
+                _ => cx.given.0.clone(),
             };
             let mode = if append {
                 lorewright_core::ops::Write::Append
@@ -1317,14 +1381,10 @@ impl Step {
 }
 
 fn cmd_apply(cx: &Ctx, file: &str) -> Res<ExitCode> {
-    let mut text = String::new();
-    if file == "-" {
-        std::io::stdin()
-            .read_to_string(&mut text)
-            .map_err(|e| e.to_string())?;
-    } else {
-        text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
-    }
+    let text = match file {
+        "-" => cx.given.0.clone(),
+        _ => std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?,
+    };
     let mut steps = Vec::new();
     for (i, line) in text.lines().enumerate() {
         let line = line.trim();
@@ -1373,9 +1433,7 @@ fn cmd_apply(cx: &Ctx, file: &str) -> Res<ExitCode> {
                 }
                 "move" => {
                     let folder = st.s("folder").map_err(at)?;
-                    for n in names.map_err(at)? {
-                        ops.move_to(&n, &folder).map_err(at)?;
-                    }
+                    ops.move_all(names.map_err(at)?, &folder).map_err(at)?;
                 }
                 "new" => {
                     let mut fields = Vec::new();
@@ -1992,6 +2050,8 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
             }
         }
     }
+    // The scripts may run lorewright themselves, and those take their own turns.
+    cx.held.take();
     if !cx.dry_run
         && (want.is_empty() || want.contains(&"scripts"))
         && let Err(e) = build_scripts(&cx.root)
@@ -2032,14 +2092,7 @@ fn build_scripts(root: &std::path::Path) -> Res<()> {
         Err(_) => Config::default(),
     };
     for s in cfg.steps {
-        let (sh, flag) = if cfg!(windows) {
-            ("cmd", "/C")
-        } else {
-            ("sh", "-c")
-        };
-        let st = std::process::Command::new(sh)
-            .arg(flag)
-            .arg(&s.run)
+        let st = shell(&s.run)
             .current_dir(root)
             .status()
             .map_err(|e| format!("{}: {e}", s.name))?;
@@ -2049,6 +2102,25 @@ fn build_scripts(root: &std::path::Path) -> Res<()> {
         println!("{}: ok", s.name);
     }
     Ok(())
+}
+
+/// `line`, to run as it stands in the system's own shell.
+#[cfg(windows)]
+fn shell(line: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut c = std::process::Command::new("cmd");
+    // As an argument its quotes would arrive with backslashes, which cmd takes for text. With /S cmd
+    // drops the outer pair and nothing else.
+    c.raw_arg(format!("/S /C \"{line}\""));
+    c
+}
+
+/// `line`, to run as it stands in the system's own shell.
+#[cfg(not(windows))]
+fn shell(line: &str) -> std::process::Command {
+    let mut c = std::process::Command::new("sh");
+    c.arg("-c").arg(line);
+    c
 }
 
 fn cmd_settings(cx: &Ctx, only: Option<&str>, set: &[String], reset: bool) -> Res<ExitCode> {
@@ -2809,6 +2881,8 @@ fn cmd_init(cli: &Cli, preset: &str, type_: Option<&str>) -> Res<ExitCode> {
                 dry_run: false,
                 force: cli.force,
                 quiet: cli.quiet,
+                held: None.into(),
+                given: Given::default(),
             };
             return change(&cx, "init", |ops| {
                 for rel in &bare {

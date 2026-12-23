@@ -401,7 +401,7 @@ Move a note to another folder (under docs/)
 lorewright move <note> <folder> | lorewright move <folder> --where <query>
 ```
 
-Links are by name, so none change
+Links that name the old folder are mended
 
 - `<args>`: `<note> <folder>`, or just `<folder>` with --where (repeatable)
 - `--where <query>`: Every note this query matches (then leave out the note)
