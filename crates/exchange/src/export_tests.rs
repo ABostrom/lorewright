@@ -26,14 +26,14 @@ fn vault(files: &[(&str, &str)]) -> (std::path::PathBuf, Vault) {
 const FILES: &[(&str, &str)] = &[
     (
         "Places/Greyvale.md",
-        "---\ncomponents: [settlement]\nprovince: \"[[Vasir]]\"\nleadership:\n  - \"[[Reeve Ammon]]\"\n  - \"[[The Hidden Hand]]\"\nsecret_ally: \"[[The Hidden Hand]]\"\n---\nA town under [[Reeve Ammon|the reeve]]. %% note to self %%\nRumour: [[The Hidden Hand]].\n\n> [!warning] Behind the screen\n> The reeve is a traitor.\n\n> [!truth]\n> The well is poisoned.\n\n> [!truth]\n> secret:: false\n> The river floods each spring.\n\n![[greyvale.jpg]]\n",
+        "---\ncomponents: [settlement]\nprovince: \"[[Varne]]\"\nleadership:\n  - \"[[Reeve Aldan]]\"\n  - \"[[The Hidden Hand]]\"\nsecret_ally: \"[[The Hidden Hand]]\"\n---\nA town under [[Reeve Aldan|the reeve]]. %% note to self %%\nRumour: [[The Hidden Hand]].\n\n> [!warning] Behind the screen\n> The reeve is a traitor.\n\n> [!truth]\n> The well is poisoned.\n\n> [!truth]\n> secret:: false\n> The river floods each spring.\n\n![[greyvale.jpg]]\n",
     ),
     (
-        "People/Reeve Ammon.md",
+        "People/Reeve Aldan.md",
         "---\ncomponents: [character]\n---\nKeeps [[Greyvale]].\n",
     ),
     (
-        "Places/Vasir.md",
+        "Places/Varne.md",
         "---\ncomponents: [region]\npublish: false\n---\nHidden region.\n",
     ),
     (
@@ -53,15 +53,15 @@ fn public_json_hides_what_the_wiki_hides() {
         .iter()
         .map(|n| n["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["Greyvale", "Reeve Ammon"]);
+    assert_eq!(names, ["Greyvale", "Reeve Aldan"]);
     let g = &j["notes"][0];
     // Hidden notes vanish from fields, single links too.
-    assert_eq!(g["fields"]["leadership"], json!(["Reeve Ammon"]));
+    assert_eq!(g["fields"]["leadership"], json!(["Reeve Aldan"]));
     assert!(g["fields"].get("province").is_none(), "{g}");
     assert!(g["fields"].get("secret_ally").is_none());
-    assert_eq!(g["links"]["leadership"], json!(["Reeve Ammon"]));
+    assert_eq!(g["links"]["leadership"], json!(["Reeve Aldan"]));
     let text = g["text"].as_str().unwrap();
-    assert!(text.contains("[[Reeve Ammon|the reeve]]"), "{text}");
+    assert!(text.contains("[[Reeve Aldan|the reeve]]"), "{text}");
     for gone in [
         "note to self",
         "traitor",
@@ -84,13 +84,13 @@ fn gm_keeps_everything_but_comments() {
     let g = &j["notes"][0];
     assert_eq!(
         g["fields"]["province"],
-        json!("Vasir"),
+        json!("Varne"),
         "outside the set: a plain name"
     );
     assert_eq!(g["links"]["secret_ally"], json!(["The Hidden Hand"]));
     let text = g["text"].as_str().unwrap();
     assert!(text.contains("traitor") && text.contains("poisoned") && !text.contains("note to self"));
-    // Reeve Ammon is outside the set now: plain words.
+    // Reeve Aldan is outside the set now: plain words.
     assert!(text.contains("under the reeve."), "{text}");
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -110,7 +110,7 @@ fn foundry_entries_link_by_fixed_ids() {
     assert_eq!(g["_id"], json!(id));
     assert_ne!(g["pages"][0]["_id"], g["_id"]);
     let html = g["pages"][0]["text"]["content"].as_str().unwrap();
-    let link = format!("@UUID[JournalEntry.{}]{{the reeve}}", foundry_id("Reeve Ammon"));
+    let link = format!("@UUID[JournalEntry.{}]{{the reeve}}", foundry_id("Reeve Aldan"));
     assert!(html.contains(&link), "{html}");
     // A body link to a hidden note is plain words, as on the public site; never a journal link.
     assert!(
@@ -121,13 +121,13 @@ fn foundry_entries_link_by_fixed_ids() {
         !html.contains("secret::") && html.contains("floods each spring"),
         "{html}"
     );
-    assert!(html.contains("<strong>Leadership</strong>: Reeve Ammon"));
+    assert!(html.contains("<strong>Leadership</strong>: Reeve Aldan"));
     assert_eq!(g["flags"]["lorewright"]["folder"], json!("Settlement"));
 
     assert!(out.join("import.js").is_file());
     let index: Vec<String> =
         serde_json::from_str(&std::fs::read_to_string(out.join("foundry/index.json")).unwrap()).unwrap();
-    assert_eq!(index, ["Greyvale.json", "Reeve Ammon.json"]);
+    assert_eq!(index, ["Greyvale.json", "Reeve Aldan.json"]);
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -152,14 +152,14 @@ fn json_is_the_bundle_without_its_html() {
 #[test]
 fn foundry_follows_a_link_by_path() {
     let (dir, v) = vault(&[
-        ("Gods/Vecna.md", "A lich.\n"),
-        ("Cult.md", "Serves [[Gods/vecna|the Whispered One]].\n"),
+        ("Gods/Velda.md", "A lich.\n"),
+        ("Cult.md", "Serves [[Gods/velda|the Quiet One]].\n"),
     ]);
     let sel = Selection::new(&v, None, Trust::Public, None).unwrap();
     let out = dir.join("out");
     write(&sel, "foundry", &out);
     let cult = std::fs::read_to_string(out.join("foundry/Cult.json")).unwrap();
-    let link = format!("@UUID[JournalEntry.{}]{{the Whispered One}}", foundry_id("Vecna"));
+    let link = format!("@UUID[JournalEntry.{}]{{the Quiet One}}", foundry_id("Velda"));
     assert!(cult.contains(&link), "{cult}");
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -189,7 +189,7 @@ fn exporters_get_a_bundle_and_cannot_write_outside() {
         .find(|n| n["name"] == json!("Greyvale"))
         .unwrap();
     let html = g["html"].as_str().unwrap();
-    assert!(html.contains("href=\"#/n/Reeve%20Ammon\""), "{html}");
+    assert!(html.contains("href=\"#/n/Reeve%20Aldan\""), "{html}");
     assert!(!html.contains("traitor"), "{html}");
 
     let out = dir.join("out");

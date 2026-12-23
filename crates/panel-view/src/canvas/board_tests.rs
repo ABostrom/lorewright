@@ -166,7 +166,7 @@ fn a_name_drags_its_dot() {
         |n| n,
         vec![
             circle(at(20., 20.), 5.).key("a").prop("drag", "free"),
-            label(at(26., 20.), "Lion's Rest").key("a").prop("anchor", "left"),
+            label(at(26., 20.), "Lark's Rest").key("a").prop("anchor", "left"),
         ],
     );
     b.labels.insert(
