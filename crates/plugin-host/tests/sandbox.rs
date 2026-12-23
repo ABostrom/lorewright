@@ -191,6 +191,23 @@ fn a_crash_is_an_error_that_says_why_and_the_next_call_works() {
 }
 
 #[test]
+fn a_check_runs_only_the_rules_it_asks_for() {
+    use lorewright_core::check::{self, Level};
+    let p = package!();
+    let (_dir, v) = vault();
+    let found = |fatal: Level| {
+        let levels = [("fatal-test".to_string(), fatal)].into();
+        check::run(&p.check_rules(), &levels, &v, &Default::default())
+    };
+    let of = found(Level::Off);
+    assert_eq!(of.keys().collect::<Vec<_>>(), [&"quick test"]);
+    assert_eq!(of["quick test"].len(), v.notes.len());
+    // Asked for, the other one breaks the check of them all.
+    let of = found(Level::Error);
+    assert_ne!(of["quick test"].len(), v.notes.len(), "{of:?}");
+}
+
+#[test]
 fn it_sees_the_notes_and_nothing_else() {
     let p = package!();
     let (dir, v) = vault();

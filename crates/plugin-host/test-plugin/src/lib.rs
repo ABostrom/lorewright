@@ -1,6 +1,7 @@
 //! Not for use: a plugin that misbehaves in every way the sandbox must hold, for
 //! `../tests`.
 
+use lorewright_plugin_kit::core::check::{self, Finding, Rule};
 use lorewright_plugin_kit::core::ops::{Change, Ops};
 use lorewright_plugin_kit::core::tx::Edit;
 use lorewright_plugin_kit::core::visibility;
@@ -22,6 +23,28 @@ const ECHO: Function<String, String> = Function::new("test-plugin.echo", "1.0", 
 const UNSAID: Function<String, String> = Function::new("native.near", "1.0", "say");
 const FAR: Function<String, String> = Function::new("native.far", "1.0", "say");
 
+/// Finds something in every note.
+struct Quick;
+impl Rule for Quick {
+    fn kind(&self) -> &'static str {
+        "quick test"
+    }
+    fn check(&self, cx: &check::Cx, out: &mut Vec<Finding>) {
+        out.extend(cx.vault.notes.iter().map(|n| Finding::new(&n.rel, "here")));
+    }
+}
+
+/// Takes the whole check down with it.
+struct Fatal;
+impl Rule for Fatal {
+    fn kind(&self) -> &'static str {
+        "fatal test"
+    }
+    fn check(&self, _: &check::Cx, _: &mut Vec<Finding>) {
+        panic!("on purpose")
+    }
+}
+
 impl Plugin for Test {
     fn info(&self) -> Info {
         Info::new("test-plugin", "Test", "Misbehaves on purpose", Kind::Tool)
@@ -29,6 +52,10 @@ impl Plugin for Test {
 
     fn needs(&self) -> Needs {
         Needs::NONE.write(&["maps", "exports"])
+    }
+
+    fn check_rules(&self) -> Vec<&'static dyn Rule> {
+        vec![&Quick, &Fatal]
     }
 
     fn commands(&self) -> Vec<Command> {
