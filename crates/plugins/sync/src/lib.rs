@@ -49,7 +49,7 @@ impl Plugin for Sync {
         Info::new(
             "sync",
             "Git and sync",
-            "Keeps the vault in step with its git remote, for Publish, Note history and any plugin like them (uses your own git)",
+            "Syncs the vault with its git remote, for Publish, Note history and other plugins (uses your own git)",
             Kind::Tool,
         )
     }

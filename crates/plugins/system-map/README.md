@@ -65,7 +65,7 @@ system-map = "near: 1"
 see the files that changed, its open tasks and its pages, beside the map; double-click to open its
 note, or Ctrl and a click for a new tab.
 
-- **Needs work** leaves only what is behind its code or has open tasks. **Narrow**, beside it, takes words
+- **Needs work** leaves only what is behind its code or has open tasks. **Filter**, beside it, takes words
   or a query.
 - **Mentions** adds a dashed arrow for any other link in a page's text: a good list of what may be missing.
 - **Mark as checked** writes the commit checked out into the page's `verified_at`. Read the page against
@@ -147,7 +147,7 @@ in the wiki's folder.
 
    Better, say why as well, in a list on the page. A few words that begin with what it does read best on
    an arrow: "asks for the wind", not "Weather is used here". If the pages have such a list already under
-   another heading, name that in the **Headings for what a system uses, and why** setting.
+   another heading, name that in the **Dependency headings** setting.
 
    ```
    echo "- [[Weather]]: asks for the wind" | lorewright write "Ship handling" --section "Talks to" --append
@@ -176,9 +176,9 @@ To keep it true, when the code of a system changes:
 | | |
 |---|---|
 | Which notes are systems | a query, such as `system \|\| service`. Empty: as above |
-| Fields for what a system uses | `depends_on` to begin with; several with commas between |
-| Headings for what a system uses, and why | `Talks to` to begin with; several with commas between |
-| Field for what a system belongs to | `part_of` to begin with |
+| Dependency fields | `depends_on` to begin with; several with commas between |
+| Dependency headings | `Talks to` to begin with; several with commas between |
+| Parent field | `part_of` to begin with |
 
 | The checker says | When |
 |---|---|

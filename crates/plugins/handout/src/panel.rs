@@ -22,7 +22,7 @@ pub fn spec() -> PanelSpec {
             ..Default::default()
         })
     })
-    .tip("The open handout as the players will get it: print it, or export a PDF or a picture")
+    .tip("Preview, print or export the open handout")
     .icon("scroll-text")
     .was(&["HandoutView"])
 }
@@ -52,10 +52,10 @@ struct HandoutPanel {
 impl Panel for HandoutPanel {
     fn view(&mut self, cx: &Cx) -> Node {
         let Some(note) = cx.note else {
-            return nothing("Open a handout note to see it as the players will.");
+            return nothing("Open a handout note to preview it.");
         };
         let Some(i) = cx.vault.index_of(&note.rel) else {
-            return nothing("Open a handout note to see it as the players will.");
+            return nothing("Open a handout note to preview it.");
         };
         if !is_handout(note) {
             return self.offer(cx.vault, i);
@@ -125,7 +125,7 @@ impl HandoutPanel {
             "png" => self.export(Kind::Png, false, cx),
             "open" => self.export(Kind::Html, true, cx),
             "export-linked" => {
-                self.start("Writing the PDFs…".into(), rel.clone(), false);
+                self.start("Exporting PDFs…".into(), rel.clone(), false);
                 cx.start(JOB, jobs::EXPORT_LINKED, &Linked { note: rel });
             }
             "stop" => cx.request(Request::Stop { key: JOB.into() }),
@@ -221,10 +221,7 @@ impl HandoutPanel {
             }
             return;
         }
-        let line = format!(
-            "Made {}. Trim its text to what the players should see.",
-            self.making
-        );
+        let line = format!("Made {}. Remove anything the players shouldn't see.", self.making);
         if let Some(Target::Note(n)) = cx.vault.resolve(&self.making) {
             let rel = cx.vault.notes[n].rel.clone();
             cx.open(&rel);
@@ -264,13 +261,11 @@ impl HandoutPanel {
             );
             all.push(row([button(
                 "export-linked",
-                format!("Export them all as PDFs ({n})"),
+                format!("Export all as PDFs ({n})"),
             )
             .style("primary")
             .disabled(self.busy)
-            .tip(
-                "Each in its own style, to exports/handouts/: ready to print for the session",
-            )]));
+            .tip("Saves to exports/handouts/")]));
         }
         let campaigns = crate::campaigns(v);
         if campaigns.is_empty() {
@@ -320,12 +315,7 @@ impl HandoutPanel {
                         "plain",
                         "exports/handouts/<note>.png, the first page, for a screen or a VTT",
                     ),
-                    export(
-                        "open",
-                        "Open in browser",
-                        "ghost",
-                        "See the page exactly, and print it from the browser",
-                    ),
+                    export("open", "Open in browser", "ghost", "Open in the browser to print"),
                 ])
                 .collect::<Vec<_>>(),
         )

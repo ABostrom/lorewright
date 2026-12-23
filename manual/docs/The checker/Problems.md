@@ -25,12 +25,12 @@ yellow one a warning. Click a rule to fold it away, and a problem to open its no
    when there are several. **Fix by hand** means Lorewright can't tell what was meant.
 2. Pick one. The lines it changes show below, red for what goes and green for what comes, in every
    note it touches. Nothing is picked beforehand where it would be a guess.
-3. **Make this change** writes exactly that. **Undo** takes it back, as does **Ctrl Alt Z**.
+3. **Apply** writes exactly that. **Undo** takes it back, as does **Ctrl Alt Z**.
 
 A link to a note that isn't written yet can make the note. When the kind isn't clear from the field,
-**Choose its kind…** asks.
+**Choose a type…** asks.
 
-**Fix those…** at the top does every problem that has one sure answer, as one change with one undo. It
+**Fix…** at the top does every problem that has one sure answer, as one change with one undo. It
 shows them all first. The rest wait for you.
 
 Plugins offer fixes for what their own rules find, and they show here too. The same fixes run on the

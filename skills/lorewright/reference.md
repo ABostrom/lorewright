@@ -10,7 +10,7 @@ Written by `lorewright agents` from the CLI itself. `lorewright commands --json`
 - `--force`: Write even if the checker would report more errors afterwards
 - `--quiet`: Only the essentials
 
-## Start here
+## Getting started
 
 ### commands
 
@@ -35,7 +35,7 @@ Changes: nothing (read only). From: built-in.
 
 ### init
 
-Start a vault: a few traits in .types/, and for a wiki the worldbuilding plugins switched off
+Create a vault: a few traits in .types/, and for a wiki the worldbuilding plugins switched off
 
 ```
 lorewright init [--preset <lore|wiki>] [--type <trait>]
@@ -43,7 +43,7 @@ lorewright init [--preset <lore|wiki>] [--type <trait>]
 
 The folder may hold notes already, in docs/ or at its top level; they stay where they are
 
-- `--preset <lore|wiki>`: What the vault is for: lore or wiki (default lore)
+- `--preset <lore|wiki>`: The preset: lore or wiki (default lore)
 - `--type <trait>`: Give this trait to every note that has none (`lorewright undo` takes it back)
 
 ```
@@ -82,7 +82,7 @@ Changes: files outside the notes, only with --write; otherwise nothing. From: bu
 
 ### get
 
-Read a note: its fields, or just some of them, or one section of its body
+Read a note: all fields, chosen fields, or one section of its body
 
 ```
 lorewright get <note>... [--fields <a,b>] [--names] [--follow <levels>] [--section <heading>] [--body] [--brief] [--limit <characters>] [--from <line>]
@@ -129,7 +129,7 @@ Changes: nothing (read only). From: built-in.
 
 ### context
 
-Everything around a note in one go: fields, outline, links out, links in
+A note's fields, outline, outgoing links and incoming links
 
 ```
 lorewright context <note>
@@ -178,7 +178,7 @@ Changes: nothing (read only). From: built-in.
 
 ### missing
 
-Link targets with no note yet, most-linked first: the to-do list
+Link targets with no note, most-linked first
 
 ```
 lorewright missing [--limit <n>] [--names]
@@ -486,7 +486,7 @@ Changes: notes in the vault (checked, journalled: `lorewright undo` takes it bac
 
 ### retype
 
-Add or drop traits
+Add or remove traits
 
 ```
 lorewright retype [<note>] [--add <a,b>] [--drop <a,b>] [--where <query>]
@@ -598,7 +598,7 @@ lorewright act claim-from-selection --note "Aldric Vey" --select "the bridge fel
 
 Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
 
-## Check and mend
+## Check and fix
 
 ### check
 
@@ -643,7 +643,7 @@ Changes: notes in the vault (checked, journalled: `lorewright undo` takes it bac
 
 ### rules
 
-Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml)
+Every checker rule, its id and its level in this vault (.lorewright/rules.toml)
 
 ```
 lorewright rules
@@ -727,7 +727,7 @@ Changes: files outside the notes, only with --out; otherwise nothing. From: buil
 
 ### fix
 
-Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first fix, `fix one-way-link:3f9a2c1b=unlist` picks one, and `=write-it:settlement` answers what a fix asks
+Fix checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first fix, `fix one-way-link:3f9a2c1b=unlist` picks one, and `=write-it:settlement` answers what a fix asks
 
 ```
 lorewright fix [<ids>...] [--all]
@@ -752,7 +752,7 @@ Changes: notes in the vault (checked, journalled: `lorewright undo` takes it bac
 
 ### build
 
-Bring generated parts up to date: runs each switched-on plugin's build steps (`lorewright plugins` lists them), then the vault's own (.lorewright/build.toml), as one checked change
+Update generated content: runs each switched-on plugin's build steps (`lorewright plugins` lists them), then the vault's own (.lorewright/build.toml), as one checked change
 
 ```
 lorewright build [--steps <a,b>] [--note <notes>]
@@ -772,7 +772,7 @@ Changes: notes in the vault (checked, journalled: `lorewright undo` takes it bac
 
 ### package new
 
-Start a plugin: a small Rust crate that builds, runs and has a test
+Create a plugin: a small Rust crate that builds, runs and has a test
 
 ```
 lorewright package new <dir> [--lorewright <folder>]
@@ -960,7 +960,7 @@ Changes: nothing (read only). From: plugin map.
 
 ### maps new
 
-Give a place a map of its own from a picture: copies it to images/maps/ and starts maps/<place>.json (same format as the world map, keyed by note name)
+Add a map to a place from a picture: copies it to images/maps/ and starts maps/<place>.json (same format as the world map, keyed by note name)
 
 ```
 lorewright maps new <place> <picture>
@@ -1185,7 +1185,7 @@ Changes: nothing (read only). From: plugin ties.
 
 ### relation
 
-what a is to b ("first cousin once removed") and the chain of links
+how a is related to b ("first cousin once removed"), with the links between them
 
 ```
 lorewright relation <a> <b>
@@ -1253,7 +1253,7 @@ Changes: nothing (read only). From: plugin ties.
 
 ### sides
 
-who stands with it; with two, who stands with both and kin across
+members and allies; with two, those shared by both and kin across
 
 ```
 lorewright sides <faction> [<faction>]
@@ -1669,7 +1669,7 @@ Changes: nothing (read only). From: plugin calendar.
 
 ### status
 
-what has changed in the vault's git repository, and how far it is from the remote
+the vault's uncommitted changes, and commits ahead of and behind the remote
 
 ```
 lorewright status
@@ -1688,14 +1688,14 @@ Changes: nothing (read only). From: plugin publish.
 
 ### pull
 
-bring in what changed on the remote (fast-forward, or merge)
+fetch and merge changes from the remote
 
 ```
 lorewright pull
 ```
 
 ```
-Changes to the same note are put together. Where both sides changed the same words nothing is brought in until `lorewright settle` says what to keep.
+Changes to the same note are merged. Where both sides changed the same words, nothing is merged until the conflict is resolved with `lorewright settle`.
 ```
 
 ```
@@ -1729,7 +1729,7 @@ Changes: the git repository (commits, pulls or pushes). From: plugin publish.
 
 ### sync
 
-one safe round of pull, commit and push
+pull, commit and push
 
 ```
 lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]
@@ -1755,7 +1755,7 @@ Changes: the git repository (commits, pulls or pushes). From: plugin publish.
 
 ### settle
 
-choose what to keep where a file changed both here and on the remote
+resolve files that changed both here and on the remote
 
 ```
 lorewright settle [<file>=<picks>...] [--mine | --theirs]
@@ -1767,7 +1767,7 @@ Arguments:
 Options:
   --mine             keep this side's version of everything not named
   --theirs           take the other side's version of everything not named
-Without arguments, lists what clashes, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Changes that don't clash are in either way. A safety ref is left first, and both versions stay in git's history.
+Without arguments, lists the conflicts, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Other changes are merged either way. A safety ref is left first, and both versions stay in git's history.
 ```
 
 ```
@@ -1807,7 +1807,7 @@ Changes: files outside the notes. From: plugin exchange.
 
 ### import
 
-Bring notes in from a folder or file
+Import notes from a folder or file
 
 ```
 lorewright import [<importer>] [<source>] [--opt <key=value>] [--update]

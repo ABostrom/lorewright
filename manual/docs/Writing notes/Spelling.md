@@ -14,7 +14,7 @@ covers:
 ## In short
 
 Markdown and Split mode underline misspelled words. **Right-click** one for corrections, or
-**Add to this vault's words** to stop it being marked.
+**Add to dictionary** to stop it being marked.
 
 ## Details
 

@@ -102,7 +102,7 @@ age = { type = "number" }
 /// The panel in its tab.
 fn tab() -> Bench {
     let mut d = open(Saved::default());
-    assert!(d.shows("Pick a kind of note"));
+    assert!(d.shows("Choose a type"));
     d.set("from", "character");
     d
 }
@@ -365,5 +365,5 @@ fn copying_gives_a_spreadsheet_its_rows() {
 #[test]
 fn a_block_that_does_not_read_says_why() {
     let d = in_note("frm: character");
-    assert!(d.shows("This table can't be shown"));
+    assert!(d.shows("Can't show this table"));
 }

@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Bring in what changed on the remote (fast-forward, or merge)"
+summary: "Fetch and merge changes from the remote"
 area: "[[The command line]]"
 plugin: "[[Publish plugin]]"
 usage: "lorewright pull"
@@ -20,7 +20,7 @@ Bring in what changed on the remote (fast-forward, or merge).
 %% help: start %%
 `lorewright pull`
 
-Changes to the same note are put together. Where both sides changed the same words nothing is brought in until `lorewright settle` says what to keep.
+Changes to the same note are merged. Where both sides changed the same words, nothing is merged until the conflict is resolved with `lorewright settle`.
 
 *It runs git.*
 %% help: end %%

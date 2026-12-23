@@ -14,7 +14,7 @@ pages:
   - "[[Transactions]]"
   - "[[Two-way links]]"
   - "[[Types folder]]"
-  - "[[Views on every note of a kind]]"
+  - "[[Views for a type]]"
 ---
 # Traits and fields
 
@@ -32,5 +32,5 @@ you can query, check and generate from, without the notes ever stopping being Ma
   [[Templates]], [[Transactions]].
 - The file: [[Types folder]].
 - Jobs: [[Design your own traits]], [[Add a trait to many notes]],
-  [[Views on every note of a kind]].
+  [[Views for a type]].
 - No traits yet? The [[RPG world pack]] brings a full set for a tabletop world.

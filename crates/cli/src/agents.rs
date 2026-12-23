@@ -75,10 +75,10 @@ fn built_in_effect(name: &str) -> Effect {
 
 /// The groups the CLI's own commands are listed under, in reading order.
 const BUILT_IN_GROUPS: &[&str] = &[
-    "Start here",
+    "Getting started",
     "Read and find",
     "Change notes",
-    "Check and mend",
+    "Check and fix",
     "Build",
     "Packages",
     "Other",
@@ -87,14 +87,14 @@ const BUILT_IN_GROUPS: &[&str] = &[
 fn group_of(name: &str) -> &'static str {
     let first = name.split(' ').next().unwrap_or(name);
     match first {
-        "commands" | "init" | "agents" => "Start here",
+        "commands" | "init" | "agents" => "Getting started",
         "get" | "outline" | "context" | "query" | "views" | "stats" | "missing" | "orphans" | "mentions" => {
             "Read and find"
         }
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
         | "apply" | "history" | "undo" | "actions" | "act" => "Change notes",
         "check" | "rules" | "fix" | "plugins" | "settings" | "hooks" | "callouts" | "types-rust" => {
-            "Check and mend"
+            "Check and fix"
         }
         "build" => "Build",
         "package" => "Packages",

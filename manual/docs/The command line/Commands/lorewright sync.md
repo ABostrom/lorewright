@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "One safe round of pull, commit and push"
+summary: "Pull, commit and push"
 area: "[[The command line]]"
 plugin: "[[Publish plugin]]"
 usage: "lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]"

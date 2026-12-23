@@ -10,7 +10,7 @@ uses:
   - "[[Two-way links]]"
   - "[[lorewright retype]]"
   - "[[lorewright check]]"
-next: "[[Find anything]]"
+next: "[[Search a vault]]"
 ---
 # Design your own traits
 
@@ -69,4 +69,4 @@ are links.
 
 ## What next
 
-[[Find anything]]: now that notes are typed, the content browser and queries come alive.
+[[Search a vault]]: now that notes are typed, the content browser and queries come alive.

@@ -26,13 +26,13 @@ impl Plugin for Ties {
         Info::new(
             "ties",
             "Ties",
-            "Trace ties between notes: kin, relations, chains of links, sides and tensions",
+            "Kin, relations, paths, allegiances and tensions between notes",
             Kind::Tool,
         )
     }
 
     fn contracts(&self) -> Vec<Contract> {
-        let about = "Who is whose parent, child or partner, who stands with whom, and which ties pull";
+        let about = "Kin, allegiances and conflicting ties";
         vec![
             Contract::new(api::NAME, api::VERSION, about)
                 .answer(&KIN, |seat, _| Ok(kin(seat.vault)))
@@ -54,7 +54,7 @@ impl Plugin for Ties {
                     "  lorewright kin \"Aldric Vey\"\n",
                     "  lorewright kin \"Aldric Vey\" --up 4 --down 0 --json"
                 )),
-            Command::new("relation", "<a> <b>: what a is to b (\"first cousin once removed\") and the chain of links", &run_relation).help(concat!(
+            Command::new("relation", "<a> <b>: how a is related to b (\"first cousin once removed\"), with the links between them", &run_relation).help(concat!(
                     "Arguments:\n",
                     "  <a> <b>     two people\n",
                     "Prints what a is to b in words and the chain of kin links behind it.\n",
@@ -83,7 +83,7 @@ impl Plugin for Ties {
                     "  lorewright ties \"Millford\"\n",
                     "  lorewright ties \"Millford\" --json"
                 )),
-            Command::new("sides", "<faction> [<faction>]: who stands with it; with two, who stands with both and kin across", &run_sides).help(concat!(
+            Command::new("sides", "<faction> [<faction>]: members and allies; with two, those shared by both and kin across", &run_sides).help(concat!(
                     "Arguments:\n",
                     "  <faction>             who stands with it (affiliation, house, parent factions)\n",
                     "  <faction> <faction>   who stands with both, and kin across the two\n",

@@ -242,17 +242,17 @@ pub fn fix_action(fix: &Fix) -> Action {
     let (note, field, value) = (stem(&fix.rel), &fix.field, clean(&fix.value));
     let label = match fix.op {
         "add" => format!("Add {value} to {field} on {note}"),
-        "remove" => format!("Take {value} off {field} on {note}"),
+        "remove" => format!("Remove {value} from {field} on {note}"),
         "relink" => match value.split_once('#') {
             Some((_, heading)) => format!("Link to “{heading}” instead"),
             None => format!("Link to {value} instead"),
         },
-        "unlink" => "Take the link off and keep the words".into(),
+        "unlink" => "Remove the link and keep the text".into(),
         "write" if fix.asks() => format!("Write the note {value}"),
         "write" => format!("Write the note {value}, a {field}"),
         "rename" => format!("Rename it to {value}"),
         "retype" if field.is_empty() => format!("Make it a {value}"),
-        "retype" if value.is_empty() => format!("Take the trait {field} off"),
+        "retype" if value.is_empty() => format!("Remove the trait {field}"),
         "retype" => format!("Make it a {value}, not a {field}"),
         _ if value.is_empty() => format!("Empty {field} on {note}"),
         _ => format!("Set {field} on {note} to {value}"),

@@ -55,12 +55,12 @@ pub fn spec() -> PanelSpec {
     PanelSpec::new("graph", "Graph", Dock::Centre, &|_, saved| {
         Box::new(GraphPanel::new(saved))
     })
-    .tip("What the current note links to, and what links to it")
+    .tip("Links to and from the current note")
     .icon("waypoints")
     .slots(vec![Slot::new("Everything", Dock::Left).stack(1).height(320.)])
     .takes(Takes::new(
         "in graph",
-        "Narrow the Graph to these notes: its rings, references and the notes chains pass through",
+        "Filter the Graph to these notes: its rings, references and the notes chains pass through",
     ))
     .was(&["GraphView"])
 }
@@ -74,18 +74,18 @@ enum Tab {
 
 impl Tab {
     const ALL: [(Tab, &str, &str, &str); 3] = [
-        (Tab::Around, "around", "Around", "The notes round this one"),
+        (Tab::Around, "around", "Around", "Notes near this one"),
         (
             Tab::Refs,
             "references",
             "References",
-            "Who links here, with the sentence that does",
+            "Links to this note, in context",
         ),
         (
             Tab::Chains,
             "chains",
             "Chains",
-            "The ways this note and another are linked",
+            "Paths between this note and another",
         ),
     ];
 
@@ -283,7 +283,7 @@ fn narrowing(text: &str, v: &Vault, schema: Option<&Schema>) -> Keep {
 impl Panel for GraphPanel {
     fn view(&mut self, cx: &Cx) -> Node {
         let Some(c) = here(cx) else {
-            return nothing("Open a note to see what it connects to.");
+            return nothing("Open a note to see its links.");
         };
         if self.stale {
             self.stale = false;
@@ -403,14 +403,14 @@ impl GraphPanel {
             .map(|w| option(w.query.clone(), w.name.clone()))
             .collect();
         if choices.is_empty() {
-            choices.push(option("", "No saved views yet").disabled(true));
+            choices.push(option("", "No saved views").disabled(true));
         } else {
             choices.extend([divider(), option("", "Everything")]);
         }
         flow([
             choice("tab", self.tab.id(), tabs).small(),
             input("narrow", self.narrow.as_str())
-                .prop("placeholder", "Narrow: a query, e.g. character || faction")
+                .prop("placeholder", "Filter: a query, e.g. character || faction")
                 .prop("live", true)
                 .maybe("error", error)
                 .small()
@@ -420,7 +420,7 @@ impl GraphPanel {
             menu("views", "Views", choices)
                 .style("ghost")
                 .small()
-                .tip("Narrow by a saved view"),
+                .tip("Filter by a saved view"),
         ])
         .prop("pad-x", 8)
         .prop("pad-y", 4)
@@ -447,8 +447,8 @@ impl GraphPanel {
         ];
         if !self.refs_out {
             let steps = [
-                ("1", "The notes that link here"),
-                ("2", "And the notes that link to those"),
+                ("1", "Notes that link here"),
+                ("2", "Two links back"),
                 ("3", "Three links back"),
             ];
             controls.push(small("Steps back"));
@@ -469,7 +469,7 @@ impl GraphPanel {
         };
         let count = match self.keep {
             Keep::Some(_) => format!(
-                "{name} {what} {} of {} notes matching the narrowing.",
+                "{name} {what} {} of {} notes matching the filter.",
                 shown.len(),
                 all.len()
             ),
@@ -495,11 +495,7 @@ impl GraphPanel {
             .filter(|r| r.quote.is_some() || r.fields.is_empty())
             .peekable();
         if mentions.peek().is_some() {
-            col.push(section(if self.refs_out {
-                "What it says about them"
-            } else {
-                "What they say about it"
-            }));
+            col.push(section(if self.refs_out { "Outgoing" } else { "Incoming" }));
         }
         for r in mentions {
             let quote = r.quote.as_deref().map(|q| small(q).prop("pad-x", 18));
@@ -565,23 +561,20 @@ impl GraphPanel {
                 "fields-only",
                 "Fields only",
                 self.fields_only,
-                "Leave out links that are only in the text",
+                "Ignore links in the text",
             ),
             flip(
                 "through-hubs",
                 "Through hubs",
                 self.through_hubs,
-                "Walk through notes that link to almost everything (the realm, a continent)",
+                "Include paths through heavily linked notes",
             ),
         ])];
         match self.target.as_deref().and_then(|t| walk::find(v, t)) {
             None => col.push(small(
-                "Choose another note to see how the two are linked: the shortest chains first, then other ways round.",
+                "Choose another note to list the paths between them, shortest first.",
             )),
-            Some(b) if b == c => col.push(small(format!(
-                "You're at {}, the end of the chain.",
-                v.notes[b].stem
-            ))),
+            Some(b) if b == c => col.push(small(format!("{} is the end of the chain.", v.notes[b].stem))),
             Some(b) => self.found(v, c, b, &mut col),
         }
         scroll("chains", [column(col).gap(6.).pad(12.)])

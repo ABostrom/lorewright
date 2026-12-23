@@ -846,14 +846,14 @@ impl Whiteboard {
                 "more",
                 "",
                 [
-                    option("rename", "Rename the board"),
-                    option("delete", "Delete the board").prop("danger", true),
+                    option("rename", "Rename board"),
+                    option("delete", "Delete board").prop("danger", true),
                 ],
             )
             .icon("ellipsis")
             .small()
             .style("ghost")
-            .tip("More for this board")
+            .tip("Board options")
             .disabled(!ready),
             button("new", "New board").small().icon("plus"),
             space().grow(),
@@ -863,12 +863,12 @@ impl Whiteboard {
                 icon_button(
                     "boxes",
                     "square-dashed-mouse-pointer",
-                    "Drag a box to choose several cards. Shift click adds one",
+                    "Drag to select cards. Shift click adds one",
                 )
                 .small()
                 .selected(self.kept.boxes),
                 button("add-group", "Group").small().icon("group"),
-                pick_note("add-note", "Note", "Put a note on the board")
+                pick_note("add-note", "Note", "Add a note")
                     .small()
                     .icon("file-text"),
                 button("card", "Card").small().icon("plus").style("primary"),
@@ -884,7 +884,7 @@ impl Whiteboard {
             _ => false,
         });
         let mut said = vec![if cards == 0 {
-            "No cards yet".into()
+            "No cards".into()
         } else {
             count(cards, "card")
         }];
@@ -897,7 +897,7 @@ impl Whiteboard {
             said.push(count(board.edges.len(), "arrow"));
         }
         let small = |t: String| text(t).small().muted();
-        let hint = "Double click for a new card. Drag a note here from any list";
+        let hint = "Double click to add a card, or drag in a note";
         foot([small(said.join(" · ")), space().grow(), small(hint.into())])
     }
 
@@ -951,7 +951,7 @@ impl Whiteboard {
                     text(what),
                     row([
                         space().grow(),
-                        button("keep", "Keep it"),
+                        button("keep", "Cancel"),
                         button("delete", "Delete").style("danger").prop("enter", true),
                     ]),
                 ],
@@ -1006,7 +1006,7 @@ impl Panel for Whiteboard {
             }
             (_, Some(why)) => nothing(format!("{why}. It is left as it is.")).grow(),
             _ => column([
-                text("No boards yet. A board is a free canvas for notes, cards and arrows. It is kept as a .canvas file, which other apps open too.")
+                text("No boards. A board is a canvas of notes, cards and arrows, saved as a .canvas file.")
                     .muted(),
                 row([button("new-first", "New board").icon("plus").style("primary")]),
             ])

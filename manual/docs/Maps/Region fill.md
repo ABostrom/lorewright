@@ -18,7 +18,7 @@ at rivers and at other colours, and gives the outline as an area's corners.
 
 ## Details
 
-- In the [[Map panel]]'s edit mode: **Fill <place> from a click**. **Stop at smaller changes of
+- In the [[Map panel]]'s edit mode: **Fill <place>**. **Stop at smaller changes of
   colour** tightens it when a region bleeds into its neighbour.
 - On the command line: `lorewright maps fill 0.19,0.69 [--map <place>] [--spread 30] [--save
   "<Region>"]`. `--spread` is how different a colour may be and still count as the same region;

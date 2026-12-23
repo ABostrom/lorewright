@@ -30,7 +30,7 @@ impl Plugin for CodeWiki {
         Info::new(
             ID,
             "Code wiki",
-            "For a wiki that documents a codebase: pages say which code they cover, and the checker says when that code has moved on",
+            "For a wiki about a codebase: links pages to source files, and reports pages that are out of date",
             Kind::World,
         )
         .off()
@@ -48,7 +48,7 @@ impl Plugin for CodeWiki {
     }
 
     fn contracts(&self) -> Vec<Contract> {
-        let about = "Which pages of the wiki describe a file of the code, and which are behind it";
+        let about = "Finds the pages that cover a source file, and outdated pages";
         vec![
             Contract::new(api::CODE_WIKI, "1.1", about)
                 .answer(&PAGES, |seat, ask| {
@@ -95,7 +95,7 @@ impl Plugin for CodeWiki {
             )),
             Command::new(
                 "stale",
-                "each page behind its code, with the files that changed since it was verified",
+                "each outdated page, with the files that changed since it was verified",
                 &stale,
             )
             .help(concat!(

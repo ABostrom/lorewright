@@ -302,7 +302,7 @@ fn adds(m: &Manifest) -> Vec<String> {
         out.push("Suggestions while you type".into());
     }
     if m.hides {
-        out.push("Keeps some lines from readers".into());
+        out.push("Hides text from readers".into());
     }
     out
 }

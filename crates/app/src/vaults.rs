@@ -14,7 +14,7 @@ use gpui_kit::*;
 
 use crate::config;
 
-/// Swap to a vault opened here before.
+/// Switch to a vault opened here before.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = lorewright, no_json)]
 pub struct SwitchVault {
@@ -75,7 +75,7 @@ pub fn items(mut menu: PopupMenu, open: Option<&Path>, swap: &Swap) -> PopupMenu
                                 .ghost()
                                 .xsmall()
                                 .icon(IconName::Close)
-                                .tooltip("Take it off this list. The folder and its notes stay")
+                                .tooltip("Remove from this list. The folder and its notes stay")
                                 .on_click(move |_, _, _| press.set(true)),
                         )
                     })
@@ -130,13 +130,13 @@ pub fn offer_forget(root: &Path, window: &mut Window, cx: &mut App) {
                     .child(
                         Button::new("vault-keep")
                             .ghost()
-                            .label("Keep it on the list")
+                            .label("Keep in list")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("vault-forget")
                             .primary()
-                            .label("Take it off the list")
+                            .label("Remove from list")
                             .on_click(move |_, window, cx| {
                                 window.close_dialog(cx);
                                 forget(&gone, window, cx);
@@ -161,7 +161,7 @@ pub fn welcome(swap: &Swap, cx: &App) -> Option<impl IntoElement + use<>> {
             .pt_4()
             .gap_1()
             .items_center()
-            .child(div().text_sm().text_color(quiet).child("Opened before"))
+            .child(div().text_sm().text_color(quiet).child("Recent vaults"))
             .children(known.into_iter().take(SHOWN).enumerate().map(|(k, root)| {
                 let swap = swap.clone();
                 let at = place(&root, home.as_deref());

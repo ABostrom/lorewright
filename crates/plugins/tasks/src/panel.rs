@@ -42,12 +42,12 @@ pub fn spec() -> PanelSpec {
             ..Default::default()
         })
     })
-    .tip("What there is to do, on a board of cards")
+    .tip("Tasks on a board")
     .icon("square-kanban")
     .slots(vec![Slot::new("Everything", Dock::Centre).order(3)])
     .block(LANG)
     .keys(&UNDO)
-    .takes(Takes::new("on the task board", "The tasks among them, as cards"))
+    .takes(Takes::new("on the task board", "Tasks among these notes"))
 }
 
 /// What the board keeps while it is shut, besides the query.
@@ -88,7 +88,7 @@ const HEADS: [(&str, &str, f32); 6] = [
     ("owner", "Owner", 110.),
     ("due", "Due", 90.),
     ("about", "About", 0.),
-    ("waits", "Waits for", 0.),
+    ("waits", "Blocked by", 0.),
 ];
 
 /// The colour a priority wears, for those that stand out: the same as in a table.
@@ -185,7 +185,7 @@ impl BoardPanel {
 
     fn bar(&self, board: &Board) -> Node {
         let view = if self.kept.list { "list" } else { "board" };
-        let mut whose = vec![option("", "Everyone"), option(NOBODY, "Nobody yet")];
+        let mut whose = vec![option("", "Everyone"), option(NOBODY, "Unassigned")];
         let mut owners = board.owners();
         if !["", NOBODY].contains(&self.kept.owner.as_str()) && !owners.contains(&self.kept.owner) {
             owners.push(self.kept.owner.clone());
@@ -197,7 +197,7 @@ impl BoardPanel {
                 .small()
                 .icon("circle-play")
                 .selected(self.kept.ready)
-                .tip("Only tasks in the first column that wait for nothing"),
+                .tip("Unblocked tasks in the first column"),
             select("whose", &self.kept.owner, whose).prop("small", true),
             self.narrow.view("query", "priority == high"),
             copy_block("board"),
@@ -267,13 +267,13 @@ impl BoardPanel {
                     format!("name:{at}"),
                     refused.as_ref().map_or("", |(typed, _)| typed),
                 )
-                .prop("placeholder", "What is there to do?")
+                .prop("placeholder", "Task name")
                 .prop("enter", true)
                 .prop("focus", true)
                 .maybe("error", refused.as_ref().map(|(_, why)| why.clone()))
                 .grow(),
                 button(format!("add:{at}"), "Add").small().prop("enter", true),
-                icon_button("stop-adding", "x", "Stop adding").small(),
+                icon_button("stop-adding", "x", "Cancel").small(),
             ]),
             _ => row([button(format!("start-adding:{at}"), "Add a card")
                 .style("ghost")
@@ -316,7 +316,7 @@ impl BoardPanel {
             };
             sign("square-check", format!("{}/{}", c.ticks.0, c.ticks.1), hue)
         });
-        let owner = (!t.owner.is_empty()).then(|| [space().grow(), badge(&t.owner).tip("Whose it is")]);
+        let owner = (!t.owner.is_empty()).then(|| [space().grow(), badge(&t.owner).tip("Owner")]);
         let foot: Vec<Node> = (about.chain(ticks).chain(due(c)))
             .chain(owner.into_iter().flatten())
             .collect();
@@ -427,7 +427,7 @@ impl BoardPanel {
                 Ok(at) if at < board.columns.len() => shift(cx, &board, moved, at, Spot::End),
                 _ => return,
             },
-            _ => Err("Drop a page on a card to say the task is about it.".into()),
+            _ => Err("Drop a page on a card to link it.".into()),
         };
         if let Err(why) = done {
             cx.say_error(why);
@@ -529,7 +529,7 @@ fn menu(key: String, board: &Board, c: &Card) -> Node {
         .map(|p| option(format!("priority:{p}"), title_case(p)).prop("checked", p == c.task.priority));
     Node::new("context-menu")
         .key(key)
-        .child(option("open-card", "Open the card"))
+        .child(option("open-card", "Open"))
         .children(open_options())
         .child(divider())
         .children(moves(board, c))

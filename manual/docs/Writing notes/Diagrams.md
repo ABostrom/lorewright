@@ -5,7 +5,7 @@ summary: Flowcharts and sequence diagrams from a `mermaid` block, drawn as you t
 area: "[[Writing notes]]"
 see_also:
   - "[[Family panel]]"
-  - "[[Coming from another Markdown app]]"
+  - "[[Switching from another Markdown app]]"
   - "[[Pictures and embeds]]"
 covers:
   - crates/plugins/diagrams/**

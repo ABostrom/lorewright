@@ -11,9 +11,9 @@ uses:
   - "[[Queries]]"
   - "[[Saved views]]"
   - "[[Graph panel]]"
-next: "[[Trace how two notes are linked]]"
+next: "[[Find links between two notes]]"
 ---
-# Find anything
+# Search a vault
 
 ## Steps
 

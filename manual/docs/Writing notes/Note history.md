@@ -38,7 +38,7 @@ repository, or for a note that has never been committed.
 
 - Click a version to see what differs from the note now: each changed field, before and after,
   then the text, green for what was added since and red for what went.
-- **Put back version n** makes the note as it was then. **Bring back** writes a deleted note again,
+- **Restore version n** makes the note as it was then. **Restore** writes a deleted note again,
   as it was before it went. Both are ordinary changes: the checker gates them, [[Undo and the journal]]
   takes them back, and nothing is committed until you publish.
 - For a fixed point to compare against, tag a commit in git (`git tag session-4`) and ask

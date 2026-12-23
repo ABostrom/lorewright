@@ -6,7 +6,7 @@ area: "[[Finding things]]"
 see_also:
   - "[[Queries]]"
   - "[[Saved views]]"
-  - "[[Coming from another Markdown app]]"
+  - "[[Switching from another Markdown app]]"
 covers:
   - crates/dataview/**
 verified_at: 03022f3fe54b674319fb9655c70d39ef2cd3e49f
@@ -39,7 +39,7 @@ note ([[Hiding from the public]]). Editing a note on the website shows a query a
 is built again.
 
 To edit what a table lists, use a [[Table blocks|table block]] in its place. Either can be shown on every
-note of a kind ([[Views on every note of a kind]]). For a new vault, a [[Saved views|saved view]] does the same job in the [[Content Browser]], and the command line and
+note of a kind ([[Views for a type]]). For a new vault, a [[Saved views|saved view]] does the same job in the [[Content Browser]], and the command line and
 exports can use it too.
 
 ## Examples

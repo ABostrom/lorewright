@@ -6,7 +6,7 @@ area: "[[Finding things]]"
 see_also:
   - "[[Board blocks]]"
   - "[[Conversation blocks]]"
-  - "[[Views on every note of a kind]]"
+  - "[[Views for a type]]"
 covers:
   - crates/note-block/**
   - crates/plugins/system-map/src/block.rs
@@ -50,7 +50,7 @@ near: 1
 ````
 
 The same in the note of every system, without a block in each, from `.types/system.toml`
-([[Views on every note of a kind]]):
+([[Views for a type]]):
 
 ```toml
 name = "system"

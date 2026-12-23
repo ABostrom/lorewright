@@ -21,7 +21,7 @@ never asks GitHub.
 
 ## Details
 
-- **Channels** (Settings, Updates): **Every new build** takes the pre-releases built from every
+- **Channels** (Settings, Updates): **All builds** takes the pre-releases built from every
   change to the main branch; **Tagged releases only** waits for stable ones.
 - **Check for updates** in the ☰ menu or the palette checks now; the outcome shows in
   [[Background tasks]]: up to date, ready (restart), not installed (portable), or couldn't reach

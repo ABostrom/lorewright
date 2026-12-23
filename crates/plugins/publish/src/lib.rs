@@ -33,7 +33,7 @@ impl Plugin for Publish {
         Info::new(
             "publish",
             "Publish and pull",
-            "Publish the vault to its git remote (GitHub or any other), and pull in changes made elsewhere (uses your own git)",
+            "Publish the vault to its git remote (GitHub or any other), and pull changes (uses your own git)",
             Kind::Tool,
         )
     }
@@ -67,7 +67,13 @@ impl Plugin for History {
     }
 
     fn info(&self) -> Info {
-        Info::new("history", "Note history", "Every saved version of a note from git: compare, put one back, bring back deleted notes, see what changed lately", Kind::Tool).experimental()
+        Info::new(
+            "history",
+            "Note history",
+            "Versions of each note from git: compare, restore, recover deleted notes, list recent changes",
+            Kind::Tool,
+        )
+        .experimental()
     }
 
     fn commands(&self) -> Vec<Command> {

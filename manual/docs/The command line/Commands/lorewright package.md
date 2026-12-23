@@ -76,7 +76,7 @@ The packages installed on this computer, and any this Lorewright can't run.
 
 `lorewright package new <dir> [--lorewright <folder>]`
 
-Start a plugin: a small Rust crate that builds, runs and has a test.
+Create a plugin: a small Rust crate that builds, runs and has a test.
 
 | Argument | What |
 |---|---|

@@ -83,9 +83,9 @@ enum TaskCmd {
         #[arg(long)]
         start: bool,
     },
-    /// Make a task.
+    /// Create a task.
     Add {
-        /// What there is to do, in a few words: the note's name.
+        /// The task's name, also the note's name.
         title: String,
         /// A page it is about; give it again for another.
         #[arg(long, value_name = "note")]
@@ -96,7 +96,7 @@ enum TaskCmd {
         /// How much it matters.
         #[arg(long, value_name = "level", value_parser = PRIORITIES)]
         priority: Option<String>,
-        /// Whose it is.
+        /// The owner.
         #[arg(long, value_name = "who")]
         owner: Option<String>,
         /// The day it should be done by, as YYYY-MM-DD.
@@ -116,11 +116,11 @@ enum TaskCmd {
     Start {
         /// The task.
         task: String,
-        /// Whose it is from now on.
+        /// The new owner.
         #[arg(long, value_name = "who")]
         owner: Option<String>,
     },
-    /// Finish a task: move it to the last column, and say what was waiting only for it.
+    /// Finish a task: move it to the last column, and list the tasks it unblocks.
     Done {
         /// The task.
         task: String,

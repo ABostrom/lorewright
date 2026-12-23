@@ -44,7 +44,7 @@ Any picker also takes:
 - `chance = 0.3`: only sometimes;
 - `else = { ... }`: a picker to use when this one gives nothing (no case matched, or chance failed);
 - `gap = "no surnames for {culture}"`: recorded when this picker comes up empty. Gaps are shown beside
-  the draft ("Gaps in the lore") and by `gen ... --each`: they are the lore's to-do list. A gap that
+  the draft ("Missing information") and by `gen ... --each`: they are the lore's to-do list. A gap that
   names something itself still missing is left out: the earlier gap already says so.
 
 Placeholders: `{field}`, `{field:first}` / `{field:last}` (a word of it), `{it}` (the starting note),
@@ -67,7 +67,7 @@ dry leaves the name for you to give, with a gap.
 
 ## Where on the map
 
-Started at a map point (the app's **Make it at the map point**, or `gen --at x,y`), a run knows the
+Started at a map point (the app's **Use the map point**, or `gen --at x,y`), a run knows the
 ground there, as `here.*`:
 
 | Key | What |

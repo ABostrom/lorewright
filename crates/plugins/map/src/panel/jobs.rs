@@ -18,11 +18,7 @@ pub fn all() -> Vec<Job> {
             "Writes the map file, and redraws the maps of the places that changed",
             &save,
         ),
-        Job::new(
-            GIVE_MAP,
-            "Gives a place a map of its own, from a picture",
-            &give_map,
-        ),
+        Job::new(GIVE_MAP, "Adds a map to a place, from a picture", &give_map),
     ]
 }
 

@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Everything around a note in one go: fields, outline, links out, links in"
+summary: "A note's fields, outline, outgoing links and incoming links"
 area: "[[The command line]]"
 usage: "lorewright context <note>"
 group: read

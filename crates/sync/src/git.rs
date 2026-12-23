@@ -406,7 +406,7 @@ pub fn pull(root: &Path) -> Result<Pulled, String> {
     let met = clash::meet(root, &theirs)?;
     if let Some(files) = clash::said(&met) {
         return Err(format!(
-            "{files} changed both here and on {name}, so nothing was changed. Choose what to keep under \
+            "{files} changed both here and on {name}, so nothing was changed. Resolve the conflicts under \
              Publish, or with `lorewright settle`."
         ));
     }

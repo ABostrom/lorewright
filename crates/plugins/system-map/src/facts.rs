@@ -14,8 +14,8 @@ use lorewright_parts::count;
 
 pub fn uses() -> Vec<Use> {
     vec![
-        STANDING.used("mark the systems whose code has changed since their page was checked"),
-        FINISH.used("show the open tasks about a system, and tick them off"),
+        STANDING.used("Marks systems whose code has changed"),
+        FINISH.used("Shows a system's open tasks"),
     ]
 }
 

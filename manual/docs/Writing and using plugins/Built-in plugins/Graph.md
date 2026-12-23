@@ -29,7 +29,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 The [[Graph panel]]'s three tabs, Around, References and Chains, and the same as commands: `refs`,
 `around`, `chains`. Links in fields and in text both count; text links are quoted. Notes that a
 large share of the vault links to are walked round unless asked. See
-[[Trace how two notes are linked]].
+[[Find links between two notes]].
 
 ## Switching it off
 

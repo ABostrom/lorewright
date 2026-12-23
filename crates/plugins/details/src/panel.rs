@@ -386,7 +386,7 @@ impl Panel for Details {
         body.push(section("Fields"));
         body.extend(has.iter().map(|r| self.field(cx.vault, rel, r)));
         if !empty.is_empty() {
-            body.push(section("Still to fill"));
+            body.push(section("Empty"));
             body.extend(empty.iter().map(|r| self.field(cx.vault, rel, r)));
         }
 
@@ -400,7 +400,7 @@ impl Panel for Details {
                 }
                 let mend = button(key(&["mend", &p.id]), &p.fix)
                     .small()
-                    .tip("See what this changes before it is made");
+                    .tip("Preview the change");
                 column([told, row([mend])]).gap(4.)
             }));
         }
@@ -413,7 +413,7 @@ impl Panel for Details {
             body.push(section(&format!("Unlinked mentions ({})", named.len())));
             body.extend(named.iter().map(|(from, m)| {
                 let line = m.hit.line.to_string();
-                let link = button(key(&["link", rel, from, &line, &m.said]), "Link it")
+                let link = button(key(&["link", rel, from, &line, &m.said]), "Link")
                     .style("ghost")
                     .small()
                     .tip(format!("Make “{}” a link to this note", m.said));

@@ -8,7 +8,7 @@ group: check
 writes: "no"
 see_also:
   - "[[The checker]]"
-  - "[[Keep a vault clean]]"
+  - "[[Fix vault problems]]"
 ---
 # lorewright check
 
@@ -37,4 +37,4 @@ lorewright check --profile
 
 ## Notes
 
-See [[The checker]], [[Keep a vault clean]].
+See [[The checker]], [[Fix vault problems]].

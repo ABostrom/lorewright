@@ -122,7 +122,7 @@ pub fn indicator(ws: WeakEntity<Workspace>, cx: &App) -> impl IntoElement + use<
                 .ghost()
                 .xsmall()
                 .child(face)
-                .tooltip("Background tasks: what's running, and how the last ones went"),
+                .tooltip("Background tasks"),
         )
         .content(move |_, _, cx| list(ws.clone(), cx).into_any_element())
 }
@@ -173,7 +173,7 @@ fn list(ws: WeakEntity<Workspace>, cx: &App) -> impl IntoElement {
                 .overflow_y_scroll()
                 .gap_1p5()
                 .when(all.is_empty(), |d| {
-                    d.child(div().text_xs().text_color(muted).child("Nothing has run yet."))
+                    d.child(div().text_xs().text_color(muted).child("No tasks."))
                 })
                 .children(all.into_iter().map(|t| {
                     h_flex()

@@ -38,7 +38,7 @@ pub fn spec() -> PanelSpec {
             ..Default::default()
         })
     })
-    .tip("A conversation as a board: who hears each line, and what they learn")
+    .tip("Conversations as a board, with the listeners of each line")
     .icon("messages-square")
     .block(LANG)
     .keys(&UNDO)
@@ -219,7 +219,7 @@ impl Talk {
                 [option("board", "Board"), option("script", "Script")],
             )
             .prop("small", true),
-            text("Hear it as").small().muted(),
+            text("Listen as").small().muted(),
             select(
                 "hear",
                 who.unwrap_or(ALL),
@@ -228,7 +228,7 @@ impl Talk {
             .prop("small", true)
             .prop("min-width", 150),
             space().grow(),
-            button("add-part", "Add a part")
+            button("add-part", "Add part")
                 .small()
                 .style("primary")
                 .icon("plus")
@@ -266,7 +266,7 @@ impl Talk {
                     .prop("pad-y", 6),
             );
             if now.unseen.parts.contains(&p.line) {
-                out.push(aside("Not there for this".into()));
+                out.push(aside("Not present".into()));
             }
             for beat in &p.steps {
                 let moved = |who: &[String], what: &str| aside(format!("{} {what}", who.join(", ")));
@@ -277,9 +277,9 @@ impl Talk {
                     Beat::Listens { who } => moved(
                         who,
                         if who.len() == 1 {
-                            "listens in secret"
+                            "starts listening, hidden"
                         } else {
-                            "listen in secret"
+                            "start listening, hidden"
                         },
                     ),
                     Beat::Line(l) => {
@@ -289,12 +289,12 @@ impl Talk {
                         }
                         let mut rows = vec![row(head).prop("wrap", true)];
                         if now.unseen.lines.contains(&l.line) {
-                            rows.push(aside("Can't be heard".into()));
+                            rows.push(aside("Not heard".into()));
                         } else {
                             rows.push(text(&l.text));
                             let tells: Vec<String> = l.tells.iter().map(told).collect();
                             if !tells.is_empty() {
-                                rows.push(text(format!("Gives away: {}", tells.join("; "))).small().muted());
+                                rows.push(text(format!("Reveals: {}", tells.join("; "))).small().muted());
                             }
                         }
                         let line = column(rows)
@@ -366,7 +366,7 @@ impl Talk {
         };
         let mut about = size(&now.whole).replace(", ", " · ");
         if let Some(who) = &self.kept.who {
-            about = format!("{about} · as {who} hears it");
+            about = format!("{about} · as heard by {who}");
         }
         let main = if block.script {
             self.script(now).prop("fit", true).prop("max-height", 640)
@@ -405,7 +405,7 @@ impl Talk {
         let mut all: Vec<_> = hear::all(cx.vault).map(|i| &cx.vault.notes[i]).collect();
         all.sort_by(|a, b| a.stem.cmp(&b.stem));
         if all.is_empty() && self.form.is_none() {
-            let why = "None yet. One is a note with who is there, a heading for each part, and a line for everything somebody says.";
+            let why = "No conversations. A conversation is a note with a heading for each part and a line for each speaker.";
             rows.push(text(why).muted());
         }
         let link =

@@ -9,7 +9,7 @@ dock: centre
 on_web: read-only
 see_also:
   - "[[Table blocks]]"
-  - "[[Views on every note of a kind]]"
+  - "[[Views for a type]]"
 covers:
   - crates/plugins/tables/src/**
   - crates/panel-view/src/cells.rs
@@ -26,7 +26,7 @@ a kind at the top left. It starts with the fields most of those notes have fille
 takes away others. A click on a heading sorts by it, and **Group** puts the notes under headings of
 their own.
 
-**Narrow** takes words, or a query such as `age > 30` ([[Queries]]), and **Save view** keeps
+**Filter** takes words, or a query such as `age > 30` ([[Queries]]), and **Save view** keeps
 what is shown for the [[Content Browser]] and the command line too.
 
 ## Using it

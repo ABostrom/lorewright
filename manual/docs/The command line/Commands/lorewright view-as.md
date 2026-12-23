@@ -9,7 +9,7 @@ group: knowledge
 writes: "no"
 in_app: "[[Claims panel]]"
 see_also:
-  - "[[Keep secrets with claims]]"
+  - "[[Record secrets and lies]]"
 ---
 # lorewright view-as
 
@@ -36,4 +36,4 @@ lorewright view-as "Salt Company" "The Drowning"
 
 ## Notes
 
-See [[Keep secrets with claims]].
+See [[Record secrets and lies]].

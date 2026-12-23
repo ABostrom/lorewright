@@ -31,8 +31,8 @@ next: "[[Design your own traits]]"
 For Word, choose whether each document is a note, or each heading down to a level. A note the vault
 already has is left alone, unless you tick the box to replace it.
 
-The window has every format that is switched on: World Anvil ([[Bring a world from World Anvil]]), Kanka
-([[Bring a world from Kanka]]), Markdown files and Lorewright's own JSON as well.
+The window has every format that is switched on: World Anvil ([[Import from World Anvil]]), Kanka
+([[Import from Kanka]]), Markdown files and Lorewright's own JSON as well.
 
 ## On the command line
 

@@ -257,7 +257,7 @@ fn a_click_shows_what_is_known_of_a_system() {
         assert_eq!(face(&d, "Weather").colour, "accent");
         for shown in [
             "Part of World",
-            "Behind its code",
+            "Code changed",
             "2 files changed since 111111111",
             "src/Storm.h",
             "Doing · High · Mira",
@@ -329,12 +329,12 @@ fn shows_only_what_needs_work_or_matches() {
             "half a query leaves the map as it is"
         );
         d.set("query", "name == Nothing");
-        assert!(d.shows("No system matches."));
+        assert!(d.shows("No matching systems."));
         let spec = SYSTEM_MAP.panels().remove(0);
         let saved: Saved = d.panel().save();
         assert_eq!(saved.shared.text("query"), Some("name == Nothing"));
         let again = Driver::reopen(spec.make, saved, w.vault(), w.schema());
-        assert!(again.shows("No system matches."));
+        assert!(again.shows("No matching systems."));
     });
 }
 
@@ -515,7 +515,7 @@ fn a_big_map_has_one_line_between_two_parts_and_the_rest_when_pointed_at() {
         };
         // Ten pairs of parts; four lines from each of the thirty systems.
         assert_eq!(count(&d), (10, 120));
-        assert!(d.shows("Point at one to see its own"));
+        assert!(d.shows("Hover to highlight"));
         // They stand together, not in one long line.
         let map = d.node("map");
         let size = |p: &str| map.props.number(p).unwrap();

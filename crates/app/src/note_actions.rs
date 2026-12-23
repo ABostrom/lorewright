@@ -99,7 +99,7 @@ pub fn rename(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
     };
     text_dialog(
         "Rename note",
-        "Links to it everywhere are updated, and so are its places on the maps.",
+        "Links and map places are updated.",
         "Rename",
         input,
         Rc::new(go),
@@ -135,7 +135,7 @@ pub fn move_folder(lore: Entity<Lore>, folder: String, window: &mut Window, cx: 
         crate::plugins::LoreHost::shared(lore),
         (
             "Rename folder",
-            "Change the last part to rename it, or the path to move it. Every note inside goes along; links don't change.",
+            "Change the last part to rename it, or the path to move it. Notes inside move with it. Links don't change.",
             "Rename",
         ),
         folder,
@@ -152,7 +152,7 @@ pub fn delete(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
     };
     let links = linked_from(&lore, cx);
     let detail = match links {
-        0 => "Nothing links to it.".to_string(),
+        0 => "No notes link to it.".to_string(),
         1 => "1 note links to it. The link stays, and shows as a note still to write.".to_string(),
         n => format!("{n} notes link to it. The links stay, and show as notes still to write."),
     };
@@ -200,7 +200,7 @@ pub fn delete(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
                     .child(
                         Button::new("del-cancel")
                             .ghost()
-                            .label("Keep it")
+                            .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
@@ -246,13 +246,13 @@ pub fn offer_forget(lore: Entity<Lore>, label: String, rel: String, window: &mut
                     .child(
                         Button::new("undo-keep")
                             .ghost()
-                            .label("Keep it")
+                            .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("undo-forget")
                             .primary()
-                            .label("Forget this step")
+                            .label("Remove this step")
                             .on_click(move |_, window, cx| {
                                 let gone = lore.update(cx, |l, _| l.forget_newest_step());
                                 window.close_dialog(cx);

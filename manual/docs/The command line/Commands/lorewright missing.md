@@ -1,13 +1,13 @@
 ---
 components: [command]
 status: done
-summary: "Link targets with no note yet, most-linked first: the to-do list"
+summary: "Link targets with no note, most-linked first"
 area: "[[The command line]]"
 usage: "lorewright missing [--limit <n>] [--names]"
 group: find
 writes: "no"
 see_also:
-  - "[[Keep a vault clean]]"
+  - "[[Fix vault problems]]"
 ---
 # lorewright missing
 
@@ -32,4 +32,4 @@ lorewright missing --limit 20
 
 ## Notes
 
-See [[Keep a vault clean]].
+See [[Fix vault problems]].
