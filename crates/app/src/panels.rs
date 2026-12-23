@@ -331,10 +331,10 @@ mod tests {
         assert_eq!(
             labels,
             [
+                "Show in beliefs",
                 "Show in browser",
                 "Show in graph",
                 "Show in table",
-                "Show in beliefs",
                 "Show on map",
                 "Show on the system map",
                 "Show on the task board"
