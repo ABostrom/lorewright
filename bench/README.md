@@ -64,6 +64,10 @@ On tidy notes a correct script is as accurate as Lorewright, and one that is kep
 On the hard set nothing is close to perfect: Lorewright gets 9 of the 57 traps wrong every time
 ([HARD.md](results/2026-12-23/HARD.md)), and almost no wrong answer from any method came with a warning.
 
+Those scripts were written before the set was run. Revised with the results in hand, the saved script
+reaches 81% (only its reading of links changed, 6 more lines) and 96% (93 lines, with PyYAML):
+[HARD-revised.md](results/2026-12-23/HARD-revised.md), paper Section 6.3.
+
 ## Running it
 
 Needs Python 3.10+ (standard library only) and a Lorewright CLI: this workspace's build

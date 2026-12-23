@@ -56,7 +56,7 @@ class HardSet(unittest.TestCase):
         self.assertEqual({q["family"] for q in h.questions}, set(hard.FAMILIES))
 
     def test_methods_answer_the_extra_families_on_tidy_notes(self):
-        made = {"grep": arms.Grep, "one-off": arms.OneOff, "saved-script": arms.SavedScript}
+        made = {n: c for n, c in arms.SCRIPTS.items() if n != "naive-grep"}
         if EXE:
             made["lorewright"] = lambda root: arms.Lorewright(root, EXE)
         with tempfile.TemporaryDirectory() as tmp:

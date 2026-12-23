@@ -339,6 +339,9 @@ class OneOff(Grep):
     and knowing the notes' format, as every method here does. Prints names or paths, nothing else."""
     name = "one-off"
 
+    KEEP = "/^[^ ]/{p=0} "  # awk: a field ends at the next line that is not indented
+    ITEM = " +-"            # how a list's line starts
+
     # Every link, both ways, then a breadth-first search from one note: d holds the distances.
     WALK = """python3 - <<'E'
 import re,glob,os
@@ -363,7 +366,7 @@ E"""
         return frozenset(x for x in out.split("\n") if x.strip())
 
     def lookup(self, sh, note, field):
-        out = sh(f"find docs -iname {q(note + '.md')} -exec awk '/^[^ ]/{{p=0}} /^{field}:/{{p=1}} p' {{}} +")
+        out = sh(f"find docs -iname {q(note + '.md')} -exec awk '{self.KEEP}/^{field}:/{{p=1}} p' {{}} +")
         return frozenset(m.group(1) for m in LINK.finditer(out))
 
     def refs(self, sh, note):
@@ -380,12 +383,12 @@ E"""
 
     def filter(self, sh, kind, f1, x, f2, y):
         # f2 is a list: its lines run on from the key, so the last grep reads the file whole (-z).
-        many = f"\\n{f2}:.*(\\n +- .*)*\\[\\[" + rx(y) + r"[]|]"
+        many = f"\\n{f2}:.*(\\n{self.ITEM} .*)*\\[\\[" + rx(y) + r"[]|]"
         return self.stems(sh(f"grep -rlZE {q(f'^{f1}: \"\\[\\[' + rx(x) + r'[]|]')} docs | xargs -0r grep -lZ "
                              f"'^components: .{kind}' | xargs -0r grep -lzP {q(many)}"))
 
     def chain(self, sh, note, fields):
-        hop = "f(){ find docs -iname \"$1.md\" -exec awk \"/^[^ ]/{p=0} /^$2:/{p=1} p\" {} + | grep -oP '\\[\\[\\K[^]|]+'; }\n"
+        hop = "f(){ find docs -iname \"$1.md\" -exec awk \"" + self.KEEP + "/^$2:/{p=1} p\" {} + | grep -oP '\\[\\[\\K[^]|]+'; }\n"
         return self.lines(sh(hop + f"f {q(note)} {fields[0]}" + "".join(
             f" | while read -r n; do f \"$n\" {f}; done" for f in fields[1:]) + " | sort -u"))
 
@@ -399,14 +402,14 @@ E"""
                              f"<(find docs -name '*.md' -printf '%f\\n' | sed 's/\\.md$//' | {low})"))
 
     def unset(self, sh, kind, field):
-        some = f"\\n{field}:.*(\\n +- .*)*\\[\\["
+        some = f"\\n{field}:.*(\\n{self.ITEM} .*)*\\[\\["
         return self.stems(sh(f"grep -rlZ '^components: .{kind}' docs | xargs -0r grep -LzP {q(some)}"))
 
     def tagged(self, sh, tag):
         return self.stems(sh(f"grep -rliE {q(f'(^tags:.*[ ,[]|#){tag}([],/ ]|$)')} docs"))
 
     def ancestors(self, sh, note, field, depth):
-        up = f"f(){{ find docs -iname \"$1.md\" -exec awk '/^[^ ]/{{p=0}} /^{field}:/{{p=1}} p' {{}} + | grep -oP '\\[\\[\\K[^]|]+'; }}\n"
+        up = f"f(){{ find docs -iname \"$1.md\" -exec awk '{self.KEEP}/^{field}:/{{p=1}} p' {{}} + | grep -oP '\\[\\[\\K[^]|]+'; }}\n"
         step = " | tee /dev/stderr | while read -r n; do f \"$n\"; done"
         return others(self.lines(sh(up + f"f {q(note)}" + step * (depth - 1))), note)
 
@@ -424,6 +427,14 @@ E"""
 
     def phrase(self, sh, phrase):
         return self.stems(sh(f"grep -rliF {q(phrase)} docs"))
+
+
+class OneOffRevised(OneOff):
+    """Written after the hard set was run: the same scripts, but a field is looked for in the
+    frontmatter only, and a list's lines need not be indented."""
+    name = "one-off-revised"
+    KEEP = "FNR>1&&/^---/{p=0;nextfile} /^[^ -]/{p=0} "
+    ITEM = " *-"
 
 
 class SavedScript(Grep):
@@ -487,6 +498,19 @@ class SavedScript(Grep):
 
     def tagged(self, sh, tag):
         return self.ask(sh, "tag", tag)
+
+
+class SavedLinks(SavedScript):
+    """Written after the hard set was run, by an adversarial review of the paper: only the reading of links is changed."""
+    name = "saved-script-links"
+    HELPER = Path(__file__).resolve().parent / "vault_helper_links.py"
+
+
+class SavedFull(SavedScript):
+    """Written after the hard set was run, by an adversarial review of the paper: links, and fields read with PyYAML,
+    phrases, aliases and tags."""
+    name = "saved-script-full"
+    HELPER = Path(__file__).resolve().parent / "vault_helper_full.py"
 
 
 # --- lorewright ------------------------------------------------------------------------------
@@ -759,6 +783,8 @@ def talon_exe() -> str | None:
 
 
 METHODS = ["naive-grep", "grep", "one-off", "saved-script", "lorewright", "lorewright-text"]
+SCRIPTS = {c.name: c for c in (Naive, Grep, OneOff, SavedScript, OneOffRevised, SavedLinks, SavedFull)}
+REVISED = ["one-off-revised", "saved-script-links", "saved-script-full"]  # written with the hard set's results in hand
 
 
 def make(name: str, root: Path, exe: str | None):
@@ -767,5 +793,6 @@ def make(name: str, root: Path, exe: str | None):
         raise SystemExit("no lorewright CLI: build it (cargo build --release -p lorewright) or set $LOREWRIGHT")
     if name == "talon":
         return Talon(root, talon_exe())
-    return {"naive-grep": Naive, "grep": Grep, "one-off": OneOff, "saved-script": SavedScript}[name](root) \
-        if not name.startswith("lorewright") else (LorewrightText if name.endswith("text") else Lorewright)(root, exe)
+    if name.startswith("lorewright"):
+        return (LorewrightText if name.endswith("text") else Lorewright)(root, exe)
+    return SCRIPTS[name](root)

@@ -27,6 +27,8 @@ from lwbench.tasks import FAMILIES, LEVEL  # noqa: E402
 
 LW = "lorewright-text"
 KEYS = {"saved-script": "saved", "one-off": "one", "grep": "grep", "naive-grep": "naive", "talon": "talon", "lorewright": "json"}
+REVISED = {"saved-script-links": "saved script, links fixed", "saved-script-full": "saved script, all fixed",
+           "one-off-revised": "one-off script, fields fixed"}
 # How the hard set's traps are grouped in the paper: (group, the traps in it).
 NONE = ["nothing to find", "no such note", "no match", "no route", "phrase: the words, apart", "field: empty"]
 GROUPS = [
@@ -206,7 +208,7 @@ def build(res: Path, author: str):
         v[f"path_{sz}"] = num(stats.median([x["tokens"] for x in path("grep", sz)]))
 
     # The hard set.
-    hrows = load(res / "hard.jsonl")
+    hrows = load(res / "hard.jsonl") + load(res / "hard-revised.jsonl")
     harms = [a for a in ARMS if a != "lorewright" and any(x["method"] == a for x in hrows)]
     share = lambda xs: sum(x["f1"] == 1 for x in xs) / len(xs)
     of = lambda a, w=lambda x: True: [x for x in hrows if x["method"] == a and w(x)]
@@ -254,6 +256,37 @@ def build(res: Path, author: str):
                      num(stats.median([x["tokens"] for x in of(a)]))])
     t["hardsum"] = table(["method", "exactly right", "mean F1", "traps never failed", "traps failed sometimes", "traps always failed",
                           "wrong answers", "of them, with no sign of trouble", "median tokens"], body)
+
+    equal = lambda a: stats.mean([share(of(a, lambda x: x["trap"] == trap)) for trap in traps])
+    failed = lambda a: {trap for trap in traps if not any(x["f1"] == 1 for x in of(a, lambda x: x["trap"] == trap))}
+    for a in harms:
+        v[f"equal_{'lw' if a == LW else KEYS[a]}"] = f"{equal(a):.0%}"
+    v["cleared_links"] = str(len(failed("saved-script") - failed("saved-script-links")))
+    exact = lambda a: {(x["dataset"], x["id"]) for x in of(a) if x["f1"] == 1}
+    v["grep_beats_lw"] = num(len(exact("grep") - exact(LW)))
+
+    # The scripts revised with the results in hand.
+    body = []
+    for a in [LW, "saved-script", "saved-script-links", "saved-script-full", "one-off", "one-off-revised"]:
+        text = arms.SCRIPTS[a].setup_text() if a.startswith("saved") else None
+        lines, size = (str(len(text.splitlines())), num(tok.count([text])[0])) if text else ("", "")
+        body.append([REVISED.get(a) or LABELS[a], "afterwards" if a in REVISED else "before", lines, size, f"{share(of(a)):.0%}",
+                     f"{equal(a):.0%}", str(len(failed(a))), num(stats.median([x["tokens"] for x in of(a)]))])
+        v["rev_" + a.split("-")[-1]], v["lines_" + a.split("-")[-1]] = f"{share(of(a)):.0%}", lines
+    t["revised"] = table(["method", "written", "lines", "tokens to write", "exactly right", "traps counted equally",
+                          "traps always failed", "median tokens per question"], body)
+    every_arm = harms + list(REVISED)
+    fams = list(dict.fromkeys(x["family"] for x in hrows))
+    fshare = lambda a, f: f"{share(of(a, lambda x: x['family'] == f)):.0%}"
+    t["hardfam"] = table(["family", "questions"] + [LABELS.get(a) or REVISED[a] for a in every_arm],
+                         [[f"`{f}`", num(len(of(LW, lambda x, f=f: x["family"] == f)))] + [fshare(a, f) for a in every_arm] for f in fams])
+    for f in ("lookup", "tagged"):
+        v[f"fam_lw_{f}"], v[f"fam_grep_{f}"] = fshare(LW, f), fshare("grep", f)
+    srows = load(res / "standard-revised.jsonl")
+    bad = {REVISED[a]: sum(x["f1"] < 1 for x in srows if x["method"] == a) for a in REVISED}
+    asked = num(len(srows) // len(REVISED))
+    v["rev_std"] = f"All three are still exact on all {asked} questions of the standard set." if not any(bad.values()) else \
+        f"On the {asked} questions of the standard set they are wrong on " + ", ".join(f"{n} ({a})" for a, n in bad.items()) + "."
 
     # Search, then links (from the search-by-meaning results).
     md = (res.parent / "2026-12-22-meaning" / "MEANING.md").read_text(encoding="utf-8")
