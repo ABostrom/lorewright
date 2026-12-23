@@ -632,6 +632,66 @@ class LorewrightText(Lorewright):
         return self.read(p.stdout + p.stderr)
 
 
+class LorewrightNames(Lorewright):
+    """What the agent skill says to run when names are the answer (builds from 2.0.17-pre.163 on):
+    the same questions with --names. The answer is read from exactly what was printed."""
+    name = "lorewright-names"
+
+    def ask(self, *args):
+        out = self.sh(" ".join([q(self.exe)] + [q(a) for a in args] + ["--names"]))
+        if re.match(r"error: no note called", out):
+            raise NoSuchNote(out)
+        if out.startswith("error:"):
+            raise RuntimeError(out.strip())
+        # `find` says so when no line holds the phrase, and names the nearest notes: that is no answer.
+        return frozenset(x.strip() for x in out.split("\n") if x.strip() and not x.startswith("no line has all of that"))
+
+    def lookup(self, note, field):
+        return self.ask("get", note, "--fields", field)
+
+    def refs(self, note):
+        return self.ask("refs", note)
+
+    def path(self, a, b):
+        # A chain is not a list of names: the text command, answered from its JSON twin.
+        args = ["chains", a, b, "--max", "1", "--len", "12", "--short", "--through-hubs"]
+        self.sh(" ".join([q(self.exe)] + [q(x) for x in args]))
+        p = subprocess.run([self.exe, *args, "--json"], cwd=self.root, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        c = self.read(p.stdout + p.stderr)["chains"]
+        return len(c[0]) if c else "none"
+
+    def neighbourhood(self, note, kind, depth):
+        return self.ask("around", note, "--depth", str(depth), "--no-text", "--through-hubs", "--where", kind)
+
+    def filter(self, kind, f1, x, f2, y):
+        return self.found(f"{kind} && {f1} == [[{x}]] && {f2} contains [[{y}]]")
+
+    def field_of(self, note, field):
+        try:
+            return sorted(self.lookup(note, field))
+        except NoSuchNote:
+            return []
+
+    def missing(self):
+        return self.ask("missing")
+
+    def unlinked(self, note):
+        return self.ask("mentions", note)
+
+    def phrase(self, phrase):
+        return self.ask("find", phrase, "--body")
+
+    def found(self, expr):
+        return self.ask("query", expr)
+
+    def common(self, a, b):
+        return self.ask("refs", a, b)
+
+    def orphans(self):
+        return self.ask("orphans")
+
+
 def lorewright_exe() -> str | None:
     """$LOREWRIGHT, else the workspace's own build, else lorewright on PATH."""
     env = os.environ.get("LOREWRIGHT")
@@ -794,5 +854,5 @@ def make(name: str, root: Path, exe: str | None):
     if name == "talon":
         return Talon(root, talon_exe())
     if name.startswith("lorewright"):
-        return (LorewrightText if name.endswith("text") else Lorewright)(root, exe)
+        return {c.name: c for c in (Lorewright, LorewrightText, LorewrightNames)}[name](root, exe)
     return SCRIPTS[name](root)
