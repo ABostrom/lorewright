@@ -8,18 +8,23 @@ use lorewright_core::ops::Ops;
 use lorewright_core::vault::name_problem;
 use lorewright_panel::{
     Camera, Click, Cx, Dock, Drag, Event, Node, Panel, PanelSpec, Point, Request, Saved, Shape, Slot, Value,
-    at, button, canvas, column, dialog, icon_button, layer, menu, nothing, option, pick_note, row, select,
-    space, text,
+    at, button, canvas, column, dialog, divider, icon_button, layer, menu, nothing, option, pick_note, row,
+    select, space, text,
 };
-use lorewright_parts::{UNDO, bar, beside, count, foot, in_new_tab, page, undo, undone};
+use lorewright_parts::{
+    UNDO, as_tab, bar, beside, block as framed, cant_show, caption, count, foot, in_a_note, in_new_tab, page,
+    under, undo, undone,
+};
 use serde::{Deserialize, Serialize};
 
+use crate::block::{InNote, LANG, extent};
 use crate::canvas::{Board, Heads, Kind, Rect, Side};
 use crate::draw::{Drawn, Hit, Moving, Scene, hit};
 use crate::files::{self, Leads, leads};
 use crate::side::{self, Form};
 use crate::{CARD, GROUP, NOTE};
 
+const ROLE: &str = "whiteboard.board";
 /// Cards are put on whole tens, so that they line up.
 const GRID: f64 = 10.;
 /// How far from the edge a card is brought in from under the side.
@@ -32,15 +37,17 @@ const TWO_CLICKS: Duration = Duration::from_millis(350);
 const LEAST: (f64, f64) = (60., 40.);
 
 pub fn spec() -> PanelSpec {
-    PanelSpec::new("whiteboard.board", "Whiteboard", Dock::Centre, &|_, saved| {
+    PanelSpec::new(ROLE, "Whiteboard", Dock::Centre, &|_, saved| {
         Box::new(Whiteboard {
             // What another version wrote is no reason not to open.
             kept: serde_json::from_str(&saved.own).unwrap_or_default(),
+            block: saved.shared.text("block").map(InNote::new),
             ..Default::default()
         })
     })
     .tip("A free canvas for notes, cards and arrows")
     .icon("presentation")
+    .block(LANG)
     .slots(vec![Slot::new("Everything", Dock::Centre).order(6)])
     .keys(&[
         UNDO[0],
@@ -73,6 +80,10 @@ struct Open {
 
 #[derive(Default)]
 struct Whiteboard {
+    /// The block it stands in for, when it is in a note.
+    block: Option<InNote>,
+    /// How much of the board a note shows while something is dragged: what is under the pointer stays there.
+    held: Option<Rect>,
     kept: Kept,
     all: Vec<String>,
     open: Option<Open>,
@@ -136,6 +147,16 @@ impl Whiteboard {
         // The notes on the cards may have changed.
         self.redraw();
         if self.ahead() {
+            return;
+        }
+        if let Some(block) = &self.block {
+            match block.find(vault) {
+                Ok(path) => self.show(vault, Some(path)),
+                Err(why) => {
+                    self.show(vault, None);
+                    self.trouble = Some(why);
+                }
+            }
             return;
         }
         let there = |p: &String| self.all.contains(p);
@@ -300,7 +321,15 @@ impl Whiteboard {
         let (x, y) = (snap(middle.x - size.0 / 2.), snap(middle.y - size.1 / 2.));
         let r = Rect::new(x, y, size.0, size.1);
         let label = if type_ == "group" { "new group" } else { "new card" };
+        let in_note = self.block.is_some();
         let id = self.edit(label, cx, |b| {
+            // Wider, all of a board in a note would be smaller.
+            if in_note
+                && at.is_none()
+                && let Some(all) = b.bounds()
+            {
+                return b.add(type_, what, Rect::new(all.x, all.bottom() + 20., size.0, size.1));
+            }
             let r = if at.is_some() || type_ == "group" {
                 r
             } else {
@@ -355,12 +384,17 @@ impl Whiteboard {
     }
 
     fn middle(&self) -> Point {
-        let r = self.seen.unwrap_or_default();
+        let all = || self.open.as_ref().map(|o| extent(&o.board));
+        let r = self.seen.or_else(all).unwrap_or_default();
         at(r.x + r.w / 2., r.y + r.h / 2.)
     }
 
     /// Bring a card into view, if it isn't there.
     fn show_card(&self, id: &str, cx: &mut Cx) {
+        // A note has all of it on show.
+        if self.block.is_some() {
+            return;
+        }
         if let Some(n) = self.open.as_ref().and_then(|o| o.board.node(id)) {
             let r = n.rect();
             if self.seen.is_some_and(|s| s.holds(&r)) {
@@ -539,6 +573,12 @@ impl Whiteboard {
             ("add-group", _) => self.group_at_middle(cx),
             ("group", _) => self.group(cx),
             ("boxes", _) => self.kept.boxes = !self.kept.boxes,
+            ("tab", _) => {
+                self.finish_typing(cx);
+                if let Some(open) = &self.open {
+                    cx.hand(ROLE, open.path.clone());
+                }
+            }
             ("shut", _) => {
                 self.finish_typing(cx);
                 self.choose(Vec::new());
@@ -661,6 +701,10 @@ impl Whiteboard {
 
     fn dragged(&mut self, d: &Drag, cx: &mut Cx) {
         let by = (d.to.x - d.from.x, d.to.y - d.from.y);
+        self.held = match (&self.open, d.ended) {
+            (Some(open), false) => self.held.or_else(|| Some(extent(&open.board))),
+            _ => None,
+        };
         match hit(&d.shape) {
             Hit::Card(id) => {
                 let Some(open) = &self.open else { return };
@@ -857,6 +901,41 @@ impl Whiteboard {
         foot([small(said.join(" · ")), space().grow(), small(hint.into())])
     }
 
+    fn canvas(&self, r: Rect) -> Node {
+        let layers = [
+            layer("groups", self.rev),
+            layer("arrows", self.arrows_rev),
+            layer("cards", self.rev),
+            layer("words", self.arrows_rev),
+            layer("grips", self.rev),
+        ];
+        let [from, to] = r.corners();
+        canvas(&self.key(), from, to, layers).prop("accept", vec!["note".to_string()])
+    }
+
+    /// The board inside a note, and under it what is chosen on it.
+    fn in_note(&self, block: &InNote, vault: &Vault) -> Node {
+        let Some(open) = &self.open else {
+            return cant_show("whiteboard", self.trouble.as_deref().unwrap_or("it isn't there"));
+        };
+        let title = match block.title.as_str() {
+            "" => files::name(&open.path),
+            title => title,
+        };
+        let buttons = [
+            button("card", "Card").icon("plus").small().style("ghost"),
+            as_tab(),
+        ];
+        let caption = caption(title, count(open.board.cards().count(), "card"), buttons);
+        let board = in_a_note(self.canvas(self.held.unwrap_or_else(|| extent(&open.board))));
+        let about = side::about(vault, &open.board, &self.chosen);
+        framed(
+            [caption, divider(), board]
+                .into_iter()
+                .chain(about.into_iter().flat_map(|a| [divider(), under(a)])),
+        )
+    }
+
     fn sure(&self) -> Option<Node> {
         let open = self.open.as_ref().filter(|_| self.deleting)?;
         let what = format!(
@@ -906,20 +985,16 @@ fn named(said: &str) -> (String, String) {
 
 impl Panel for Whiteboard {
     fn view(&mut self, cx: &Cx) -> Node {
+        if let Some(block) = &self.block {
+            return self.in_note(block, cx.vault);
+        }
         let form = self.form.as_ref().map(|f| side::form(f, self.wrong.as_deref()));
         let main = match (&self.open, &self.trouble) {
             (Some(open), _) => {
-                let r = open.board.bounds().unwrap_or(Rect::new(0., 0., 900., 560.)).grown(30.);
+                let r = extent(&open.board);
                 // About how close the first view is, so that a card of any board can fill the panel.
                 let first = (900. / r.w).min(600. / r.h).min(1.);
-                let layers = [
-                    layer("groups", self.rev),
-                    layer("arrows", self.arrows_rev),
-                    layer("cards", self.rev),
-                    layer("words", self.arrows_rev),
-                    layer("grips", self.rev),
-                ];
-                canvas(&self.key(), at(r.x, r.y), at(r.right(), r.bottom()), layers)
+                self.canvas(r)
                     .prop("max-scale", 1)
                     .prop("min-zoom", 0.1)
                     .prop("max-zoom", 4. / first)
@@ -927,7 +1002,6 @@ impl Panel for Whiteboard {
                     .prop("watch-camera", true)
                     // A click opens the side, and a second one is still for the same card.
                     .prop("steady", true)
-                    .prop("accept", vec!["note".to_string()])
                     .grow()
             }
             (_, Some(why)) => nothing(format!("{why}. It is left as it is.")).grow(),
@@ -958,6 +1032,7 @@ impl Panel for Whiteboard {
             chosen: &self.chosen,
             moving: &self.moving,
             drawn: self.drawn.as_ref(),
+            still: false,
         };
         match layer {
             "groups" => scene.groups(),
@@ -975,6 +1050,13 @@ impl Panel for Whiteboard {
                 self.clicked(&Click::on("new"), cx);
             }
             Event::Clicked(click) => self.clicked(&click, cx),
+            // From a block in a note: the path of its board.
+            Event::Query(path) if self.block.is_none() => {
+                self.all = files::boards(cx.vault);
+                if self.all.contains(&path) {
+                    self.go_to(path, cx);
+                }
+            }
             Event::Dragged(d) => self.dragged(&d, cx),
             Event::Dropped(d) => {
                 let notes: Vec<String> = (d.items.iter())

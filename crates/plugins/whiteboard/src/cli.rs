@@ -175,27 +175,9 @@ fn shows(cx: &CommandCx, n: &Obj) -> Option<usize> {
 
 /// The board of this name, by its path.
 fn board(cx: &CommandCx, said: &str) -> Result<(String, Board), String> {
-    let all = files::boards(cx.vault);
-    let bare = said.trim().trim_end_matches(files::EXTENSION);
-    let mut named = all.iter().filter(|p| {
-        let path = p.trim_end_matches(files::EXTENSION);
-        path.eq_ignore_ascii_case(bare) || files::name(p).eq_ignore_ascii_case(bare)
-    });
-    match (named.next(), named.next()) {
-        (Some(path), None) => {
-            let (_, b) = files::read(cx.vault, path)?;
-            Ok((path.clone(), b))
-        }
-        (Some(a), Some(b)) => Err(format!("two boards are called '{bare}': say {a} or {b}")),
-        _ => {
-            let names: Vec<&str> = all.iter().map(|p| files::name(p)).collect();
-            let near = lorewright_core::vault::closest(bare, names.iter().copied());
-            Err(match near {
-                Some(n) => format!("no board called '{bare}': did you mean {n}?"),
-                None => format!("no board called '{bare}'"),
-            })
-        }
-    }
+    let path = files::called(cx.vault, said)?;
+    let (_, b) = files::read(cx.vault, &path)?;
+    Ok((path, b))
 }
 
 /// The card or group somebody means.

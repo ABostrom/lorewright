@@ -75,14 +75,12 @@ pub struct Scene<'a> {
     pub chosen: &'a [String],
     pub moving: &'a Moving,
     pub drawn: Option<&'a Drawn>,
-}
-
-fn corners(r: &Rect) -> (Point, Point) {
-    (at(r.x, r.y), at(r.right(), r.bottom()))
+    /// It is for a page, which can't show the pictures on it: their names stand for them.
+    pub still: bool,
 }
 
 fn face(r: &Rect, fill: &str, colour: &str, size: f32) -> Shape {
-    let (a, b) = corners(r);
+    let [a, b] = r.corners();
     rect(a, b)
         .size(size)
         .fill(fill)
@@ -332,7 +330,7 @@ impl Scene<'_> {
             let hue = n.hue();
             let on = self.is_chosen(n.id());
             let edge = if on { "accent" } else { hue.unwrap_or("border") };
-            let (a, b) = corners(&r);
+            let [a, b] = r.corners();
             let mut own = vec![
                 rect(a, b)
                     .size(if on { 2. } else { 1.2 })
@@ -388,18 +386,18 @@ impl Scene<'_> {
             Kind::Text(t) => own.extend(write(&r, &lines_of(t))),
             Kind::File(f, part) => match leads(self.vault, f) {
                 Leads::Note(i) => own.extend(self.note(&r, i, part)),
-                Leads::File(path) if is_picture(&path) => {
-                    let (a, b) = corners(&r);
+                Leads::File(path) if !self.still && is_picture(&path) => {
+                    let [a, b] = r.corners();
                     own.push(image(a, b, path).prop("fit", "contain"));
                     // Its outline again, over the picture.
-                    let (a, b) = corners(&r);
+                    let [a, b] = r.corners();
                     own.push(rect(a, b).size(wide).colour(edge).prop("scales", true));
                 }
                 Leads::File(path) => {
                     let name = path.rsplit('/').next().unwrap_or(&path);
                     let words = [
                         Words::new(name, TEXT).strong(),
-                        Words::new("A file", SMALL).quiet(),
+                        Words::new(if is_picture(&path) { "A picture" } else { "A file" }, SMALL).quiet(),
                     ];
                     own.extend(write(&r, &words));
                 }
