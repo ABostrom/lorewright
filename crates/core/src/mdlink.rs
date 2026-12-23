@@ -241,7 +241,9 @@ pub fn leads_out(rel: &str, path: &str) -> bool {
 /// `text` with its links to the note `old` leading to `new`, a note in the same folder. None when
 /// it has no such link.
 pub fn renamed(text: &str, old: &str, new: &str) -> Option<String> {
-    relinked(text, new, |l| l.name.eq_ignore_ascii_case(old))
+    relinked(text, new, |l| {
+        crate::note::folded(&l.name) == crate::note::folded(old)
+    })
 }
 
 /// The same for the links that `ours` picks out.
@@ -358,10 +360,8 @@ fn in_table(text: &str, link: &Range<usize>) -> bool {
 /// digits are compared.
 pub fn is_heading(anchor: &str, heading: &str) -> bool {
     let fold = |s: &str| -> String {
-        s.chars()
-            .filter(|c| c.is_alphanumeric())
-            .flat_map(char::to_lowercase)
-            .collect()
+        let s = crate::note::folded(s);
+        s.chars().filter(|c| c.is_alphanumeric()).collect()
     };
     let (want, plain) = (fold(anchor), crate::note::plain_links(heading));
     let is = |want: &str| want == fold(heading) || want == fold(&plain);

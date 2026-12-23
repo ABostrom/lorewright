@@ -514,8 +514,8 @@ pub fn norm(v: &str) -> String {
     let v = scalar(v.trim());
     match links(v).first() {
         // Links find notes by name, so `[[Races/Korrin/Lowkin/Lowkin|Lowkin]]` is `[[Lowkin]]`.
-        Some(l) => l.rsplit('/').next().unwrap_or(l).trim().to_lowercase(),
-        None => v.trim().to_lowercase(),
+        Some(l) => crate::note::folded(l.rsplit('/').next().unwrap_or(l).trim()),
+        None => crate::note::folded(v.trim()),
     }
 }
 

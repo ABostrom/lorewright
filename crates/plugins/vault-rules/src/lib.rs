@@ -143,13 +143,13 @@ impl Rule for WrongTarget {
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
         let targets = cx.schema.link_targets();
         let vault = cx.vault;
-        for n in &vault.notes {
+        for (i, n) in vault.notes.iter().enumerate() {
             for (field, raw) in &n.meta {
                 let Some(allowed) = targets.get(field) else {
                     continue;
                 };
                 for t in links(raw) {
-                    if let Some(Target::Note(j)) = vault.resolve(&t) {
+                    if let Some(Target::Note(j)) = vault.resolve_from(i, &t) {
                         let tc = &vault.notes[j].traits;
                         if !tc.is_empty() && !tc.iter().any(|c| allowed.contains(c)) {
                             let want: Vec<&str> = allowed.iter().map(String::as_str).collect();
@@ -176,10 +176,10 @@ impl Rule for BrokenFrontmatter {
         "broken link (frontmatter)"
     }
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
-        for n in &cx.vault.notes {
+        for (i, n) in cx.vault.notes.iter().enumerate() {
             for (field, raw) in &n.meta {
                 for t in links(raw) {
-                    if cx.vault.resolve(&t).is_none() {
+                    if cx.vault.resolve_from(i, &t).is_none() {
                         out.push(Finding::new(&n.rel, format!("{field}: [[{t}]]")));
                     }
                 }
@@ -242,7 +242,7 @@ impl Rule for BrokenHeading {
             });
             let md = md_links(&n.body).into_iter();
             // An attachment, or a note not written, is another rule's to tell.
-            let wiki = wiki.filter_map(|(name, heading)| match vault.resolve(&name) {
+            let wiki = wiki.filter_map(|(name, heading)| match vault.resolve_from(i, &name) {
                 _ if name.is_empty() => Some((i, name, heading)),
                 Some(Target::Note(j)) => Some((j, name, heading)),
                 _ => None,
