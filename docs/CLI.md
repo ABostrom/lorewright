@@ -261,15 +261,17 @@ These are the Publish plugin's commands: switch it off (`lorewright plugins --of
 | Command | What it does |
 |---|---|
 | `status` | Branch, remote, commits ahead/behind, and each changed file (`--json` too). |
-| `pull` | Fetch and bring in the remote's commits: fast-forward, or a merge (aborted, with nothing changed, if it can't merge cleanly). |
+| `pull` | Fetch and bring in the remote's commits: fast-forward, or a merge. Changes to the same note are put together. Where both sides changed the same words, nothing is brought in until you say what to keep (`settle`). |
 | `publish -m "<message>" <files…>` | Commit exactly these files (new, changed or deleted) and push. Anything else that changed stays uncommitted. Pulls first if the remote moved on. Without files, pushes what is already committed. |
 | `sync [-m "<message>"] [--no-push] [<files…>]` | One safe round: move stale `.git/*.lock` files aside, fetch, pull if behind (keeping a safety ref under `refs/lorewright/before-sync/` first), commit only the files named, then push. It never force-pushes, and holds the push while the checker reports errors or the pull could not merge. Offline, it commits and waits. |
+| `settle` | List what changed on both sides, with both versions of each spot (`--json` too). Changes nothing. |
+| `settle <file>=<picks>… [--mine \| --theirs]` | Say what to keep: `mine`, `theirs` or `both` for each spot, in order with commas between, or one pick for them all. `--mine` or `--theirs` covers everything not named. Then all is merged in one commit and pushed. A safety ref is kept first, and both versions stay in git's history. |
 | `sync --refs` | List the safety refs, newest first (`git reset --hard <ref>` goes back to one). |
 
 The remote is the one `.lorewright/sync.toml` names (`remote = "origin"`), else the GitHub one (called `github`, or any on github.com), else the branch's upstream, else `origin`. Any git host works; only the app's "paste a GitHub address" box is GitHub's own.
 It uses your own `git` and its sign-in. The app's **Publish** button (bottom bar) does the same.
 
-In the app, the Publish panel's **Sync automatically** pulls when the vault opens and runs a sync round every few minutes (`.lorewright/sync.toml`: `auto`, `every_minutes`, `commit`, `push`). A round commits only the notes saved in the app since the last one; edits made in other programs wait for Publish. **Sync now** runs a round at once.
+In the app, the Publish panel's **Sync automatically** pulls when the vault opens and runs a sync round every few minutes (`.lorewright/sync.toml`: `auto`, `every_minutes`, `commit`, `push`). A round commits only the notes saved in the app since the last one; edits made in other programs wait for Publish. **Sync now** runs a round at once. When both sides changed the same words, the bottom bar says "2 to settle": click it to choose what to keep.
 
 ## Map
 

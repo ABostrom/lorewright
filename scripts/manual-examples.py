@@ -26,7 +26,7 @@ WORLD = REPO / "crates/starter/example"
 # Not run: what needs a git remote or history, another program's export, a plugin to build or fetch, a
 # browser for PDFs, code to document, or this repository.
 SKIP = re.compile(
-    r"^lorewright (package|publish|pull|sync|status|versions|compare|restore|deleted|since|stale|pages"
+    r"^lorewright (package|publish|pull|sync|settle|status|versions|compare|restore|deleted|since|stale|pages"
     r"|uncovered|recall|stubs|word-count|import|export csv|types-rust|trace)\b"
     r"|^lorewright export$|search-by-meaning"
     r"|--root|<[a-z-]+>|\.\.\.|one-way-link:|fix \S+=|mark-draft|\\$"

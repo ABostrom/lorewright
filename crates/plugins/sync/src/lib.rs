@@ -70,7 +70,7 @@ impl Plugin for Sync {
     fn contracts(&self) -> Vec<Contract> {
         let sync = Contract::new(
             api::SYNC,
-            "1.0",
+            "1.1",
             "Publishes the vault, and brings in changes made elsewhere",
         )
         .answer(&api::LOOK, |seat, ask| {
@@ -104,6 +104,14 @@ impl Plugin for Sync {
         .answer(&api::REFS, |seat, All {}| {
             read(seat)?;
             Ok(round::safety_refs(&seat.vault.root))
+        })
+        .answer(&api::CLASHES, |seat, All {}| {
+            read(seat)?;
+            live::clashes(&seat.vault.root)
+        })
+        .answer(&api::SETTLE, |seat, ask| {
+            change(seat, "settled")?;
+            live::settle(&seat.vault.root, &ask)
         });
         let past = Contract::new(api::HISTORY, "1.0", "Every saved version of a note, from git")
             .answer(&api::VERSIONS, |seat, of| {

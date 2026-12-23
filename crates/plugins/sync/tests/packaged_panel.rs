@@ -7,11 +7,11 @@ use std::process::{Command, Output};
 use std::sync::LazyLock;
 
 use lorewright_core::Vault;
-use lorewright_panel::{Driver, Event, Request};
+use lorewright_panel::{Answer, Driver, Event, Request};
 use lorewright_plugin::{Disk, JobCx, Plugin, Plugins, Settings};
 use lorewright_plugin_host::{Package, pack};
 use lorewright_sync::live;
-use lorewright_sync_api::STATE;
+use lorewright_sync_api::{Choice, Clashes, Pick, STATE, Settle};
 use lorewright_sync_plugin::SYNC;
 
 static PACKAGE: LazyLock<Option<&'static Package>> = LazyLock::new(|| {
@@ -125,6 +125,20 @@ impl Desk {
         said.filter(|w| w.starts_with("Last sync")).collect()
     }
 
+    /// Ask the package what clashes, as its panel does.
+    fn clashes(&self) -> Clashes {
+        let answer = self.run("clashes", "null").unwrap();
+        serde_json::from_str(&answer.json.unwrap()).unwrap()
+    }
+
+    fn run(&self, job: &str, json: &str) -> Result<Answer, String> {
+        let vault = Vault::open(&self.root).unwrap();
+        let run = self.package.jobs().into_iter().find(|j| j.name == job).unwrap();
+        let cx = JobCx::new(&vault, None, job, &Disk, &[], &|_, _| true);
+        let installed = Plugins::new(vec![&SYNC]).installed(&Settings::default(), None);
+        installed.with(|| run.call(&cx, json))
+    }
+
     fn commits(&self) -> Vec<String> {
         let log = git(&self.root, &["log", "--format=%s"]);
         log.lines().map(str::to_string).collect()
@@ -171,6 +185,11 @@ fn a_conflict_waits_and_loses_nothing() {
     assert_eq!(desk.commits(), ["Edit New", "Edit Kell", "Start"]);
     assert!(desk.is_tidy());
 
+    // The package's own jobs list the clash.
+    let found = desk.clashes();
+    assert_eq!(found.files.len(), 1);
+    assert_eq!(found.files[0].theirs.text.as_deref(), Some("A lake.\n"));
+
     // Settled by hand, it all goes.
     assert!(
         !try_git(&desk.root, &["merge", "-q", "origin/main"])
@@ -181,6 +200,42 @@ fn a_conflict_waits_and_loses_nothing() {
     git(&desk.root, &["commit", "-qam", "Settled"]);
     assert_eq!(desk.sync(), "Last sync: published 3.");
     assert_eq!(desk.published(), "5");
+}
+
+/// The whole way through the package: choose, settle, and choose again.
+#[test]
+fn a_clash_is_settled_and_chosen_again() {
+    let Some(mut desk) = Desk::new() else { return };
+    let other = desk.tmp.path().join("other");
+    std::fs::write(other.join("docs/Kell.md"), "A lake.\n").unwrap();
+    git(&other, &["commit", "-qam", "Theirs"]);
+    git(&other, &["push", "-q"]);
+    desk.write("Kell.md", "A brook.\n");
+    desk.sync();
+    assert_eq!(live::state(&desk.root).clashing.unwrap().files, ["docs/Kell.md"]);
+
+    let clash = desk.clashes().files.remove(0);
+    let choice = |pick| Choice {
+        file: clash.file.clone(),
+        id: clash.id.clone(),
+        picks: vec![pick],
+    };
+    let ask = Settle {
+        choices: vec![choice(Pick::Both)],
+    };
+    let done = desk.run("settle", &serde_json::to_string(&ask).unwrap()).unwrap();
+    assert!(done.line.contains("settled 1"), "{}", done.line);
+    let kell = desk.root.join("docs/Kell.md");
+    assert_eq!(std::fs::read_to_string(&kell).unwrap(), "A brook.\n\nA lake.\n");
+    assert!(desk.is_tidy() && live::state(&desk.root).clashing.is_none());
+    assert_eq!(desk.published(), "4");
+
+    let again = serde_json::to_string(&choice(Pick::Theirs)).unwrap();
+    desk.run("again", &again).unwrap();
+    assert_eq!(std::fs::read_to_string(&kell).unwrap(), "A lake.\n");
+    let found = desk.clashes();
+    assert!(found.files.is_empty());
+    assert_eq!(found.settled[0].picks, [Pick::Theirs]);
 }
 
 #[test]

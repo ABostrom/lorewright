@@ -2,15 +2,19 @@
 //! git: `versions`, `compare`, `restore`, `deleted` and `since`. Switch the plugin off and they are
 //! gone with it.
 
+use lorewright_core::merge::{Pick, spots};
 use lorewright_core::vault::Target;
 use lorewright_plugin::contract::Function;
 use lorewright_plugin::{Command, CommandCx, Effect};
-use lorewright_sync_api::{self as api, All, At, Look, Of, Publish, Round, Since, Version, Which, file_of};
+use lorewright_sync_api::{
+    self as api, All, At, Choice, Clash, Look, Of, Publish, Report, Round, Settle, Since, Version, Which,
+    file_of,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
-use crate::history;
+use crate::{history, settle};
 
 pub fn all() -> Vec<Command> {
     vec![
@@ -21,7 +25,7 @@ pub fn all() -> Vec<Command> {
                 "  lorewright status --json"
             )),
         Command::new("pull", ": bring in what changed on the remote (fast-forward, or merge)", &run_pull).help(concat!(
-                "A merge that can't go cleanly is aborted, leaving nothing changed.\n",
+                "Changes to the same note are put together. Where both sides changed the same words nothing is brought in until `lorewright settle` says what to keep.\n",
                 "Examples:\n",
                 "  lorewright pull"
             )).effect(Effect::Git),
@@ -47,6 +51,18 @@ pub fn all() -> Vec<Command> {
                 "  lorewright sync -m \"Notes from session 4\" docs/Places/Millford.md\n",
                 "  lorewright sync --no-push\n",
                 "  lorewright sync --refs"
+            )).effect(Effect::Git),
+        Command::new("settle", "[<file>=<picks>...] [--mine | --theirs]: choose what to keep where a file changed both here and on the remote", &run_settle).help(concat!(
+                "Arguments:\n",
+                "  <file>=<picks>     a note's name or a file's path, and `mine`, `theirs` or `both` for each spot in order, with commas between; one pick is for every spot\n",
+                "Options:\n",
+                "  --mine             keep this side's version of everything not named\n",
+                "  --theirs           take the other side's version of everything not named\n",
+                "Without arguments, lists what clashes, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Changes that don't clash are in either way. A safety ref is left first, and both versions stay in git's history.\n",
+                "Examples:\n",
+                "  lorewright settle\n",
+                "  lorewright settle Millford=mine,both \"Lark's Rest=theirs\"\n",
+                "  lorewright settle Millford=both --mine"
             )).effect(Effect::Git),
     ]
 }
@@ -418,11 +434,120 @@ fn run_sync(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     if cx.json {
         return serde_json::to_string(&rep).map_err(|e| e.to_string());
     }
+    Ok(said(&rep))
+}
+
+fn run_settle(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let w = words(args, &["--mine", "--theirs"])?;
+    let open = ask(cx, &api::CLASHES, All {})?.files;
+    if args.is_empty() {
+        return list_clashes(cx, &open);
+    }
+    if open.is_empty() {
+        return Err("nothing clashes (`lorewright sync` brings changes in)".into());
+    }
+    let rest = match w.flags.as_slice() {
+        [] => None,
+        [f] => settle::pick(f.trim_start_matches('-')),
+        _ => return Err("settle takes --mine or --theirs, not both".into()),
+    };
+    let mut named = Vec::new();
+    for arg in &w.files {
+        let (name, picks) = (arg.rsplit_once('=')).ok_or(format!("'{arg}' should be <file>=<picks>"))?;
+        let is = |c: &&Clash| c.file == name || settle::note(cx.vault, c).is_some_and(|n| stem(&n) == name);
+        let found: Vec<&Clash> = open.iter().filter(is).collect();
+        let [c] = found[..] else {
+            return Err(match found.len() {
+                0 => format!("'{name}' doesn't clash (`lorewright settle` lists what does)"),
+                _ => format!("more than one '{name}' clashes: give its path"),
+            });
+        };
+        let wrong = |p: &str| format!("'{p}' isn't mine, theirs or both");
+        let picks = picks
+            .split(',')
+            .map(|p| settle::pick(p.trim()).ok_or_else(|| wrong(p)));
+        let mut picks = picks.collect::<Result<Vec<Pick>, String>>()?;
+        if let [one] = picks[..] {
+            picks = vec![one; c.choices()];
+        }
+        if !c.takes(&picks) {
+            return Err(format!(
+                "{} has {} spot(s), and can't take {arg}",
+                c.file,
+                c.choices()
+            ));
+        }
+        named.push((&c.file, picks));
+    }
+    let choice = |c: &Clash| {
+        let given = named.iter().find(|(f, _)| **f == c.file).map(|(_, p)| p.clone());
+        let picks = given.or_else(|| Some(vec![rest?; c.choices()]));
+        Ok(Choice {
+            file: c.file.clone(),
+            id: c.id.clone(),
+            picks: picks.ok_or(format!(
+                "{} needs a pick too: name it, or add --mine or --theirs",
+                c.file
+            ))?,
+        })
+    };
+    let choices = open.iter().map(choice).collect::<Result<_, String>>()?;
+    let rep = ask(cx, &api::SETTLE, Settle { choices })?;
+    if cx.json {
+        return serde_json::to_string(&rep).map_err(|e| e.to_string());
+    }
+    Ok(said(&rep))
+}
+
+fn stem(path: &str) -> &str {
+    lorewright_parts::name_of(path)
+}
+
+fn list_clashes(cx: &CommandCx, open: &[Clash]) -> Result<String, String> {
+    if cx.json {
+        let spot = |s: &api::Spot| json!({"place": s.place, "field": s.field, "mine": s.mine, "theirs": s.theirs, "both": s.both.is_some()});
+        let all: Vec<_> = (open.iter())
+            .map(|c| {
+                json!({"file": c.file, "mine": c.mine.change, "theirs": c.theirs.change,
+                    "spots": spots(&c.pieces).map(spot).collect::<Vec<_>>()})
+            })
+            .collect();
+        return Ok(json!(all).to_string());
+    }
+    if open.is_empty() {
+        return Ok("nothing clashes".into());
+    }
+    let mut out = String::new();
+    for c in open {
+        out.push_str(&format!(
+            "{}: {} here, {} there\n",
+            c.file, c.mine.change, c.theirs.change
+        ));
+        for (i, s) in spots(&c.pieces).enumerate() {
+            let place = match (s.field, s.place.as_str()) {
+                (true, p) => format!("field {p}"),
+                (_, "") => "at the start".into(),
+                (_, p) => format!("under {p}"),
+            };
+            let both = if s.both.is_some() { "" } else { " (mine or theirs)" };
+            out.push_str(&format!("  {}. {place}{both}\n", i + 1));
+            for (side, text) in [("mine  ", &s.mine), ("theirs", &s.theirs)] {
+                for l in text.lines().filter(|l| !l.trim().is_empty()) {
+                    out.push_str(&format!("     {side} | {l}\n"));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A round in a line, and where to go back to.
+fn said(rep: &Report) -> String {
     let mut out = rep.line();
     if let Some(r) = &rep.safety_ref {
         out.push_str(&format!("\nbefore: {r} (lorewright sync --refs)"));
     }
-    Ok(out)
+    out
 }
 
 #[cfg(test)]

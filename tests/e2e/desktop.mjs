@@ -115,7 +115,8 @@ async function openView(name) {
   const views = await waitFor("Views");
   click(views.x, views.y);
   await sleep(500);
-  await clickText(name, { below: views.y + 10, before: views.x + 300 });
+  // From the menu's own left edge on: the Outliner beside it has a History folder too.
+  await clickText(name, { below: views.y + 10, right: views.left - 30, before: views.x + 300 });
 }
 
 const appProc = spawn(app, [vault], { env, stdio: ["ignore", "ignore", "pipe"] });

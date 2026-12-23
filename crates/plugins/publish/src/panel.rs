@@ -12,7 +12,7 @@ use lorewright_panel::{
 };
 use lorewright_plugin::{Job, JobCx};
 use lorewright_sync_api::{
-    self as api, All, Change, Configure, Connect, Done, Look, Publish, Round, STATE, State, Status,
+    self as api, All, Change, Clashing, Configure, Connect, Done, Look, Publish, Round, STATE, State, Status,
 };
 
 use crate::{answer, given, tell};
@@ -143,6 +143,7 @@ impl PublishPanel {
 
     fn clicked(&mut self, key: &str, cx: &mut Cx) {
         match key {
+            "clashes" => cx.hand(crate::settle_panel::ROLE, ""),
             "pull" => self.work(cx, "pull", "Pulling…", &()),
             "look" => {
                 self.looking = true;
@@ -335,6 +336,17 @@ impl PublishPanel {
     }
 }
 
+/// What waits for the user to choose, and the way there.
+fn clashes(c: &Clashing) -> Node {
+    let title = format!("{} file(s) changed both here and elsewhere", c.files.len());
+    let line = "Nothing is lost, and nothing is brought in or published until you choose what to keep.";
+    let go = button("clashes", "Choose what to keep").small().style("primary");
+    Node::new("callout")
+        .prop("level", "warning")
+        .prop("title", title)
+        .children([text(line), text(c.files.join(", ")).small().muted(), row([go])])
+}
+
 /// Side by side while there is room.
 fn wrapped(children: impl IntoIterator<Item = Node>) -> Node {
     row(children).prop("wrap", true).gap(8.)
@@ -358,6 +370,7 @@ impl Panel for PublishPanel {
                 page.push(text(&state.error).colour("danger").prop("select", true));
             }
             Some(state) if let Some(s) = &state.status => {
+                page.extend(state.clashing.as_ref().map(clashes));
                 page.extend(self.remote(s));
                 page.extend(self.syncing(state, s));
                 let on_github = (s.remote.as_ref()).is_some_and(|r| r.service.as_deref() == Some("GitHub"));
@@ -611,6 +624,19 @@ mod tests {
         );
         d.done("connect", Ok("Will publish there."));
         assert!(d.shows("Will publish there."));
+    }
+
+    #[test]
+    fn leads_to_what_somebody_has_to_choose() {
+        let mut s = state();
+        s.clashing = Some(Clashing {
+            files: vec!["docs/Kell.md".into()],
+            between: "a..b".into(),
+        });
+        let mut d = open(&s);
+        assert!(d.shows("1 file(s) changed both here and elsewhere") && d.shows("docs/Kell.md"));
+        d.click("clashes");
+        assert!(matches!(&d.asked()[..], [Request::Hand { to, .. }] if to == crate::settle_panel::ROLE));
     }
 
     #[test]
