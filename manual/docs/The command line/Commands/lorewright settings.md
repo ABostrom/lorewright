@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset"
+summary: "Each plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset"
 area: "[[The command line]]"
 usage: "lorewright settings [<plugin>] [--set <set>] [--reset]"
 group: other

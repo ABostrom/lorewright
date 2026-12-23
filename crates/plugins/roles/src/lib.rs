@@ -71,6 +71,8 @@ fn cmd_titles(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     }
     Ok(if cx.json {
         serde_json::to_string(&out).map_err(|e| e.to_string())?
+    } else if out.is_empty() {
+        "No characters with a title.".into()
     } else {
         out.iter()
             .map(|(n, t)| format!("{n}: {}", t.join("; ")))

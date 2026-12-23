@@ -307,10 +307,10 @@ await test("the Content Browser picks several notes and sets a field on them fro
   x("keydown", "Control_L");
   x("click", "1");
   x("keyup", "Control_L");
-  await waitFor("2 notes picked", 15000, { right: 970 });
+  await waitFor("2 notes selected", 15000, { right: 970 });
   // Ctrl A picks every result: Greyvale, Greywater and The Founding of Greyvale.
   key("ctrl+a");
-  await waitFor("3 notes picked", 15000, { right: 970 });
+  await waitFor("3 notes selected", 15000, { right: 970 });
   // The menu acts on all three, whichever of them is right-clicked.
   x("click", "3");
   await clickText("Set a field on 3");
@@ -475,11 +475,12 @@ await test("the History and Publish panels read git through the app", async () =
   await sleep(1500);
   await clickText("Greyvale", { before: 330 });
   await openView("History");
-  await clickText("First draft", { right: 340 });
-  await waitFor("Restore", 15000, { right: 340 });
+  // In the panel at the right: the view in the middle has words of its own.
+  await clickText("First draft", { right: 1220 });
+  await waitFor("Restore", 15000, { right: 1220 });
   await sleep(500);
   grab("desktop-new-history");
-  await clickText("Restore", { right: 340 });
+  await clickText("Restore", { right: 1220 });
   const end = Date.now() + 5000;
   while (Date.now() < end && readFileSync(file, "utf8").includes("sank")) await sleep(200);
   assert(!readFileSync(file, "utf8").includes("sank"), "the old version was never put back");
@@ -509,7 +510,7 @@ await test("swaps to another vault and back, each with its own tabs", async () =
   await sleep(500);
   // Typed and not saved: swapping saves it.
   await clickText("Markdown", { right: 340 });
-  const at = await waitFor("market town", 15000, { right: 340 });
+  const at = await waitFor("market town", 15000, { right: 340, before: 1220 });
   click(at.x, at.y);
   key("End");
   type(" It has a well.");

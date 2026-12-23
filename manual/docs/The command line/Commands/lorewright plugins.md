@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "The plugins built into this CLI that the vault has on (.lorewright/plugins.toml)"
+summary: "Every plugin, on or off for this vault (.lorewright/plugins.toml), and what each one adds here"
 area: "[[The command line]]"
 usage: "lorewright plugins [--on <ids>] [--off <ids>] [--check]"
 group: plugins
@@ -26,7 +26,7 @@ The plugins built into this CLI that the vault has on (.lorewright/plugins.toml)
 | `--off <ids>` | Switch these off |
 | `--check` | Start each one that runs from its package, to see that this Lorewright is whole |
 
-Views live in the app, so only plugins that work without it are listed
+A view's panel opens in the app
 
 *It changes the vault.*
 %% help: end %%

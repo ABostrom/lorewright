@@ -251,6 +251,9 @@ fn run_timeline(cx: &CommandCx, args: &[String]) -> Res<String> {
             }
         }
     }
+    if out.is_empty() && !cx.json {
+        out.push("No dated notes.".into());
+    }
     Ok(out.join("\n"))
 }
 

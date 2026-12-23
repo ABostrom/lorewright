@@ -39,7 +39,7 @@ impl Plugin for TaskBoard {
         Info::new(
             ID,
             "Task board",
-            "Tasks as noteson a board, from To do to Done, with each page's open tasks beside it",
+            "Tasks as notes on a board, from To do to Done, with each page's open tasks beside it",
             Kind::View,
         )
         .experimental()

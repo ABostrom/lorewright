@@ -412,7 +412,7 @@ fn the_handouts_command() {
     let (d, v) = vault(NOTES);
     with_all(|| {
         let all = run(&v, false, false, &["handouts"]).unwrap();
-        assert!(all.contains("Summons  [Embers]  letter -> letter"), "{all}");
+        assert!(all.contains("Summons  [Embers]  letter"), "{all}");
         assert_eq!(all.lines().count(), 2);
         let none = run(&v, false, false, &["handouts", "--campaign", "Ashes"]).unwrap();
         assert_eq!(none, "No handout notes.");

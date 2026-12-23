@@ -272,7 +272,7 @@ function brender() {
   $("#bqerr").textContent = out.errors.query || "";
   // The sentence: each phrase opens its field's options.
   $("#bsent").innerHTML = out.sentence.map((p) => p.field && !["search", "query"].includes(p.field)
-    ? `<a class="ph" data-open="${esc(p.field)}">${esc(p.text)}</a>` : esc(p.text)).join("") + ` <a class="ph muted" data-open="+fields">+ narrow by…</a>`;
+    ? `<a class="ph" data-open="${esc(p.field)}">${esc(p.text)}</a>` : esc(p.text)).join("") + ` <a class="ph muted" data-open="+fields">+ filter by…</a>`;
   $("#bsent").querySelectorAll("[data-open]").forEach((a) => (a.onclick = () => { bopen = bopen === a.dataset.open ? null : a.dataset.open; brender(); }));
   // The open field: chips to pick from, or a range / contains box.
   let opts = "";
@@ -434,7 +434,7 @@ function bdetails(out) {
   const fm = Object.fromEntries(parseFm(n.fm));
   const first = (/<p>([\s\S]*?)<\/p>/.exec(n.h) || [, ""])[1];
   const like = JSON.parse(wasm.more_like(bsel));
-  const many = bpick.size > 1 ? `<p class="picked">${bpick.size} notes picked: right-click one for what to do with them. Esc lets them go.</p>` : "";
+  const many = bpick.size > 1 ? `<p class="picked">${bpick.size} notes selected. Right-click for actions, Esc to clear.</p>` : "";
   $("#right").innerHTML = `<div class="side">${many}
     ${n.img ? `<div class="pic" style="height:140px;border-radius:6px;background:url('${n.img}') center/cover"></div>` : ""}
     <h3 style="margin:8px 0 2px">${esc(n.n)}</h3><div class="muted">${esc(n.t.map(label).join(", "))}</div>

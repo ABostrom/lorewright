@@ -46,7 +46,7 @@ struct Browser {
     tags: Vec<String>,
     /// Left-column sections folded away by their heading.
     folded: BTreeSet<String>,
-    /// The field whose options are open: from the sentence, "narrow by" or a column's button.
+    /// The field whose options are open: from the sentence, "filter by" or a column's button.
     open: Option<String>,
     options: Vec<String>,
     /// The note in Details: the one clicked last, by path.

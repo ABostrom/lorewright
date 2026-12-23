@@ -101,7 +101,6 @@ walk itself goes through anything); `--json` for agents.
 | `refs <note>... [--names] [--depth n] [--where q \| --view v] [--limit n]` | who links to it, grouped by field, then each text mention with its sentence and the heading it sits under; `--depth 2` or `3` follows the references back (who links to those). With several notes: the notes that link to all of them |
 | `around <note> [--names] [--depth n] [--where q \| --view v] [--fields a,b] [--no-text] [--through-hubs]` | every note within n links either way, by distance and trait, with the field of each first step; `--fields` walks only those fields (`text` for links in the text) |
 | `chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short] [--count] [--names]` | the ways a and b are linked: every shortest chain first (fewest text-only steps leading), then longer ones through other notes; quotes the sentence behind each text step unless `--short`. `--count` prints only how many links apart they are (hubs and any length included) or `none`; `--names` only the notes on the shortest way |
-
 | `find <words> [--names] [--regex] [--where q \| --view v] [--limit n] [--body]` | every line holding all the words, the best matching note first, each line under its heading; a phrase in quotes must be there as it reads, whatever is bold or linked in it; `--regex` takes a pattern |
 
 When no line has every word, `find` says so and lists up to ten notes that come nearest, each with

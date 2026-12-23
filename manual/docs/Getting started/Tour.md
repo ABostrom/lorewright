@@ -32,7 +32,7 @@ to look round: **Try the example world** on the first screen, or ☰, **Example 
 3. **Right: [[Details]].** What the note is (its traits) and its fields as a form: pick a province
    from a list instead of typing `"[[...]]"`. Below: the checker's problems on this note, what links
    here, and plain-text mentions that could be links.
-4. **Bottom: the [[Content Browser]].** It starts closed: the small button at the left of the bottom bar
+4. **Bottom: the [[Content Browser]].** It starts closed: the small button beside its name
    opens it. Every note as a list or picture tiles. Click traits on the
    left to narrow it, type a query in its bar, save what you have as a view.
 5. **Ctrl K: [[Go to note]].** Jump anywhere by name or alias. Type `settlement: har` to look among

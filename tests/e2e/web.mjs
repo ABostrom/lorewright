@@ -77,7 +77,7 @@ await test("the content browser picks several notes and its right-click menu act
   await page.waitForSelector("#bres .tile");
   await page.click('#bres .tile:has-text("Millford")');
   await page.click('#bres .tile:has-text("Greyvale")', { modifiers: ["Control"] });
-  await page.waitForSelector("#right .picked:text('2 notes picked')");
+  await page.waitForSelector("#right .picked:text('2 notes selected')");
   assert((await page.locator("#bres .tile.sel").count()) === 2, "two tiles should show as picked");
   await page.click('#bres .tile:has-text("Greyvale")', { button: "right" });
   await page.waitForSelector("#ctxmenu button:text('Show 2 on timeline')");
