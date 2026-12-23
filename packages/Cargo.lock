@@ -250,6 +250,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
+name = "conversations"
+version = "2.0.0"
+dependencies = [
+ "lorewright-conversations",
+ "lorewright-plugin-kit",
+]
+
+[[package]]
 name = "core_maths"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -719,6 +727,17 @@ version = "0.1.0"
 dependencies = [
  "lorewright-plugin",
  "serde",
+]
+
+[[package]]
+name = "lorewright-conversations"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-knowledge-api",
+ "lorewright-plugin",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
