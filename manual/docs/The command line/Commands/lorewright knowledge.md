@@ -27,10 +27,11 @@ Every claim, and who holds what of it.
 ## Examples
 
 ```
+lorewright plugins --on beliefs
 lorewright knowledge --kind lies --json
 lorewright knowledge --about "The Drowning" --members
 ```
 
 ## Notes
 
-Global flags: [[Command line basics]].
+Part of the [[Who knows what]] plugin, which is off until a vault switches it on. Global flags: [[Command line basics]].

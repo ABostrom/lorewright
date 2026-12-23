@@ -402,7 +402,7 @@ mod tests {
 
     #[test]
     fn a_link_goes_with_its_comma_and_its_word() {
-        let gone = |raw: &str| without(raw, None, &is("B")).map(|(rest, link)| (rest, link));
+        let gone = |raw: &str| without(raw, None, &is("B"));
         let left = |raw: &str| gone(raw).unwrap().0;
         assert_eq!(left("[[A]], [[B]] (lie), [[C|x]]"), "[[A]], [[C|x]]");
         assert_eq!(left("[[B]], [[A]] (lie)"), "[[A]] (lie)");

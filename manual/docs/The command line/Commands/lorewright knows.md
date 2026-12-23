@@ -27,10 +27,11 @@ What isn't a claim is taken as known
 ## Examples
 
 ```
+lorewright plugins --on beliefs
 lorewright knows "Wren Marrin"
 lorewright knows "Salt Company" --json
 ```
 
 ## Notes
 
-Global flags: [[Command line basics]].
+Part of the [[Who knows what]] plugin, which is off until a vault switches it on. Global flags: [[Command line basics]].

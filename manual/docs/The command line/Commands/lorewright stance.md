@@ -31,10 +31,11 @@ It goes where it is written already, on the claim or on their own note, and a ne
 ## Examples
 
 ```
+lorewright plugins --on beliefs
 lorewright stance "Wren Marrin" "The Drowning#^gate-rotten" doubts
 lorewright stance "Linnet Quill" "The Drowning#^gate-rotten" unaware --dry-run
 ```
 
 ## Notes
 
-Global flags: [[Command line basics]].
+Part of the [[Who knows what]] plugin, which is off until a vault switches it on. Global flags: [[Command line basics]].
