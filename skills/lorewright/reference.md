@@ -1742,7 +1742,7 @@ Options:
   -m, --message m    the commit message (default: one naming the files)
   --no-push          only bring changes in; don't push
   --refs             list the safety refs left before changes came in, instead of syncing
-Moves stale git locks aside, fetches, pulls if behind (leaving a safety ref under refs/lorewright/before-sync/), commits the files named, and pushes if the checker finds no errors. Never forces.
+Moves stale git locks aside, fetches, pulls if behind (leaving a safety ref under refs/lorewright/before-sync/), commits the files named, and pushes if the checker finds no errors. Never forces. Exits 1 if something couldn't be pulled, committed or pushed; being offline isn't that.
 ```
 
 ```
@@ -1767,7 +1767,7 @@ Arguments:
 Options:
   --mine             keep this side's version of everything not named
   --theirs           take the other side's version of everything not named
-Without arguments, lists the conflicts, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Other changes are merged either way. A safety ref is left first, and both versions stay in git's history.
+Without arguments, lists the conflicts, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Other changes are merged either way. A safety ref is left first, and both versions stay in git's history. Exits 1 if it couldn't be pushed.
 ```
 
 ```
