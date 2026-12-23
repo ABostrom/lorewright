@@ -20,7 +20,13 @@ execFileSync(cli, ["--root", vault, "plugins", "--on", "widget-gallery"], { stdi
 // A fresh home each run: the app restores the last session's tabs and layout from it.
 const home = join(out, "desktop-home");
 rmSync(home, { recursive: true, force: true });
-mkdirSync(home, { recursive: true });
+mkdirSync(join(home, ".config", "Lorewright"), { recursive: true });
+// A second vault, opened on this computer before.
+const second = join(out, "Team wiki");
+rmSync(second, { recursive: true, force: true });
+mkdirSync(join(second, "docs"), { recursive: true });
+writeFileSync(join(second, "docs", "How we work.md"), "# How we work\n\nBy candlelight, mostly.\n");
+writeFileSync(join(home, ".config", "Lorewright", "config.toml"), `vaults = ["${second}"]\n`);
 
 const xvfb = spawn("Xvfb", [display, "-screen", "0", `${W}x${H}x24`, "-nolisten", "tcp"], { stdio: "ignore" });
 const env = { ...process.env, DISPLAY: display, HOME: home, XDG_CONFIG_HOME: join(home, ".config"),
@@ -481,6 +487,39 @@ await test("the History and Publish panels read git through the app", async () =
   await clickText("Publish", { right: 1180, below: 900 });
   await waitFor("ticked to publish", 15000, { right: 340 });
   grab("desktop-new-publish");
+});
+
+await test("swaps to another vault and back, each with its own tabs", async () => {
+  const swapTo = async (name) => {
+    const views = await waitFor("Views");
+    // The open vault's name is just left of Views.
+    click(views.left - 45, views.y);
+    await sleep(600);
+    grab("desktop-vaults");
+    await clickText(name, { below: views.y + 10, before: 500 });
+  };
+  const file = join(vault, "docs", "Geography", "Greyvale.md");
+  key("ctrl+k");
+  await sleep(400);
+  type("Greyvale");
+  await sleep(300);
+  key("Return");
+  await waitFor("market town");
+  key("ctrl+t");
+  await sleep(500);
+  // Typed and not saved: swapping saves it.
+  await clickText("Markdown", { right: 340 });
+  const at = await waitFor("market town", 15000, { right: 340 });
+  click(at.x, at.y);
+  key("End");
+  type(" It has a well.");
+  await swapTo("Team wiki");
+  await waitFor("candlelight");
+  assert(readFileSync(file, "utf8").includes("It has a well."), "what was typed didn't reach its vault");
+  assert(!find("Greyvale"), "a tab of the first vault is still there");
+  await swapTo("desktop-vault");
+  await waitFor("market town", 15000, { right: 340 });
+  assert(!find("candlelight"), "the second vault's note is still there");
 });
 
 await test("the app logged no errors", async () => {

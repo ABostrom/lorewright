@@ -16,8 +16,8 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 Everything that is yours rather than the vault's:
 
-- `config.toml`: theme, fonts, accent, update channel, spelling dictionary, hidden top bar, keys (`[keys]`), the last
-  vault and the last note open in each vault;
+- `config.toml`: theme, fonts, accent, update channel, spelling dictionary, hidden top bar, keys (`[keys]`), the
+  vaults you have opened, and the notes last open in each;
 - `layout.json`: the window layout and saved workspaces;
 - `dictionaries/`: Hunspell dictionaries you added ([[Spelling]]);
 - on Windows, the undo journal ([[Undo and the journal]]). On Linux it is in

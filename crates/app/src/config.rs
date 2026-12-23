@@ -8,6 +8,10 @@ use serde::{Deserialize, Serialize};
 struct Config {
     #[serde(default)]
     last_vault: Option<PathBuf>,
+    /// The vaults opened on this computer, the last used first. None in a config from before the list
+    /// was kept: [`known`] then works it out.
+    #[serde(default)]
+    vaults: Option<Vec<PathBuf>>,
     /// "latest" (every build from main) or "stable" (tagged releases only).
     #[serde(default)]
     update_channel: Option<String>,
@@ -17,6 +21,9 @@ struct Config {
     /// The note last open in each vault (vault folder -> note path), to start there next time.
     #[serde(default)]
     last_notes: std::collections::BTreeMap<String, String>,
+    /// The notes that were open in each vault swapped away from, to open again on coming back.
+    #[serde(default)]
+    tabs: std::collections::BTreeMap<String, Vec<String>>,
     /// The top bar hidden (its menu then sits in the bottom bar).
     #[serde(default)]
     hide_top_bar: bool,
@@ -53,8 +60,54 @@ pub fn last_vault() -> Option<PathBuf> {
 
 pub fn remember_vault(root: &Path) {
     let mut c = load();
-    c.last_vault = Some(root.to_path_buf());
+    remember(&mut c, root);
     store(&c);
+}
+
+/// Whether two paths are one vault, going by how they are written (Windows ignores case).
+pub fn same_vault(a: &Path, b: &Path) -> bool {
+    a == b || cfg!(windows) && a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
+}
+
+/// The vaults opened on this computer, the last used first. Some may not be there now: a folder that
+/// moved, or a drive that isn't plugged in.
+pub fn vaults() -> Vec<PathBuf> {
+    known(&load())
+}
+
+/// Take a vault off the list. Its folder is left alone.
+pub fn forget_vault(root: &Path) {
+    let mut c = load();
+    forget(&mut c, root);
+    store(&c);
+}
+
+fn known(c: &Config) -> Vec<PathBuf> {
+    if let Some(list) = &c.vaults {
+        return list.clone();
+    }
+    // Before the list was kept, each vault still left the note it was last on.
+    let mut list: Vec<PathBuf> = c.last_vault.iter().cloned().collect();
+    for root in c.last_notes.keys().map(PathBuf::from) {
+        if root.is_absolute() && root.is_dir() && !list.iter().any(|v| same_vault(v, &root)) {
+            list.push(root);
+        }
+    }
+    list
+}
+
+fn remember(c: &mut Config, root: &Path) {
+    let mut list = known(c);
+    list.retain(|v| !same_vault(v, root));
+    list.insert(0, root.to_path_buf());
+    c.vaults = Some(list);
+    c.last_vault = Some(root.to_path_buf());
+}
+
+fn forget(c: &mut Config, root: &Path) {
+    let mut list = known(c);
+    list.retain(|v| !same_vault(v, root));
+    c.vaults = Some(list);
 }
 
 /// The note last open in this vault, if any.
@@ -72,6 +125,18 @@ pub fn remember_note(root: &Path, rel: &str) {
         c.last_notes.insert(key, rel.to_string());
         store(&c);
     }
+}
+
+/// The notes open in this vault when it was last swapped away from.
+pub fn tabs(root: &Path) -> Vec<String> {
+    let mut c = load();
+    c.tabs.remove(root.to_string_lossy().as_ref()).unwrap_or_default()
+}
+
+pub fn remember_tabs(root: &Path, notes: Vec<String>) {
+    let mut c = load();
+    c.tabs.insert(root.to_string_lossy().into_owned(), notes);
+    store(&c);
 }
 
 /// Whether the user said to leave this vault's notes plain.
@@ -194,4 +259,40 @@ pub fn set_keys(id: &str, keys: Option<Vec<String>>) {
         None => c.keys.remove(id),
     };
     store(&c);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Config, forget, known, remember};
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn the_vault_last_opened_comes_first_and_once() {
+        let mut c = Config::default();
+        for v in ["/w/Millford", "/w/Ashford", "/w/Millford"] {
+            remember(&mut c, Path::new(v));
+        }
+        assert_eq!(known(&c), ["/w/Millford", "/w/Ashford"].map(PathBuf::from));
+        assert_eq!(c.last_vault.as_deref(), Some(Path::new("/w/Millford")));
+    }
+
+    #[test]
+    fn a_config_from_before_the_list_brings_its_vaults() {
+        let here = std::env::temp_dir().join(format!("lw-known-{}", std::process::id()));
+        std::fs::create_dir_all(&here).unwrap();
+        let mut c = Config {
+            last_vault: Some("/w/Millford".into()),
+            ..Config::default()
+        };
+        for root in [here.to_str().unwrap(), "/w/deleted long ago", "/w/Millford", "."] {
+            c.last_notes.insert(root.into(), "A.md".into());
+        }
+        assert_eq!(known(&c), [PathBuf::from("/w/Millford"), here.clone()]);
+        // Once taken off it stays off, though its last note is still known.
+        forget(&mut c, &here);
+        assert_eq!(known(&c), [PathBuf::from("/w/Millford")]);
+        let kept: Config = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
+        assert_eq!(known(&kept), [PathBuf::from("/w/Millford")]);
+        std::fs::remove_dir_all(here).unwrap();
+    }
 }
