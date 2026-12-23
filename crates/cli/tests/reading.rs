@@ -420,3 +420,40 @@ fn markdown_links_lead_to_their_notes() {
     );
     assert!(read("docs/Low/Wrong.md").contains("(../Vales/Three%20Oaks.md)"));
 }
+
+#[test]
+fn misspelt_names_are_found_when_asked_for() {
+    let v = Vault::new();
+    v.put("docs/Aldric Vey.md", "The ruler.\n");
+    v.put("docs/Aldric Vay.md", "Another man.\n");
+    v.put("docs/One.md", "Then Aldric Vey left.\n");
+    v.put("docs/Two.md", "Then Alrdic Vey left.\nThen AldricVey came.\n");
+    v.put("docs/Three.md", "Then Aldric Vay left.\n");
+    assert_eq!(v.lines(&["mentions", "Aldric Vey", "--names"]), ["One"]);
+    assert_eq!(
+        v.lines(&["mentions", "Aldric Vey", "--misspelt", "--names"]),
+        ["One", "Two"]
+    );
+    let said = v.says(&["mentions", "Aldric Vey", "--misspelt"]);
+    assert!(
+        said.contains("Two:1  Then Alrdic Vey left.  [Alrdic Vey]\n"),
+        "{said}"
+    );
+    assert!(said.ends_with("3 unlinked mentions, 2 misspelt\n"), "{said}");
+    let json: serde_json::Value =
+        serde_json::from_str(&v.says(&["mentions", "Aldric Vey", "--misspelt", "--first", "--json"]))
+            .unwrap();
+    let wrong: Vec<_> = json
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["misspelt"].as_bool().unwrap())
+        .collect();
+    assert_eq!(wrong, [false, true]);
+    assert!(!v.says(&["mentions", "Aldric Vey", "--json"]).contains("misspelt"));
+    assert!(
+        !v.run(&["mentions", "Aldric Vey", "--misspelt", "--link"])
+            .status
+            .success()
+    );
+}

@@ -50,7 +50,7 @@ date (`LOREWRIGHT_BLESS=1 cargo test -p lorewright shipped_skill` rewrites it).
 | `query [<expr>] --sort <field>` | in a field's order, `-field` for the largest first: `query character --sort -links_in --select links_in --limit 10` lists the most linked |
 | `missing [--limit n]` | link targets with no note yet, most linked first |
 | `orphans [--only <path>] [--limit n]` | notes nothing links to |
-| `mentions <note> [--names] [--link] [--limit N]` | notes that name it (or an alias) in plain text without a link; `--link` links them all |
+| `mentions <note> [--names] [--misspelt] [--link] [--limit N]` | notes that name it (or an alias) in plain text without a link; `--misspelt` adds those with one mistake in the name; `--link` links them all |
 | `stats` | counts by trait, status, folder; checker errors |
 | `check [--summary] [--only <path>]` | the checker: the core's rules, then plugins' rules |
 | `check --profile` | how long reading the vault and each rule takes, slowest first ([Performance.md](Performance.md)) |

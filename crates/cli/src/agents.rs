@@ -835,7 +835,7 @@ lorewright outline @note@                    # its sections and their sizes, bef
 lorewright get @note@ --section @heading@
 lorewright context @note@                    # its fields, headings, and links out and in
 lorewright missing --names                     # linked to, but not written yet
-lorewright mentions @named@ --names         # says the name without linking it
+lorewright mentions @named@ --names         # says it without a link (--misspelt)
 "#;
 
 /// What follows the reading commands: the plugins' own come between.

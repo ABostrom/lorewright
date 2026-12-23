@@ -782,7 +782,7 @@ struct Known<'a> {
     marks: u64,
 }
 
-fn letters(s: &str) -> Vec<char> {
+pub(crate) fn letters(s: &str) -> Vec<char> {
     let kept = s.chars().filter(|c| c.is_alphanumeric());
     kept.flat_map(char::to_lowercase).collect()
 }
@@ -828,7 +828,7 @@ impl<'a> Names<'a> {
     }
 }
 
-fn edit_distance(a: &[char], b: &[char]) -> usize {
+pub(crate) fn edit_distance(a: &[char], b: &[char]) -> usize {
     let mut before: Vec<usize> = Vec::new();
     let mut prev: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.iter().enumerate() {
