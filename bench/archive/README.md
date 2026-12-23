@@ -22,8 +22,11 @@ cd bench
 python3 -m lwbench archive --out data
 ```
 
-Python 3.10 or later, nothing to install. The files come out the same byte for byte on every machine:
-[MANIFEST.tsv](MANIFEST.tsv) and [MANIFEST-hard.tsv](MANIFEST-hard.tsv) hold a checksum of each vault.
+Python 3.10 or later, nothing to install; it takes about three minutes and 700 MB. The files come out the same
+byte for byte on every machine: [MANIFEST.tsv](MANIFEST.tsv) and [MANIFEST-hard.tsv](MANIFEST-hard.tsv) hold a
+checksum of each vault, and `python3 -m lwbench archive --out data --check` compares your copy with them. For
+part of it, add `--parts hard`, `--sizes 200,1000` or `--profiles code-docs`. The suite's own tests
+(`python3 -m unittest discover -s tests -t .`) need PyYAML.
 Every dataset folder has the vault (`vault/docs/`), and `questions.jsonl`, one question a line:
 
 ```json
@@ -43,7 +46,8 @@ python3 -m lwbench try --data data --only Hard --name mytool --cmd "python3 /pat
 
 That prints the share of questions it got exactly right, by kind of question and by trap, and how many of its
 wrong answers came with no sign of trouble. `--methods grep,one-off,saved-script,lorewright-text` runs the
-methods we compared beside it. If the answers were made elsewhere, by a model for example, put them in a file
+methods we compared beside it (`talon` and `obsidiantools` too, once they are installed: `cargo install talon-cli
+--version 0.4.6 --locked`, `pip install obsidiantools==0.11.0`). If the answers were made elsewhere, by a model for example, put them in a file
 with a line `{"id": ..., "answer": ...}` for each and run `python3 -m lwbench score --data data --answers mine.jsonl`.
 
 ## Add a case

@@ -53,7 +53,7 @@ def show(title, rows):
         s = ratio_summary(paired(rows, LW, "grep", lambda r: fam in (None, r["family"])))
         print(f"  link-aware grep / Lorewright (text), {fam or 'all questions'}: median {s['median']:.2f}x "
               f"(95% CI {s['lo']:.2f}x to {s['hi']:.2f}x)")
-    avg, _, _, cd, n = ranks.friedman(list(ranks.problems(rows, ARMS, "tokens").values()), ARMS, False)
+    avg, _, _, cd, n = ranks.friedman(list(ranks.problems(rows, ARMS, "tokens", resamples=True).values()), ARMS, False)
     print(f"  average cost ranks over {n} problems (CD {cd:.2f}): " + ", ".join(f"{a} {avg[a]:.2f}" for a in ARMS))
 
 

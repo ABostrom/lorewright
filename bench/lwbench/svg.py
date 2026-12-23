@@ -145,7 +145,8 @@ def lines(title, subtitle, series, points, xlabel, ylabel, logx=True, logy=True,
 
 def cd_diagram(title, subtitle, avg, cliques_, cd, labels, width=760):
     """A critical difference diagram: methods on an axis of average rank (1 at the left is best),
-    thick bars joining methods that are not significantly different."""
+    thick bars joining methods that are not significantly different. `cd` draws the Nemenyi test's critical
+    difference; None leaves it out, for bars that come from tests of each pair."""
     k = len(avg)
     s, cl = cliques_
     h = 194 + 28 * ((k + 1) // 2 - 1)
@@ -156,9 +157,10 @@ def cd_diagram(title, subtitle, avg, cliques_, cd, labels, width=760):
     for r in range(1, k + 1):
         out.append(f"<line x1='{x(r)}' y1='{top}' x2='{x(r)}' y2='{top - 6}' stroke='{TEXT}'/>")
         out.append(f"<text x='{x(r)}' y='{top - 10}' font-size='12' text-anchor='middle' fill='{TEXT}'>{r}</text>")
-    cdx = (x(2) - x(1)) * cd
-    out.append(f"<line x1='{x(1)}' y1='76' x2='{x(1) + cdx:.1f}' y2='76' stroke='{TEXT}' stroke-width='2'/>")
-    out.append(f"<text x='{x(1) + cdx + 6:.1f}' y='80' font-size='12' fill='{MUTED}'>CD = {cd:.3f}</text>")
+    if cd is not None:
+        cdx = (x(2) - x(1)) * cd
+        out.append(f"<line x1='{x(1)}' y1='76' x2='{x(1) + cdx:.1f}' y2='76' stroke='{TEXT}' stroke-width='2'/>")
+        out.append(f"<text x='{x(1) + cdx + 6:.1f}' y='80' font-size='12' fill='{MUTED}'>CD = {cd:.3f}</text>")
     half = (k + 1) // 2
     for i, a in enumerate(s):
         ax = x(avg[a])

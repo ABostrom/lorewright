@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from . import hard, tasks, worldgen
@@ -55,9 +56,12 @@ def wording(t: tasks.Task) -> str:
     }[t.family]()
 
 
+LEFT = re.compile(r"v\.py|\.talon-.*")  # what methods write beside or in a vault when they are run on it
+
+
 def tree_hash(root: Path) -> str:
     h = hashlib.sha256()
-    for p in sorted(x for x in root.rglob("*") if x.is_file()):
+    for p in sorted(x for x in root.rglob("*") if x.is_file() and not LEFT.fullmatch(x.name)):
         h.update(p.relative_to(root).as_posix().encode() + b"\0")
         h.update(hashlib.sha256(p.read_bytes()).digest())
     return h.hexdigest()
@@ -111,6 +115,26 @@ def build_hard(out: Path, profiles=None, sizes=None, resamples=None, log=print) 
     return rows
 
 
+def check(out: Path, log=print) -> list[str]:
+    """The datasets under `out` whose files are not those the published manifests list. Any part of the
+    archive can be checked: a dataset that is not there is named, and is no fault."""
+    bad, seen, absent = [], 0, 0
+    for name in ("MANIFEST.tsv", "MANIFEST-hard.tsv"):
+        head, *rows = (CASES.parent / name).read_text().splitlines()
+        for row in rows:
+            r = dict(zip(head.split("\t"), row.split("\t")))
+            d = out / r["dataset"] / f"{r['dataset']}_{r['resample']}"
+            if not d.exists():
+                absent += 1
+                continue
+            seen += 1
+            if tree_hash(d) != r["sha256"]:
+                bad.append(d.name)
+    log(f"{seen - len(bad)} vaults are as published, {len(bad)} are not" + (f" ({', '.join(bad)})" if bad else "")
+        + (f"; {absent} are not in {out}" if absent else ""))
+    return bad if seen else ["no vaults"]
+
+
 def build_cases(out: Path, log=print):
     """The hand-written cases, each as a folder like any other dataset's."""
     for p in sorted(CASES.glob("*.json")):
@@ -138,7 +162,10 @@ def main(argv=None):
     ap.add_argument("--profiles", default=",".join(PROFILES))
     ap.add_argument("--sizes", help="sizes for the standard and hard sets (default: each set's own)")
     ap.add_argument("--resamples", default=",".join(map(str, RESAMPLES)))
+    ap.add_argument("--check", action="store_true", help="build nothing: compare the vaults in --out with the published checksums")
     a = ap.parse_args(argv)
+    if a.check:
+        raise SystemExit(1 if check(Path(a.out)) else 0)
     out, parts = Path(a.out), a.parts.split(",")
     sizes = [int(x) for x in a.sizes.split(",")] if a.sizes else None
     pick = (a.profiles.split(","), sizes, [int(x) for x in a.resamples.split(",")])

@@ -49,7 +49,8 @@ A second suite times Lorewright's commands and measures their peak memory as vau
 
 ## Latest results
 
-[results/2026-12-23](results/2026-12-23/REPORT.md), Lorewright 2.0.10-pre.156:
+[results/2026-12-23](results/2026-12-23/REPORT.md), Lorewright 2.0.10-pre.156; the two outside tools are in
+[2026-12-23-gaps](results/2026-12-23-gaps/README.md):
 
 | method | standard set: mean F1 | median tokens per question | hard set: exactly right |
 |---|---|---|---|
@@ -58,7 +59,8 @@ A second suite times Lorewright's commands and measures their peak memory as vau
 | one-off script | 1.000 | 103 | 66% |
 | link-aware grep | 0.953 | 346 | 69% |
 | literal grep | 0.898 | 358 | 62% |
-| talon (8 of 9 families) | 0.846 | 323 | not run |
+| talon | 0.810 | 388 | 55% |
+| obsidiantools (8 of 9 families) | 0.644 | 113 | 39% |
 
 On tidy notes a correct script is as accurate as Lorewright, and one that is kept costs less to read.
 On the hard set nothing is close to perfect: Lorewright gets 9 of the 57 traps wrong every time
@@ -73,6 +75,10 @@ vaults with the same kinds of trap. That is a repair check, not a fresh score:
 [2026-12-23-repair](results/2026-12-23-repair/README.md), paper Section 6.4. Its shorter answers since then are in
 [2026-12-23-short](results/2026-12-23-short/README.md).
 
+On "what links here" in six public vaults of real notes, that build is right for every note asked about in five and
+for 93% in the sixth, where it met three faults the hard set had missed. The scripts and grep range from 0% to 100%, by
+vault: [2026-12-23-gaps](results/2026-12-23-gaps/README.md), paper Section 6.5.
+
 ## Running it
 
 Needs Python 3.10+ (standard library only) and a Lorewright CLI: this workspace's build
@@ -86,7 +92,9 @@ python3 -m lwbench perf --out results/mine     # speed and memory at 200/1000/50
 python3 -m lwbench report results/mine         # REPORT.md and SVG charts
 python3 -m lwbench archive --out data          # every vault of the archive, with questions and answers
 python3 -m lwbench try --data data --only Hard --methods lorewright-text,one-off,grep   # the hard set
-python3 -m unittest discover -s tests -t .     # the suite's own tests (CI runs these)
+python3 experiments/speed.py speed.jsonl       # seconds and memory of every method
+python3 experiments/real_vaults.py out.json "Name=/path/to/notes"   # your own vault: counts only, nothing of its text
+python3 -m unittest discover -s tests -t .     # the suite's own tests (CI runs these; needs PyYAML)
 ```
 
 `run` takes `--profiles`, `--sizes`, `--seeds`, `--per-family` and `--arms`; `perf` takes
@@ -104,7 +112,7 @@ a process forked from Python counts Python's own memory as its high-water mark).
 | `lwbench/profiles.py` | the kinds of knowledge base: note kinds, link fields (with inverses), names and sentences |
 | `lwbench/worldgen.py` | builds a seeded vault as a graph, writes it as notes and `.types/`, and writes `truth.json` from the graph |
 | `lwbench/tasks.py` | nine task families in three levels, each instance carrying its true answer |
-| `lwbench/arms.py` | the ways of answering: `lorewright`, link-aware `grep`, literal `naive-grep`, `one-off` scripts, a `saved-script` (`vault_helper.py`), `talon` |
+| `lwbench/arms.py` | the ways of answering: `lorewright`, link-aware `grep`, literal `naive-grep`, `one-off` scripts, a `saved-script` (`vault_helper.py`), `talon`, `obsidiantools`, a script that calls Lorewright |
 | `lwbench/hard.py`, `reference.py` | the hard set, and a second reader that checks its answers (needs PyYAML) |
 | `lwbench/archive.py`, `trial.py` | builds the archive; runs methods, or your own tool, on it and scores answers |
 | `lwbench/score.py` | precision / recall / F1, and token counting |

@@ -1,0 +1,140 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='900' height='789' viewBox='0 0 900 789' font-family='-apple-system, Segoe UI, Helvetica, Arial, sans-serif'>
+<rect width='900' height='789' fill='#ffffff'/>
+<text x='16' y='26' font-size='16' font-weight='600' fill='#191919'>Questions answered exactly right on the hard set, by kind of trap</text>
+<text x='16' y='46' font-size='12' fill='#666666'>2,940 questions a method over 30 vaults; whiskers are 95% bootstrap intervals over vaults.</text>
+<circle cx='281' cy='66' r='5' fill='#257de0'/>
+<text x='290' y='70' font-size='12' fill='#191919'>Lorewright (text)</text>
+<circle cx='424' cy='66' r='5' fill='#f47230'/>
+<text x='433' y='70' font-size='12' fill='#191919'>saved script</text>
+<circle cx='532' cy='66' r='5' fill='#00b894'/>
+<text x='541' y='70' font-size='12' fill='#191919'>one-off script</text>
+<circle cx='654' cy='66' r='5' fill='#f2a600'/>
+<text x='663' y='70' font-size='12' fill='#191919'>link-aware grep</text>
+<circle cx='783' cy='66' r='5' fill='#ee7fac'/>
+<text x='792' y='70' font-size='12' fill='#191919'>literal grep</text>
+<circle cx='281' cy='86' r='5' fill='#008a17'/>
+<text x='290' y='90' font-size='12' fill='#191919'>talon</text>
+<circle cx='340' cy='86' r='5' fill='#6a4ce2'/>
+<text x='349' y='90' font-size='12' fill='#191919'>obsidiantools</text>
+<line x1='276.0' x2='276.0' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='276.0' y='759' font-size='11' fill='#666666' text-anchor='middle'>0</text>
+<line x1='396.0' x2='396.0' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='396.0' y='759' font-size='11' fill='#666666' text-anchor='middle'>20</text>
+<line x1='516.0' x2='516.0' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='516.0' y='759' font-size='11' fill='#666666' text-anchor='middle'>40</text>
+<line x1='636.0' x2='636.0' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='636.0' y='759' font-size='11' fill='#666666' text-anchor='middle'>60</text>
+<line x1='756.0' x2='756.0' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='756.0' y='759' font-size='11' fill='#666666' text-anchor='middle'>80</text>
+<line x1='876.0' x2='876.0' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='876.0' y='759' font-size='11' fill='#666666' text-anchor='middle'>100</text>
+<text x='576.0' y='779' font-size='12' fill='#666666' text-anchor='middle'>per cent exactly right</text>
+<text x='266' y='143.5' font-size='12' fill='#191919' text-anchor='end'>ways to write a link</text>
+<circle cx='876.0' cy='115.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>ways to write a link, Lorewright (text): 100 (100 to 100)</title></circle>
+<circle cx='661.7' cy='123.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>ways to write a link, saved script: 64.29 (64.29 to 64.29)</title></circle>
+<circle cx='661.7' cy='131.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>ways to write a link, one-off script: 64.29 (64.29 to 64.29)</title></circle>
+<circle cx='661.7' cy='139.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>ways to write a link, link-aware grep: 64.29 (64.29 to 64.29)</title></circle>
+<circle cx='490.3' cy='147.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>ways to write a link, literal grep: 35.71 (35.71 to 35.71)</title></circle>
+<line x1='401.7' x2='480.3' y1='155.5' y2='155.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='440.3' cy='155.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>ways to write a link, talon: 27.38 (20.95 to 34.05)</title></circle>
+<line x1='301.7' x2='347.4' y1='163.5' y2='163.5' stroke='#6a4ce2' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='324.6' cy='163.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>ways to write a link, obsidiantools: 8.095 (4.286 to 11.9)</title></circle>
+<text x='266' y='214.5' font-size='12' fill='#191919' text-anchor='end'>things that only look like a link</text>
+<circle cx='726.0' cy='186.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>things that only look like a link, Lorewright (text): 75 (75 to 75)</title></circle>
+<line x1='493.5' x2='501.0' y1='194.5' y2='194.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='498.5' cy='194.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>things that only look like a link, saved script: 37.08 (36.25 to 37.5)</title></circle>
+<line x1='493.5' x2='501.0' y1='202.5' y2='202.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='498.5' cy='202.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>things that only look like a link, one-off script: 37.08 (36.25 to 37.5)</title></circle>
+<line x1='493.5' x2='501.0' y1='210.5' y2='210.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='498.5' cy='210.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>things that only look like a link, link-aware grep: 37.08 (36.25 to 37.5)</title></circle>
+<line x1='493.5' x2='501.0' y1='218.5' y2='218.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='498.5' cy='218.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>things that only look like a link, literal grep: 37.08 (36.25 to 37.5)</title></circle>
+<line x1='446.0' x2='526.0' y1='226.5' y2='226.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='486.0' cy='226.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>things that only look like a link, talon: 35 (28.33 to 41.67)</title></circle>
+<line x1='336.0' x2='396.0' y1='234.5' y2='234.5' stroke='#6a4ce2' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='366.0' cy='234.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>things that only look like a link, obsidiantools: 15 (10 to 20)</title></circle>
+<text x='266' y='285.5' font-size='12' fill='#191919' text-anchor='end'>names that collide or hold odd marks</text>
+<line x1='769.7' x2='788.6' y1='257.5' y2='257.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='779.2' cy='257.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>names that collide or hold odd marks, Lorewright (text): 83.86 (82.28 to 85.44)</title></circle>
+<line x1='767.6' x2='786.5' y1='265.5' y2='265.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='777.1' cy='265.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>names that collide or hold odd marks, saved script: 83.51 (81.93 to 85.09)</title></circle>
+<line x1='767.6' x2='786.5' y1='273.5' y2='273.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='777.1' cy='273.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>names that collide or hold odd marks, one-off script: 83.51 (81.93 to 85.09)</title></circle>
+<line x1='767.6' x2='786.5' y1='281.5' y2='281.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='777.1' cy='281.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>names that collide or hold odd marks, link-aware grep: 83.51 (81.93 to 85.09)</title></circle>
+<line x1='767.6' x2='786.5' y1='289.5' y2='289.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='777.1' cy='289.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>names that collide or hold odd marks, literal grep: 83.51 (81.93 to 85.09)</title></circle>
+<line x1='442.3' x2='530.7' y1='297.5' y2='297.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='487.6' cy='297.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>names that collide or hold odd marks, talon: 35.26 (27.72 to 42.46)</title></circle>
+<line x1='332.8' x2='411.8' y1='305.5' y2='305.5' stroke='#6a4ce2' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='371.8' cy='305.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>names that collide or hold odd marks, obsidiantools: 15.96 (9.474 to 22.63)</title></circle>
+<text x='266' y='356.5' font-size='12' fill='#191919' text-anchor='end'>ways to write a field</text>
+<line x1='810.3' x2='826.0' y1='328.5' y2='328.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='818.9' cy='328.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>ways to write a field, Lorewright (text): 90.48 (89.05 to 91.67)</title></circle>
+<line x1='663.1' x2='680.3' y1='336.5' y2='336.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='671.7' cy='336.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>ways to write a field, saved script: 65.95 (64.52 to 67.38)</title></circle>
+<line x1='637.4' x2='656.0' y1='344.5' y2='344.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='646.0' cy='344.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>ways to write a field, one-off script: 61.67 (60.24 to 63.33)</title></circle>
+<line x1='764.6' x2='787.4' y1='352.5' y2='352.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='776.0' cy='352.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>ways to write a field, link-aware grep: 83.33 (81.43 to 85.24)</title></circle>
+<line x1='764.6' x2='787.4' y1='360.5' y2='360.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='776.0' cy='360.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>ways to write a field, literal grep: 83.33 (81.43 to 85.24)</title></circle>
+<line x1='760.3' x2='786.0' y1='368.5' y2='368.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='774.6' cy='368.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>ways to write a field, talon: 83.1 (80.71 to 85)</title></circle>
+<line x1='796.0' x2='814.6' y1='376.5' y2='376.5' stroke='#6a4ce2' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='806.0' cy='376.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>ways to write a field, obsidiantools: 88.33 (86.67 to 89.76)</title></circle>
+<text x='266' y='427.5' font-size='12' fill='#191919' text-anchor='end'>loops, long routes and several steps</text>
+<line x1='804.0' x2='840.0' y1='399.5' y2='399.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='822.7' cy='399.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>loops, long routes and several steps, Lorewright (text): 91.11 (88 to 94)</title></circle>
+<line x1='473.3' x2='520.0' y1='407.5' y2='407.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='497.3' cy='407.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>loops, long routes and several steps, saved script: 36.89 (32.89 to 40.67)</title></circle>
+<line x1='508.0' x2='557.3' y1='415.5' y2='415.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='533.3' cy='415.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>loops, long routes and several steps, one-off script: 42.89 (38.67 to 46.89)</title></circle>
+<line x1='572.0' x2='601.3' y1='423.5' y2='423.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='586.7' cy='423.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>loops, long routes and several steps, link-aware grep: 51.78 (49.33 to 54.22)</title></circle>
+<line x1='550.7' x2='584.0' y1='431.5' y2='431.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='566.7' cy='431.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>loops, long routes and several steps, literal grep: 48.44 (45.78 to 51.33)</title></circle>
+<line x1='525.3' x2='554.7' y1='439.5' y2='439.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='540.0' cy='439.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>loops, long routes and several steps, talon: 44 (41.56 to 46.44)</title></circle>
+<line x1='420.0' x2='458.7' y1='447.5' y2='447.5' stroke='#6a4ce2' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='440.0' cy='447.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>loops, long routes and several steps, obsidiantools: 27.33 (24 to 30.44)</title></circle>
+<text x='266' y='498.5' font-size='12' fill='#191919' text-anchor='end'>names said without a link</text>
+<circle cx='688.5' cy='470.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>names said without a link, Lorewright (text): 68.75 (68.75 to 68.75)</title></circle>
+<line x1='791.0' x2='799.8' y1='478.5' y2='478.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='796.0' cy='478.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>names said without a link, saved script: 86.67 (85.83 to 87.29)</title></circle>
+<line x1='791.0' x2='799.8' y1='486.5' y2='486.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='796.0' cy='486.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>names said without a link, one-off script: 86.67 (85.83 to 87.29)</title></circle>
+<circle cx='726.0' cy='494.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>names said without a link, link-aware grep: 75 (75 to 75)</title></circle>
+<circle cx='651.0' cy='502.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>names said without a link, literal grep: 62.5 (62.5 to 62.5)</title></circle>
+<line x1='688.5' x2='708.5' y1='510.5' y2='510.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='698.5' cy='510.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>names said without a link, talon: 70.42 (68.75 to 72.08)</title></circle>
+<text x='266' y='569.5' font-size='12' fill='#191919' text-anchor='end'>phrases</text>
+<circle cx='426.0' cy='541.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>phrases, Lorewright (text): 25 (25 to 25)</title></circle>
+<circle cx='426.0' cy='549.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>phrases, saved script: 25 (25 to 25)</title></circle>
+<circle cx='426.0' cy='557.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>phrases, one-off script: 25 (25 to 25)</title></circle>
+<circle cx='426.0' cy='565.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>phrases, link-aware grep: 25 (25 to 25)</title></circle>
+<circle cx='426.0' cy='573.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>phrases, literal grep: 25 (25 to 25)</title></circle>
+<circle cx='876.0' cy='581.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>phrases, talon: 100 (100 to 100)</title></circle>
+<circle cx='876.0' cy='589.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>phrases, obsidiantools: 100 (100 to 100)</title></circle>
+<text x='266' y='640.5' font-size='12' fill='#191919' text-anchor='end'>tags</text>
+<circle cx='276.0' cy='612.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>tags, Lorewright (text): 0 (0 to 0)</title></circle>
+<circle cx='276.0' cy='620.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>tags, saved script: 0 (0 to 0)</title></circle>
+<circle cx='876.0' cy='628.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>tags, one-off script: 100 (100 to 100)</title></circle>
+<circle cx='876.0' cy='636.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>tags, link-aware grep: 100 (100 to 100)</title></circle>
+<circle cx='876.0' cy='644.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>tags, literal grep: 100 (100 to 100)</title></circle>
+<circle cx='276.0' cy='652.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>tags, talon: 0 (0 to 0)</title></circle>
+<circle cx='276.0' cy='660.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>tags, obsidiantools: 0 (0 to 0)</title></circle>
+<text x='266' y='711.5' font-size='12' fill='#191919' text-anchor='end'>the answer is none</text>
+<circle cx='876.0' cy='683.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>the answer is none, Lorewright (text): 100 (100 to 100)</title></circle>
+<line x1='747.4' x2='776.0' y1='691.5' y2='691.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='761.7' cy='691.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>the answer is none, saved script: 80.95 (78.57 to 83.33)</title></circle>
+<line x1='781.7' x2='790.3' y1='699.5' y2='699.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='787.4' cy='699.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>the answer is none, one-off script: 85.24 (84.29 to 85.71)</title></circle>
+<line x1='776.0' x2='790.3' y1='707.5' y2='707.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='784.6' cy='707.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>the answer is none, link-aware grep: 84.76 (83.33 to 85.71)</title></circle>
+<line x1='776.0' x2='790.3' y1='715.5' y2='715.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='784.6' cy='715.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>the answer is none, literal grep: 84.76 (83.33 to 85.71)</title></circle>
+<line x1='867.4' x2='876.0' y1='723.5' y2='723.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='873.1' cy='723.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>the answer is none, talon: 99.52 (98.57 to 100)</title></circle>
+<circle cx='876.0' cy='731.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>the answer is none, obsidiantools: 100 (100 to 100)</title></circle>
+</svg>

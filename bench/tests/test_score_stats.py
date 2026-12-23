@@ -54,11 +54,19 @@ class Stats(unittest.TestCase):
 
     def test_wilcoxon_hand_worked(self):
         # Differences 1..10, all positive: W+ = 55, mu = 27.5, var = 96.25,
-        # z = (55 - 27.5 - 0.5) / sqrt(96.25) = 2.752; two-sided p = 0.00592.
+        # z = (55 - 27.5 - 0.5) / sqrt(96.25) = 2.752. Of the 1,024 ways of signing them one is as high and
+        # one as low, so the exact two-sided p is 2 / 1024.
         w, z, p, n = stats.wilcoxon(list(range(1, 11)), [0] * 10)
         self.assertEqual((w, n), (55, 10))
         self.assertAlmostEqual(z, 27 / math.sqrt(96.25), places=6)
-        self.assertAlmostEqual(p, 0.005922, places=5)
+        self.assertAlmostEqual(p, 2 / 1024)
+
+    def test_wilcoxon_many_pairs_uses_the_normal_curve(self):
+        # Differences 1..60, all positive: W+ = 1,830, mu = 915, var = 18,452.5.
+        _, z, p, n = stats.wilcoxon(list(range(1, 61)), [0] * 60)
+        self.assertEqual(n, 60)
+        self.assertAlmostEqual(z, 914.5 / math.sqrt(18452.5), places=6)
+        self.assertLess(p, 1e-10)
 
     def test_wilcoxon_ties_and_zeros(self):
         # Zeros dropped; |d| = 1,1,2 ranked 1.5,1.5,3; signs +,-,+ so W+ = 4.5.

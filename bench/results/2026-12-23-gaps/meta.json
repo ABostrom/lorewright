@@ -1,0 +1,15 @@
+{
+ "lorewright": "lorewright 2.0.17-pre.163 (the published build, linux-x64)",
+ "talon": "talon 0.4.6 (cargo install talon-cli --version 0.4.6 --locked), lexical mode (--fast)",
+ "talon_guide_tokens": 2040,
+ "obsidiantools": "obsidiantools 0.11.0 (PyPI)",
+ "tokenizer": "o200k_base (gpt-tokenizer)",
+ "public_vaults": {
+  "Quartz docs": "github.com/jackyzha0/quartz at 260c208, folder docs",
+  "Foam docs": "github.com/foambubble/foam at 686d382, folder docs",
+  "Forgetful Notes": "github.com/semanticdata/forgetful-notes at d877640, folder content",
+  "Obsidian Help": "github.com/obsidianmd/obsidian-help at 1264c89, folder en",
+  "KaaS": "github.com/jimbrig/KaaS at 028fcf4",
+  "Obsidian Hub": "github.com/obsidian-community/obsidian-hub at b11036f"
+ }
+}

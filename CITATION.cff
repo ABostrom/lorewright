@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: If you use the Linked Notes Archive or Lorewright, please cite it as below.
+title: "The Linked Notes Archive: do command-line tools give the right answer about linked notes?"
+type: dataset
+authors:
+  - family-names: Bostrom
+    given-names: Aaron
+repository-code: https://github.com/ABostrom/lorewright
+license: MIT

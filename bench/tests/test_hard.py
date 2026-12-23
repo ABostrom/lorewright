@@ -7,18 +7,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-try:
-    import yaml  # noqa: F401
-    from lwbench import reference
-except ImportError:
-    reference = None
-from lwbench import archive, arms, hard, score, tasks, trial, worldgen
+from lwbench import archive, arms, hard, reference, score, tasks, trial, worldgen  # reference needs PyYAML
 from lwbench.profiles import PROFILES
 
 EXE = arms.lorewright_exe()
 
 
-@unittest.skipUnless(reference, "PyYAML not installed")
 class HardSet(unittest.TestCase):
     def test_the_files_give_the_answers(self):
         with tempfile.TemporaryDirectory() as tmp:
