@@ -15,7 +15,9 @@ pub enum Value {
 /// Quote a scalar the way the vault does: links in double quotes, anything YAML would misread in
 /// single quotes, plain words bare.
 pub fn quote(v: &str) -> String {
-    let v = v.trim();
+    // A line break in a plain or quoted value reads as a space.
+    let one_line = v.trim().replace(['\n', '\r'], " ");
+    let v = one_line.as_str();
     if v.is_empty() {
         return "''".into();
     }
@@ -25,7 +27,7 @@ pub fn quote(v: &str) -> String {
     let risky = v.contains(": ")
         || v.contains(" #")
         || v.starts_with([
-            '[', '{', '&', '*', '!', '|', '>', '%', '@', '`', '\'', '"', '-', '?', '#',
+            '[', '{', '&', '*', '!', '|', '>', '%', '@', '`', '\'', '"', '-', '?', '#', ',', ']', '}',
         ])
         || v.ends_with(':')
         || matches!(
@@ -99,6 +101,10 @@ pub fn as_link(v: &str) -> String {
 
 fn render(key: &str, value: &Value) -> String {
     match value {
+        Value::Scalar(s) if s.trim().contains('\n') => {
+            let lines = s.trim().lines().map(|l| format!("\n  {}", l.trim_end()));
+            format!("{key}: |-{}", lines.collect::<String>())
+        }
         Value::Scalar(s) => format!("{key}: {}", quote(s)),
         Value::List(items) if items.is_empty() => format!("{key}: []"),
         Value::List(items) => {
@@ -175,7 +181,7 @@ pub(crate) fn tidy(raw: &str) -> std::borrow::Cow<'_, str> {
         return String::new().into(); // YAML for nothing
     }
     let block = raw.starts_with(['|', '>']);
-    if block || !(raw.contains('#') || raw.contains("''") || raw.contains("\\\"")) {
+    if block || !(raw.contains('#') || raw.contains("''") || raw.contains("\\\"") || raw.contains("\\\\")) {
         return raw.into();
     }
     let mut out: Vec<String> = Vec::new();
@@ -202,10 +208,11 @@ fn requoted(line: &str) -> String {
         let inner = &line[from + 1..to - 1];
         let plain = match line.as_bytes()[from] {
             b'\'' => inner.replace("''", "'"),
-            _ => inner.replace("\\\"", "\""),
+            // `\0` holds the place of a backslash that is one.
+            _ => (inner.replace("\\\\", "\0").replace("\\\"", "\"")).replace('\0', "\\"),
         };
         let other = if line.as_bytes()[from] == b'\'' { '"' } else { '\'' };
-        if plain != inner && !plain.contains([other, '\\']) {
+        if plain != inner && !plain.contains(other) && !(other == '"' && plain.contains('\\')) {
             out.push_str(&line[at..from]);
             out.push(other);
             out.push_str(&plain);
@@ -259,8 +266,8 @@ fn field_spans(fm: &str) -> Vec<(String, usize, usize)> {
     let mut spans: Vec<(String, usize, usize)> = Vec::new();
     for (n, line) in lines.iter().enumerate() {
         let starts_key = !line.starts_with(char::is_whitespace) && !line.starts_with('-') && !line.is_empty();
-        if starts_key && let Some(colon) = line.find(':') {
-            let key = line[..colon].trim().to_string();
+        if starts_key && let Some((key, _)) = crate::note::key_at(line) {
+            let key = key.to_string();
             if !key.is_empty() && !key.starts_with('#') {
                 if let Some(last) = spans.last_mut() {
                     last.2 = n;
@@ -336,7 +343,8 @@ pub fn get(text: &str, key: &str) -> Option<String> {
     let lines: Vec<&str> = fm.split('\n').collect();
     let (_, a, b) = field_spans(fm).into_iter().find(|(k, _, _)| k == key)?;
     let first = lines[a];
-    let mut v = first[first.find(':').unwrap() + 1..].to_string();
+    let (_, colon) = crate::note::key_at(first)?;
+    let mut v = first[colon + 1..].to_string();
     // Drop an end-of-line comment on the key line.
     if let Some(i) = comment_start(&v) {
         v.truncate(i);
@@ -358,6 +366,76 @@ pub fn set(text: &str, key: &str, value: &Value) -> String {
     keeping_line_ends(text, |t| set_lf(t, key, value))
 }
 
+/// The lines of a list written an item a line, holding `items` instead: the lines of those that stay are
+/// kept as they are, comments too, and new ones go last. None where the change is no such thing.
+fn relisted(lines: &[String], items: &[String]) -> Option<Vec<String>> {
+    // Read as the note's reader reads it.
+    let item = |l: &str| {
+        bullet(l)?;
+        list_items(&tidy(&format!("\n{l}"))).pop()
+    };
+    let (_, colon) = crate::note::key_at(lines.first()?)?;
+    let own = lines[0][colon + 1..].trim();
+    let plain = |l: &String| {
+        let l = l.trim();
+        l.is_empty() || l.starts_with('#') || item(l).is_some()
+    };
+    if !(own.is_empty() || own.starts_with('#')) || !lines[1..].iter().all(plain) {
+        return None;
+    }
+    let mut left = items.iter().peekable();
+    let mut out = vec![lines[0].clone()];
+    let mut end = 1; // after the last item kept
+    for l in &lines[1..] {
+        match item(l) {
+            Some(i) if left.peek() == Some(&&i) => {
+                left.next();
+                out.push(l.clone());
+                end = out.len();
+            }
+            Some(i) if items.contains(&i) => return None,
+            Some(_) => {}
+            None => out.push(l.clone()),
+        }
+    }
+    if end == 1 {
+        return None;
+    }
+    let first = lines[1..].iter().find(|l| item(l).is_some())?;
+    let indent = &first[..first.len() - first.trim_start().len()];
+    let new: Vec<String> = left.map(|i| format!("{indent}- {}", quote(i))).collect();
+    out.splice(end..end, new);
+    Some(out)
+}
+
+/// Whether a field holds more than a value or a list of them: fields of its own, or items that do. To
+/// write it as a list or a value would lose what is in it.
+pub fn is_structured(raw: &str) -> bool {
+    let whole = raw.trim();
+    if whole.starts_with(['|', '>']) {
+        return false;
+    }
+    if whole.starts_with('{')
+        || (whole.starts_with('[') && list_items(whole).iter().any(|i| i.starts_with('{')))
+    {
+        return true;
+    }
+    if !raw.contains('\n') || whole.starts_with('[') {
+        return false;
+    }
+    let map = |l: &str| {
+        let after = |colon: usize| l[colon + 1..].is_empty() || l[colon + 1..].starts_with([' ', '\t']);
+        !l.starts_with("[[") && crate::note::key_at(l).is_some_and(|(k, colon)| !k.is_empty() && after(colon))
+    };
+    let lines = || raw.lines().map(str::trim).filter(|l| !l.is_empty());
+    let deep =
+        |i: &str| i.starts_with('{') || (i.starts_with('[') && !i.starts_with("[[")) || bullet(i).is_some();
+    if lines().any(|l| bullet(l).is_some()) {
+        return lines().any(|l| bullet(l).is_none_or(|i| map(i) || deep(i)));
+    }
+    raw.trim_start_matches([' ', '\t']).starts_with('\n') && lines().any(map)
+}
+
 fn set_lf(text: &str, key: &str, value: &Value) -> String {
     let line = render(key, value);
     let (fm, body) = split_frontmatter(text);
@@ -368,13 +446,23 @@ fn set_lf(text: &str, key: &str, value: &Value) -> String {
     match field_spans(fm).into_iter().find(|(k, _, _)| k == key) {
         Some((_, a, b)) => {
             // What was in quotes stays in them: `created: '2023-01-01'` is how that note writes dates.
-            let had = lines[a].split_once(':').map_or("", |(_, v)| v.trim());
+            let colon = crate::note::key_at(&lines[a]).map_or(0, |(_, colon)| colon);
+            let (as_written, had) = (lines[a][..colon].to_string(), lines[a][colon + 1..].trim());
             let line = match value {
                 Value::Scalar(s) if is_plain(s.trim()) && had.len() > 2 && had.starts_with(['\'', '"']) => {
                     format!("{key}: {q}{}{q}", s.trim(), q = &had[..1])
                 }
+                Value::List(items) => match relisted(&lines[a..b], items) {
+                    Some(new) => {
+                        lines.splice(a..b, new);
+                        return format!("---\n{}\n---{body}", lines.join("\n"));
+                    }
+                    None => line,
+                },
                 _ => line,
             };
+            // The key stays as the note spells it: `"due date":`.
+            let line = as_written + &line[key.len()..];
             lines.splice(a..b, line.split('\n').map(str::to_string));
         }
         None => {
@@ -497,6 +585,7 @@ mod tests {
             ("007", "'007'"),
             ("1.10", "'1.10'"),
             ("yes", "'yes'"),
+            (", x", "', x'"),
             ("-x", "'-x'"),
         ] {
             assert_eq!(quote(v), want);
@@ -516,6 +605,89 @@ mod tests {
         assert_eq!(n.values("long"), ["this runs on"]);
         assert!(nested(n.field("long").unwrap()).is_empty());
         assert!(nested("\n  - a: b").is_empty());
+    }
+
+    #[test]
+    fn a_quoted_key_is_the_same_field() {
+        let text = "---\n\"due date\": 2026-01-02\n'a: b':\n  - x\nc: 1\n---\n";
+        let n = crate::note::Note::parse("A.md".into(), text);
+        assert_eq!(n.value("due date"), Some("2026-01-02"));
+        assert_eq!(n.values("a: b"), ["x"]);
+        assert_eq!(get(text, "a: b").unwrap().trim(), "- x");
+        let out = set(text, "due date", &Value::Scalar("2026-02-02".into()));
+        assert_eq!(out, text.replace("01-02", "02-02"));
+        let out = add_item(text, "a: b", "y").unwrap();
+        assert_eq!(out, text.replace("  - x\n", "  - x\n  - y\n"));
+        let out = set(text, "due date", &Value::List(vec!["a".into()]));
+        assert!(out.contains("\"due date\":\n  - a\n"), "{out}");
+    }
+
+    #[test]
+    fn an_escaped_backslash_is_one() {
+        let text = "---\na: \"c\\\\d\"\n---\n";
+        assert_eq!(
+            crate::note::Note::parse("A.md".into(), text).value("a"),
+            Some("c\\d")
+        );
+        assert_eq!(
+            add_item(text, "a", "e").unwrap(),
+            "---\na:\n  - c\\d\n  - e\n---\n"
+        );
+    }
+
+    #[test]
+    fn a_value_of_many_lines_is_a_block() {
+        let out = set(
+            "---\na: 1\nb: 2\n---\n",
+            "a",
+            &Value::Scalar("One: x\nTwo.".into()),
+        );
+        assert_eq!(out, "---\na: |-\n  One: x\n  Two.\nb: 2\n---\n");
+        assert_eq!(
+            crate::note::Note::parse("A.md".into(), &out).values("a"),
+            ["One: x\nTwo."]
+        );
+    }
+
+    #[test]
+    fn a_list_keeps_its_lines_and_comments() {
+        let text = "---\ntags: # what\n    # the first\n    - \"a\" # one\n    - b\n    - 'it''s \"q\"'\n    - \"c\\\\d\"\n    # the last\n    - c\nd: 1\n---\n";
+        let out = add_item(&remove_item(text, "tags", "b").unwrap(), "tags", "e").unwrap();
+        assert_eq!(
+            out,
+            text.replace("    - b\n", "").replace("- c\n", "- c\n    - e\n")
+        );
+    }
+
+    #[test]
+    fn fields_inside_fields_are_seen() {
+        let holds = |yaml: &str| {
+            let n = crate::note::Note::parse("A.md".into(), &format!("---\na:{yaml}\n---\n"));
+            is_structured(n.field("a").unwrap())
+        };
+        for y in [
+            "\n  city: Leeds",
+            "\n  1st: Leeds",
+            "\n  - name: Al\n    age: 3",
+            "\n  - long\n    text",
+            " {city: Leeds}",
+            " [{city: Leeds}]",
+            "\n  - - a",
+            "\n  - [a, b]",
+        ] {
+            assert!(holds(y), "{y}");
+        }
+        for y in [
+            "",
+            " b: c",
+            " [a, b]",
+            "\n  - a\n  - \"[[B: c]]\"\n  - [[D]]\n  - \"x: y\"\n  - 12:30",
+            " |\n  One: two.",
+            " words\n  and more",
+            " # none\n  - a",
+        ] {
+            assert!(!holds(y), "{y}");
+        }
     }
 
     #[test]

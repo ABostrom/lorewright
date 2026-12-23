@@ -449,6 +449,8 @@ impl Vault {
                 p => rest.push(p),
             }
         }
+        let folders = rest.len();
+        let shorter: Vec<String> = (0..folders).map(|k| rest[k..].join("/")).collect();
         let rest = rest.join("/");
         let from_here = at
             .into_iter()
@@ -463,7 +465,12 @@ impl Vault {
         let exact = hits
             .iter()
             .find(|&&j| self.notes[j].rel.eq_ignore_ascii_case(&from_here));
-        let named = || hits.iter().find(|&&j| ends(j, &rest));
+        // `../docs/Y/Bell.md` goes by the folder the notes are in, which is no part of their paths.
+        let named = || {
+            shorter
+                .iter()
+                .find_map(|path| hits.iter().find(|&&j| ends(j, path)))
+        };
         exact.or_else(named).or(hits.first()).copied()
     }
 

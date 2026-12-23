@@ -276,9 +276,53 @@ impl<'a> Ops<'a> {
     /// (`_common.toml`), so `set <note> tags x` writes a list as the schema says.
     fn field_kind(&self, note: &Note, field: &str) -> String {
         self.schema
-            .and_then(|s| s.field_or_common(&note.traits, field))
+            .and_then(|s| {
+                (s.field_or_common(&note.traits, field))
+                    .or_else(|| s.field_or_common(&note.traits, &field.to_lowercase()))
+            })
             .map(|f| f.kind.clone())
             .unwrap_or_default()
+    }
+
+    /// The field as the note spells it (`Owner` for `owner`), once sure that writing it loses nothing:
+    /// not one with fields inside it, unless to clear it, nor a new one by a name that can't be read back.
+    fn writable(&self, note: &Note, field: &str, clears: bool) -> Result<String, String> {
+        let field = field.trim();
+        let named = |same: &dyn Fn(&str) -> bool| note.meta.iter().find(|(k, _)| same(k));
+        let own = named(&|k| k == field).or_else(|| named(&|k| k.eq_ignore_ascii_case(field)));
+        if let Some((k, raw)) = own {
+            if !clears && fm::is_structured(raw) {
+                return Err(format!(
+                    "{}'s {k} has fields or lists inside it, which this would lose: change it in the note's text",
+                    note.stem
+                ));
+            }
+            return Ok(k.clone());
+        }
+        let raw = self.text(&note.rel)?;
+        if fm::get(&raw, field).is_some() || crate::note::key_line(&format!("{field}:")).is_some() {
+            return Ok(field.to_string());
+        }
+        Err(match field.split_once('.') {
+            Some((outer, _)) if note.field(outer).is_some_and(fm::is_structured) => {
+                format!("{field} is inside {outer}: change it in the note's text")
+            }
+            _ => format!(
+                "a field can't be called '{field}': letters, digits, spaces, - and _ only, a letter first"
+            ),
+        })
+    }
+
+    /// Text over several lines (`|`) is no list's item.
+    fn listable(note: &Note, field: &str) -> Result<(), String> {
+        let raw = note.field(field).unwrap_or("").trim();
+        match raw.starts_with(['|', '>']) && raw.contains('\n') {
+            true => Err(format!(
+                "{}'s {field} is a text of several lines, not a list",
+                note.stem
+            )),
+            false => Ok(()),
+        }
     }
 
     /// Set a field. Lists take several values; link fields get `[[...]]` added. Keeps two-way
@@ -301,6 +345,8 @@ impl<'a> Ops<'a> {
     fn set_inner(&mut self, name: &str, field: &str, values: &[String], cascade: bool) -> Result<(), String> {
         let rel = self.resolve(name)?;
         let note = self.note(&rel)?;
+        let clears = values.iter().all(|v| v.trim().is_empty());
+        let field = &self.writable(&note, field, clears)?;
         let kind = self.field_kind(&note, field);
         let is_link = kind.contains("link");
         let is_list = kind.starts_with("list")
@@ -398,6 +444,7 @@ impl<'a> Ops<'a> {
         let me = format!("[[{}]]", note.stem);
         for inv in self.inverses(note, field, &tnote) {
             let kind = self.field_kind(&tnote, &inv);
+            let inv = self.writable(&tnote, &inv, false)?;
             if kind.starts_with("list") {
                 if let Some(t) = fm::add_item(&self.text(&trel)?, &inv, &me) {
                     self.put(&trel, t)?;
@@ -437,6 +484,7 @@ impl<'a> Ops<'a> {
         let me = format!("[[{}]]", note.stem);
         for inv in self.inverses(note, field, &tnote) {
             let kind = self.field_kind(&tnote, &inv);
+            let inv = self.writable(&tnote, &inv, false)?;
             if kind.starts_with("list") {
                 if let Some(t) = fm::remove_item(&self.text(&trel)?, &inv, &me) {
                     self.put(&trel, t)?;
@@ -462,6 +510,7 @@ impl<'a> Ops<'a> {
     pub fn set_number(&mut self, name: &str, field: &str, value: f64) -> Result<(), String> {
         let rel = self.resolve(name)?;
         let note = self.note(&rel)?;
+        let field = &self.writable(&note, field, false)?;
         let v = if (value - value.round()).abs() < 1e-9 {
             format!("{}", value.round() as i64)
         } else {
@@ -478,6 +527,8 @@ impl<'a> Ops<'a> {
     pub fn add(&mut self, name: &str, field: &str, items: &[String]) -> Result<(), String> {
         let rel = self.resolve(name)?;
         let note = self.note(&rel)?;
+        let field = &self.writable(&note, field, false)?;
+        Self::listable(&note, field)?;
         let mut cur = note.field(field).map(list_items).unwrap_or_default();
         let is_link = self.field_kind(&note, field).contains("link");
         for i in items {
@@ -496,8 +547,16 @@ impl<'a> Ops<'a> {
 
     /// Remove items from a list field (two-way kept).
     pub fn remove(&mut self, name: &str, field: &str, items: &[String]) -> Result<(), String> {
+        if items.is_empty() {
+            return self.clear(name, field);
+        }
         let rel = self.resolve(name)?;
         let note = self.note(&rel)?;
+        let field = &self.writable(&note, field, false)?;
+        Self::listable(&note, field)?;
+        if note.field(field).is_none() {
+            return Ok(());
+        }
         let cur: Vec<String> = note
             .field(field)
             .map(list_items)
@@ -505,6 +564,9 @@ impl<'a> Ops<'a> {
             .into_iter()
             .filter(|c| !items.iter().any(|i| same_item(c, i)))
             .collect();
+        if note.values(field).len() == cur.len() {
+            return Ok(());
+        }
         self.set_list(name, field, cur)
     }
 
@@ -582,10 +644,15 @@ impl<'a> Ops<'a> {
                     .next()
                     .unwrap_or(target)
                     .trim_end_matches(".md");
-                let to = match self.vault.resolve(target) {
-                    Some(Target::Note(i)) => Some(i),
-                    _ => None,
-                };
+                // Folders above the notes' own (`docs/Y/Bell`) are no part of their paths.
+                let ends = target.match_indices(['/', '\\']).map(|(i, _)| &target[i + 1..]);
+                let to = [target]
+                    .into_iter()
+                    .chain(ends)
+                    .find_map(|t| match self.vault.resolve(t) {
+                        Some(Target::Note(i)) => Some(i),
+                        _ => None,
+                    });
                 if base.eq_ignore_ascii_case(&old_stem) && !elsewhere(to) {
                     let display = c.get(4).map_or("", |m| m.as_str());
                     let anchor = c.get(3).map_or("", |m| m.as_str());
@@ -614,7 +681,8 @@ impl<'a> Ops<'a> {
         }
         let mut text = self.text(&rel)?;
         if keep_alias {
-            text = fm::add_item(&text, "aliases", &old_stem).unwrap_or(text);
+            let field = self.writable(&self.note(&rel)?, "aliases", false)?;
+            text = fm::add_item(&text, &field, &old_stem).unwrap_or(text);
         }
         if let Some(h) = text.lines().find(|l| l.trim() == format!("# {old_stem}")) {
             text = text.replacen(h, &format!("# {new_name}"), 1);
@@ -1526,6 +1594,39 @@ mod tests {
     }
 
     #[test]
+    fn a_write_never_loses_what_is_inside_a_field() {
+        let root = fixture("structured");
+        let text = "---\naddress:\n  city: Leeds\npeople:\n  - name: Al\n    age: 3\nOwner: Zed\n---\n";
+        std::fs::write(root.join("docs/Inn.md"), text).unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let mut ops = Ops::new(&vault, None, "set");
+        let x = ["X".to_string()];
+        assert!(ops.set("Inn", "address", ["X"]).is_err());
+        assert!(ops.add("Inn", "address", &x).is_err());
+        assert!(ops.add("Inn", "people", &x).is_err());
+        assert!(ops.remove("Inn", "people", &x).is_err());
+        assert!(
+            ops.set("Inn", "address.city", ["X"])
+                .unwrap_err()
+                .contains("inside address")
+        );
+        assert!(ops.set("Inn", "a.b", ["X"]).is_err());
+        ops.remove("Inn", "nowhere", &x).unwrap();
+        ops.set("Inn", "owner", ["Kim"]).unwrap();
+        ops.remove("Inn", "address", &[]).unwrap();
+        ops.plan().commit(Gate::Warn, None).unwrap();
+        let got = read(&root, "Inn.md");
+        assert!(
+            got.contains("Owner: Kim") && !got.contains("owner") && !got.contains("Leeds"),
+            "{got}"
+        );
+        assert!(
+            got.contains("  - name: Al\n    age: 3\n") && !got.contains("nowhere"),
+            "{got}"
+        );
+    }
+
+    #[test]
     fn rename_leaves_code_and_other_notes_of_the_name() {
         let root = fixture("rename-twins");
         let docs = root.join("docs");
@@ -1533,7 +1634,7 @@ mod tests {
             std::fs::create_dir_all(docs.join(d)).unwrap();
             std::fs::write(docs.join(d).join("Index.md"), "[here](Index.md)\n").unwrap();
         }
-        let links = "[[a/Index]] [[b/Index]] [x](a/Index.md) [y](b/Index.md) `[[a/Index]]`\n\n```\n[[a/Index]]\n```\n";
+        let links = "[[a/Index]] [[b/Index]] [[docs/b/Index]] [x](a/Index.md) [y](b/Index.md) [z](../docs/b/Index.md) `[[a/Index]]`\n\n```\n[[a/Index]]\n```\n";
         std::fs::write(docs.join("Links.md"), links).unwrap();
         let vault = Vault::open(&root).unwrap();
         let mut ops = Ops::new(&vault, None, "rename");

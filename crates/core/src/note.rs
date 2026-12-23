@@ -87,9 +87,25 @@ pub fn plain_links(text: &str) -> String {
     .into_owned()
 }
 
+/// The key a line of YAML starts with, without its quotes, and where the colon after it is.
+pub(crate) fn key_at(line: &str) -> Option<(&str, usize)> {
+    let Some(q) = line.chars().next().filter(|c| matches!(c, '"' | '\'')) else {
+        let colon = line.find(':')?;
+        return Some((line[..colon].trim(), colon));
+    };
+    let end = 1 + line[1..].find(q)?;
+    let after = line[end + 1..].trim_start();
+    let colon = line.len() - after.len();
+    after.starts_with(':').then(|| (line[1..end].trim(), colon))
+}
+
 /// A frontmatter line that starts a field, as its key and what follows the colon: `size: town`. By
 /// hand rather than with a regex where it can be, since every line of every note's frontmatter comes through here.
 pub(crate) fn key_line(line: &str) -> Option<(&str, &str)> {
+    if line.starts_with(['"', '\'']) {
+        let (key, colon) = key_at(line)?;
+        return (!key.is_empty()).then(|| (key, line[colon + 1..].trim()));
+    }
     let (key, rest) = line.split_once(':')?;
     static WORDS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w -]*$").unwrap());
     let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b' ');
