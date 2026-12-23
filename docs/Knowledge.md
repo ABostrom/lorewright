@@ -139,5 +139,9 @@ With the experimental **Claim tools** plugin switched on (Plugins page, or
 question**: they become a callout with its own id, ready for who tells it. The same actions run from
 the CLI (`lorewright act claim-false --note "The Drowning" --select "the words"`).
 
+The experimental **Conversations** plugin uses the same claims: a line of dialogue says which one it
+tells (`tells:: [[The Drowning#^gate-rotten]] (lie)`), and the plugin says who heard it, and who believed
+or doubted it already.
+
 Still to come: "See as" for the whole app (every note and view at once), marks in the editor, browser
 fields, and tracking what the players have learned.

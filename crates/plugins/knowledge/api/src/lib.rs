@@ -8,13 +8,16 @@ use lorewright_plugin::contract::Function;
 use serde::{Deserialize, Serialize};
 
 pub const NAME: &str = "lorewright.claims";
-pub const VERSION: &str = "1.0";
+pub const VERSION: &str = "1.1";
 
 /// The vault's claims, note by note in the vault's order.
-pub const CLAIMS: Function<Of, Vec<Claim>> = Function::new(NAME, VERSION, "claims");
+pub const CLAIMS: Function<Of, Vec<Claim>> = Function::new(NAME, "1.0", "claims");
 
 /// Links that are true but kept secret: `field:: [[Note]]` lines inside a `[!truth]` callout.
-pub const SECRET_LINKS: Function<Fields, Vec<SecretLink>> = Function::new(NAME, VERSION, "secret-links");
+pub const SECRET_LINKS: Function<Fields, Vec<SecretLink>> = Function::new(NAME, "1.0", "secret-links");
+
+/// Everything one person or group holds, with what they take from their faction, race or culture.
+pub const HOLDS: Function<Whom, Vec<Held>> = Function::new(NAME, VERSION, "holds");
 
 /// Which claims.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +58,24 @@ pub struct Holding {
     pub stance: String,
     /// What that comes to, given the truth: `lie`, `false belief`...
     pub case: String,
+}
+
+/// Whose beliefs: a note's name or path, or the name of somebody with no note.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Whom {
+    pub name: String,
+}
+
+/// What somebody holds of one claim.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Held {
+    /// As in [`Claim::claim`].
+    pub claim: String,
+    /// `believes`, `doubts`, `knows false`, or `unaware` when they only tell it.
+    pub belief: String,
+    /// The group they take it from, by name; none when it is their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
 }
 
 /// The fields to look for secret links in.

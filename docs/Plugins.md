@@ -423,7 +423,7 @@ none were installed; asking a contract needs no such check.
 | `lorewright.places` | `lorewright-map-api` | every map with its size and what is on it; a clean picture of part of the world map; and the map files as they would be with a place added or moved, for the asker to write in its own change | the website, Handouts, Generate |
 | `lorewright.handouts` | `lorewright-handout-api` | every handout note as its page | the website (GM only) |
 | `lorewright.print` | `lorewright-print-api` | an HTML page as a PDF or a picture | Handouts |
-| `lorewright.claims` | `lorewright-knowledge-api` | every claim or one note's, and links known only from secrets; nothing to readers below `Full` | the website (GM only), Lineage |
+| `lorewright.claims` | `lorewright-knowledge-api` | every claim or one note's, links known only from secrets, and what one person or group holds with what their groups teach them (`holds`, since 1.1); nothing to readers below `Full` | the website (GM only), Lineage, Conversations |
 | `lorewright.ties` | `lorewright-ties-api` | every parent, child and partner tie; who stands with a house or faction; ties across rival sides | Lineage, which reads the fields itself while nobody provides it |
 | `lorewright.families` | `lorewright-lineage-api` | the kin of some notes, or of all, in words | the website |
 
@@ -502,6 +502,7 @@ One at a time, each as its own change:
 | Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage asks for the ties by the contract `lorewright.ties`, so another plugin can say who is whose kin; with Ties off it reads them itself |
 | Roles | tool | moved: `crates/plugins/roles` (the role wording that was `core::roles`: `role` + `role_of` + `.lorewright/roles.toml` give "Reeve of Millford"), and the CLI's `titles` |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
+| Conversations | tool | new, `crates/plugins/conversations` (experimental, off by default): a branching conversation as an ordinary note with a `conversation` trait. `read.rs` takes the text apart, `hear.rs` follows everybody along every way at once to say who hears each line and what they always, or only sometimes, learn, and asks Knowledge what is true and what they already hold. The `conversations` and `conversation` commands and five rules; the board is still to come. The format is on its page in the manual |
 | Calendars | tool + view | new, `crates/plugins/calendar`: weekdays, festivals and moons on any day, date maths (`lorewright calendar`), and the Calendar panel (month and year). Reads the same calendar file as the timeline, through `crates/calendar-model`. See [Calendar](Calendar.md) |
 | Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, old and 2.0, the `gen` command, and putting made places on the maps, which it asks of whichever plugin answers `lorewright.places`). The engine stays in `lorewright-gen` |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |

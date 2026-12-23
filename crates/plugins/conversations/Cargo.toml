@@ -1,0 +1,17 @@
+[package]
+name = "lorewright-conversations"
+description = "Lorewright plugin: branching conversations as notes, who hears each line and what they learn"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+lorewright-knowledge-api = { path = "../knowledge/api" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+lorewright-knowledge = { path = "../knowledge" }
+tempfile = "3"
