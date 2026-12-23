@@ -163,7 +163,7 @@ The browser's columns, chips, default order and sentence wording per trait can b
 | `new <traits> <name> [--in <folder>] [--set a=1 b=2 ...]` | from the traits' templates; `;` splits list values. Without `--in` (or `--from`), it goes where notes of its first trait mostly live, and says so |
 | `new <trait> <name> --from <note>` | in context: a character from a house gets `house` and `affiliation`; a settlement from a region gets `province` and its `continent`; a landmark from a city gets `inside`. The folder is where that kind of note already lives beside the source |
 | `retype <note> [--add t] [--drop t]` | adding a trait brings its empty fields |
-| `write <note> --section <heading> [--append] [text or -]` | a section's text (sub-sections included); `--append` adds to its end. A missing section is added at the end, and it says so. `--whole` writes the entire body. Text from stdin when `-` or left out |
+| `write <note> --section <heading> [--append] [text or -]` | a section's text (sub-sections included); `--append` adds to its end. A missing section is added at the end, and it says so. `--whole` writes the entire body. Text from stdin when `-` or left out; when none comes, nothing changes |
 | `apply <plan.jsonl or ->` | many steps as one change (below) |
 
 `set`, `add`, `remove`, `move` and `retype` take `--where '<query>'` instead of a note to act on every
@@ -171,6 +171,9 @@ match: `lorewright add tags reviewed --where 'waterway && kind == river'`.
 
 Commands that change notes take turns: run several at once and each waits for the one before (30 seconds
 at most, then it changes nothing and says so).
+
+A command that is killed halfway loses nothing: the next one puts the notes back as they were before it, and
+says so on stderr.
 
 Two-way links stay in step: setting a settlement's `province` adds it to the new region's
 `settlements` and takes it out of the old one's. `updated:` is bumped on every note changed.

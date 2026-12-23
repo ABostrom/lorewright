@@ -569,6 +569,35 @@ struct Ctx {
     dry_run: bool,
     force: bool,
     quiet: bool,
+    /// The vault, held while a command changes it.
+    held: std::cell::RefCell<Option<lorewright_core::tx::Lock>>,
+    given: Given,
+}
+
+/// What a command reads from its standard input, read before the vault is held: others would wait for as
+/// long as the text takes to come.
+#[derive(Default)]
+struct Given(String);
+
+impl Given {
+    fn read(cmd: &Cmd) -> Res<Given> {
+        let mut text = String::new();
+        let asks = match cmd {
+            Cmd::Write {
+                text,
+                section,
+                append,
+                whole,
+                ..
+            } => (section.is_some() || *append || *whole) && text.as_deref().is_none_or(|t| t == "-"),
+            Cmd::Apply { file } => file == "-",
+            _ => false,
+        };
+        if asks {
+            (std::io::stdin().read_to_string(&mut text)).map_err(|e| e.to_string())?;
+        }
+        Ok(Given(text))
+    }
 }
 
 impl Ctx {
@@ -665,10 +694,6 @@ fn switches_here(words: Vec<String>) -> lorewright_plugin::Settings {
     let root = words.iter().enumerate().find_map(after);
     lorewright_plugin::Settings::load(Path::new(root.as_deref().unwrap_or("."))).unwrap_or_default()
 }
-
-/// Set for the programs a command starts while it holds the vault, so that a `lorewright` among them
-/// doesn't wait for it.
-const HOLDS: &str = "LOREWRIGHT_HOLDS_VAULT";
 
 /// Whether the command typed changes notes, as its entry in `lorewright commands` says.
 fn changes_notes(words: &[String]) -> bool {
@@ -778,13 +803,21 @@ fn run(cli: Cli) -> Res<ExitCode> {
     // One change at a time, from reading the notes to writing them: agents run commands side by side.
     let words: Vec<String> = std::env::args().skip(1).collect();
     let changes = !cli.dry_run && changes_notes(&words);
-    let _held = match changes && cli.root.is_dir() && std::env::var_os(HOLDS).is_none() {
-        true => {
-            let journal = Journal::for_vault(&cli.root).map_err(|e| e.to_string())?;
-            Some((journal.lock(Duration::from_secs(30))).map_err(|e| e.to_string())?)
-        }
-        false => None,
-    };
+    let given = Given::read(&cli.cmd)?;
+    let mut held = None;
+    let mut taken_back = None;
+    if changes && cli.root.is_dir() {
+        let journal = Journal::for_vault(&cli.root).map_err(|e| e.to_string())?;
+        let docs = lorewright_core::vault::docs_of(&cli.root);
+        let mut lock = (journal.lock(&docs, Duration::from_secs(30))).map_err(|e| e.to_string())?;
+        taken_back = lock.taken_back.take();
+        held = Some(lock);
+    } else if cli.root.is_dir() {
+        taken_back = lorewright_core::tx::take_back_unfinished(&cli.root);
+    }
+    if let Some(what) = taken_back {
+        eprintln!("note: {what}");
+    }
     let vault = Vault::open(&cli.root).map_err(|e| format!("{}: {e}", cli.root.display()))?;
     // The vault's switched-on plugins add their checker rules and traits.
     {
@@ -819,6 +852,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
         dry_run: cli.dry_run,
         force: cli.force,
         quiet: cli.quiet,
+        held: held.into(),
+        given,
     };
     match cli.cmd {
         Cmd::Check { profile: true, .. } => cmd_check_profile(&cx),
@@ -967,13 +1002,13 @@ fn run(cli: Cli) -> Res<ExitCode> {
             }
             let text = match text.as_deref() {
                 Some(t) if t != "-" => t.to_string(),
-                _ => {
-                    let mut t = String::new();
-                    std::io::stdin()
-                        .read_to_string(&mut t)
-                        .map_err(|e| e.to_string())?;
-                    t
+                _ if cx.given.0.trim().is_empty() => {
+                    return Err(
+                        "no text came in, so nothing was changed; to empty that part, give \"\" as the text"
+                            .into(),
+                    );
                 }
+                _ => cx.given.0.clone(),
             };
             let mode = if append {
                 lorewright_core::ops::Write::Append
@@ -1331,14 +1366,10 @@ impl Step {
 }
 
 fn cmd_apply(cx: &Ctx, file: &str) -> Res<ExitCode> {
-    let mut text = String::new();
-    if file == "-" {
-        std::io::stdin()
-            .read_to_string(&mut text)
-            .map_err(|e| e.to_string())?;
-    } else {
-        text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
-    }
+    let text = match file {
+        "-" => cx.given.0.clone(),
+        _ => std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?,
+    };
     let mut steps = Vec::new();
     for (i, line) in text.lines().enumerate() {
         let line = line.trim();
@@ -2004,6 +2035,8 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
             }
         }
     }
+    // The scripts may run lorewright themselves, and those take their own turns.
+    cx.held.take();
     if !cx.dry_run
         && (want.is_empty() || want.contains(&"scripts"))
         && let Err(e) = build_scripts(&cx.root)
@@ -2053,7 +2086,6 @@ fn build_scripts(root: &std::path::Path) -> Res<()> {
             .arg(flag)
             .arg(&s.run)
             .current_dir(root)
-            .env(HOLDS, "1")
             .status()
             .map_err(|e| format!("{}: {e}", s.name))?;
         if !st.success() {
@@ -2822,6 +2854,8 @@ fn cmd_init(cli: &Cli, preset: &str, type_: Option<&str>) -> Res<ExitCode> {
                 dry_run: false,
                 force: cli.force,
                 quiet: cli.quiet,
+                held: None.into(),
+                given: Given::default(),
             };
             return change(&cx, "init", |ops| {
                 for rel in &bare {

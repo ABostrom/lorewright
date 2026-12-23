@@ -872,6 +872,10 @@ impl<'a> Ops<'a> {
                 (!finds || (l.path.contains('/') && moved(to).is_some())).then_some(to_will)
             };
             let out = crate::mdlink::repathed(&out, path).unwrap_or(out);
+            let is_file = |rel: &str| self.vault.docs.join(rel).is_file();
+            let kept = from_new.as_ref();
+            let kept = kept.and_then(|to| crate::mdlink::files_kept(&out, &from, to, is_file));
+            let out = kept.unwrap_or(out);
             if out != text {
                 touched += 1;
                 self.put(&from, out)?;
@@ -1804,6 +1808,12 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, text).unwrap();
         };
+        write("X/img/a b.png", "");
+        write("../art/c.png", "");
+        write(
+            "X/Pic.md",
+            "![](img/a%20b.png) ![](../../art/c.png) [w](https://a.b/c.png) ![](no.png)\n",
+        );
         write("X/Bell.md", "[o](Other.md) [[X/Other]] [l](../L.md)\n");
         write("X/Other.md", "[b](./Bell.md#a)\n");
         write("Y/Bell.md", "y\n");
@@ -1831,6 +1841,10 @@ mod tests {
             "[o](../W/In/Other.md) [[W/In/Other]] [l](../L.md)\n"
         );
         assert_eq!(read(&root, "W/In/Other.md"), "[b](../../Z%20z/Bell.md#a)\n");
+        assert_eq!(
+            read(&root, "W/In/Pic.md"),
+            "![](../../X/img/a%20b.png) ![](../../../art/c.png) [w](https://a.b/c.png) ![](no.png)\n"
+        );
         run(&|ops| {
             ops.move_folder("W/In", "X")?;
             ops.move_to("Z z/Bell", "X")

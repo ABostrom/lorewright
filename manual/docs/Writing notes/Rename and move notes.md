@@ -43,5 +43,5 @@ lorewright move-folder "Places/Greyfen" "Places/The fen"
 Each is one change: **Ctrl Alt Z** puts everything back.
 
 A link that names a folder (`[[Places/Ashwick]]`, `[text](Places/Ashwick.md)`) is rewritten when its note
-moves, and so are the Markdown links in the note itself, so they work on GitHub too. Links in code stay as
+moves, and so are the Markdown links in the note itself, to notes and pictures, so they work on GitHub too. Links in code stay as
 they are.
