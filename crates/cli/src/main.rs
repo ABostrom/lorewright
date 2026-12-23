@@ -70,7 +70,7 @@ enum Cmd {
     /// Start a vault: a few traits in .types/, and for a wiki the worldbuilding plugins switched off.
     /// The folder may hold notes already, in docs/ or at its top level; they stay where they are.
     #[command(
-        after_help = "Presets:\n  lore  character, event, faction, region, settlement\n  wiki  page, decision, guide, for documentation and notes on software\n\nExamples:\n  lorewright init\n  lorewright init --preset wiki --type page\n  lorewright --root ../handbook init --preset wiki --dry-run"
+        after_help = "Presets:\n  lore  character, event, faction, house, region, settlement\n  wiki  page, decision, guide, for documentation and notes on software\n\nExamples:\n  lorewright init\n  lorewright init --preset wiki --type page\n  lorewright --root ../handbook init --preset wiki --dry-run"
     )]
     Init {
         /// What the vault is for: lore or wiki.

@@ -40,6 +40,14 @@ pub fn today() -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// A field just written, its number out of the quotes that would make it text.
+fn as_number(text: String, field: &str, v: &str) -> String {
+    match v.parse::<f64>() {
+        Ok(n) if n.is_finite() => text.replacen(&format!("\n{field}: '{v}'"), &format!("\n{field}: {v}"), 1),
+        _ => text,
+    }
+}
+
 pub struct Ops<'a> {
     vault: &'a Vault,
     schema: Option<&'a Schema>,
@@ -393,7 +401,12 @@ impl<'a> Ops<'a> {
         } else {
             Value::Scalar(items.first().cloned().unwrap_or_default())
         };
-        let text = fm::set(&self.text(&rel)?, field, &value);
+        let mut text = fm::set(&self.text(&rel)?, field, &value);
+        if let Value::Scalar(v) = &value
+            && matches!(kind.as_str(), "number" | "int" | "integer" | "float")
+        {
+            text = as_number(text, field, v);
+        }
         self.put(&rel, text)?;
         self.log.push(format!("set {}.{field}", note.stem));
         if cascade && is_link {
@@ -517,7 +530,7 @@ impl<'a> Ops<'a> {
             format!("{value}")
         };
         let text = fm::set(&self.text(&rel)?, field, &Value::Scalar(v.clone()));
-        let text = text.replacen(&format!("{field}: '{v}'"), &format!("{field}: {v}"), 1);
+        let text = as_number(text, field, &v);
         self.put(&rel, text)?;
         self.log.push(format!("set {}.{field}", note.stem));
         Ok(())

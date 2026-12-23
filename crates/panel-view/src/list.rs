@@ -14,8 +14,10 @@ use gpui_kit::*;
 use lorewright_panel::{Event, Mods, Node};
 
 use crate::Carried;
+use crate::cells::{CellAt, Grid};
 use crate::control::words;
 use crate::draw::{Drawn, Place, carry};
+use crate::keys::{CellBefore, NextCell};
 use crate::look::{GAP, dress, icon, pixels};
 use crate::over::menu_later;
 use crate::runner::{Ask, Rows, count_of};
@@ -27,6 +29,8 @@ const AROUND: usize = 30;
 const TILE_GAP: f32 = 4.;
 /// How tall a list gets where its height isn't settled by what it is in.
 const TALLEST: f32 = 320.;
+/// And in a note, where it is part of what one reads.
+const TALLEST_INLINE: f32 = 640.;
 const INDENT: f32 = 14.;
 /// The narrowest a column can be dragged to.
 const NARROWEST: f32 = 32.;
@@ -38,11 +42,13 @@ enum Select {
     None,
     One,
     Many,
+    /// Cells of a table, rather than rows.
+    Cells,
 }
 
 /// What to do with rows once their keys are known.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Want {
+pub(crate) enum Want {
     /// Choose this one alone.
     Only,
     /// Choose the rows from one to another, along with those chosen already if `add`.
@@ -52,19 +58,24 @@ enum Want {
         add: bool,
     },
     All,
+    /// Choose a cell of this row, or up to it.
+    Cell {
+        column: usize,
+        extend: bool,
+    },
 }
 
 pub(crate) struct ListState {
-    scroll: UniformListScrollHandle,
+    pub scroll: UniformListScrollHandle,
     sideways: ScrollHandle,
     pub focus: FocusHandle,
     pub rows: BTreeMap<usize, Arc<Node>>,
-    count: usize,
+    pub count: usize,
     select: Select,
     /// The rows last asked for, which the panel gives again by itself when they change.
     asked: Range<usize>,
     /// The rows on screen.
-    seen: Range<usize>,
+    pub seen: Range<usize>,
     /// The rows the panel says are chosen, and those it hasn't been told of or answered yet.
     selected: Vec<String>,
     ahead: Option<(Vec<String>, u64)>,
@@ -84,6 +95,7 @@ pub(crate) struct ListState {
     width: Option<Pixels>,
     /// Columns the user has dragged to a width.
     columns: HashMap<String, Pixels>,
+    pub grid: Grid,
 }
 
 impl ListState {
@@ -108,6 +120,7 @@ impl ListState {
             per_line: 1,
             width: None,
             columns: HashMap::new(),
+            grid: Grid::default(),
         }
     }
 
@@ -116,12 +129,14 @@ impl ListState {
         self.select = match node.props.text("select") {
             Some("one") => Select::One,
             Some("many") => Select::Many,
+            Some("cells") => Select::Cells,
             _ => Select::None,
         };
         self.selected = match node.props.text("selected") {
             Some(one) if !one.is_empty() => vec![one.into()],
             _ => node.props.texts("selected").to_vec(),
         };
+        self.grid.set_node(node);
         let count = self.count;
         self.rows.retain(|i, _| *i < count);
         let last = count.checked_sub(1);
@@ -158,8 +173,10 @@ impl ListState {
             }
             self.rows.insert(new.start + i, Arc::new(row));
         }
+        self.grid.take(&self.rows);
         // The keyboard stays on its row when rows come or go above it.
         if new.fresh
+            && self.select != Select::Cells
             && let Some(key) = self.chosen().last()
             && let Some(i) = self.index_of(key)
         {
@@ -212,9 +229,12 @@ impl ListState {
 
     /// The rows chosen when `want` is done to rows whose keys, from row `start`, are `keys`.
     fn choose(&self, want: Want, start: usize, keys: &[String]) -> Vec<String> {
+        if self.select == Select::Cells {
+            return self.grid.choose(want, self.chosen(), keys);
+        }
         let key = |i: usize| i.checked_sub(start).and_then(|i| keys.get(i)).cloned();
         match want {
-            Want::Only => keys.first().cloned().into_iter().collect(),
+            Want::Only | Want::Cell { .. } => keys.first().cloned().into_iter().collect(),
             Want::All => {
                 // The row the keyboard is on stays it, by being last.
                 let mut all = keys.to_vec();
@@ -249,7 +269,7 @@ impl PanelView {
     // ---- Choosing ----
 
     /// Tell the panel which rows are chosen now, and show it at once.
-    fn select_rows(&mut self, list: &str, keys: Vec<String>, cx: &mut Context<Self>) -> u64 {
+    pub(crate) fn select_rows(&mut self, list: &str, keys: Vec<String>, cx: &mut Context<Self>) -> u64 {
         let event = Event::selected(list, keys.clone());
         let seq = self.send(event, cx);
         if let Some(l) = self.lists.get_mut(list) {
@@ -260,7 +280,7 @@ impl PanelView {
     }
 
     /// Do `want` to rows of a list, asking the panel for their keys first if they aren't on hand.
-    fn want(&mut self, list: &str, range: Range<usize>, want: Want, cx: &mut Context<Self>) {
+    pub(crate) fn want(&mut self, list: &str, range: Range<usize>, want: Want, cx: &mut Context<Self>) {
         let Some(l) = self.lists.get_mut(list) else { return };
         if let Some(keys) = l.keys(range.clone()) {
             l.waiting = None;
@@ -296,6 +316,9 @@ impl PanelView {
         let Some((_, want)) = l.waiting.take_if(|(t, _)| *t == ticket) else {
             return;
         };
+        if l.select == Select::Cells {
+            l.grid.learn(start, &keys);
+        }
         let chosen = l.choose(want, start, &keys);
         self.select_rows(&list, chosen, cx);
     }
@@ -354,6 +377,9 @@ impl PanelView {
         if !l.focus.is_focused(window) || l.count == 0 || l.select == Select::None || held.alt {
             return;
         }
+        if l.select == Select::Cells {
+            return self.cell_key(list, ev, cx);
+        }
         let (last, per) = (l.count - 1, l.per_line);
         let page = (l.seen.len().saturating_sub(per)).max(per);
         let now = l.cursor();
@@ -406,7 +432,7 @@ impl PanelView {
         }
     }
 
-    fn opened(&mut self, list: &str, row: &str, cx: &mut Context<Self>) {
+    pub(crate) fn opened(&mut self, list: &str, row: &str, cx: &mut Context<Self>) {
         let event = Event::opened(list, row);
         self.send(event, cx);
     }
@@ -433,14 +459,13 @@ impl PanelView {
         let (scroll, sideways, focus) = (l.scroll.clone(), l.sideways.clone(), l.focus.clone());
 
         let head = columns.as_ref().map(|c| self.draw_head(node, c, window, cx));
+        let select = self.lists.get(&node.key).map(|l| l.select).unwrap_or_default();
         let look = Rc::new(Look {
             list: node.key.clone(),
             row_height,
             per,
-            clicks_choose: self
-                .lists
-                .get(&node.key)
-                .is_some_and(|l| l.select != Select::None),
+            clicks_choose: matches!(select, Select::One | Select::Many),
+            cells: select == Select::Cells,
             menu: node.children.iter().any(|c| c.kind == "context-menu"),
             gap: pixels(node, "gap").unwrap_or(px(TILE_GAP)).max(px(0.)),
             columns: columns.clone(),
@@ -467,7 +492,9 @@ impl PanelView {
                         return;
                     };
                     if l.width.replace(b.size.width) != Some(b.size.width) && matters {
-                        cx.notify();
+                        // Once this draw is over: it takes the ones it is told of meanwhile as done.
+                        let me = cx.entity();
+                        cx.defer(move |cx| me.update(cx, |_, cx| cx.notify()));
                     }
                 });
             }));
@@ -477,10 +504,23 @@ impl PanelView {
             .on_key_down(cx.listener(move |v, ev: &KeyDownEvent, window, cx| {
                 v.list_key(&keyed, ev, window, cx);
             }))
+            .when(select == Select::Cells, |d| {
+                let list = node.key.clone();
+                let (next, before) = (list.clone(), list.clone());
+                d.key_context(crate::keys::CELLS)
+                    .on_action(cx.listener(move |v, _: &NextCell, _, cx| v.next_cell(&next, false, cx)))
+                    .on_action(cx.listener(move |v, _: &CellBefore, _, cx| v.next_cell(&before, true, cx)))
+                    .capture_any_mouse_up(cx.listener(move |v, _, _, cx| v.cells_let_go(&list, cx)))
+            })
             .flex()
             .flex_col()
             .w_full();
-        let natural = (row_height * lines as f32).min(px(TALLEST));
+        let tallest = if self.env.inline.is_some() {
+            px(TALLEST_INLINE)
+        } else {
+            px(TALLEST)
+        };
+        let natural = (row_height * lines as f32).min(tallest);
         let rows = match room {
             true => rows.flex_1().min_h_0(),
             false => rows.h(natural),
@@ -600,6 +640,9 @@ impl PanelView {
                 true => theme.ring,
                 false => gpui_kit::transparent_black(),
             })
+            .when(look.cells, |d| {
+                d.border_0().border_b_1().border_color(theme.border.opacity(0.6))
+            })
             .when(tile, |d| d.rounded(theme.radius))
             .when(on, |d| d.bg(theme.list_active))
             .when(look.clicks_choose || row.props.flag("clicks"), |d| {
@@ -613,7 +656,11 @@ impl PanelView {
             let open = row.props.get("open").map(|_| row.props.flag("open"));
             lead = Some(self.draw_fold(look, &row, depth.max(0.) as f32, open, cx));
         }
-        if let Some(columns) = &look.columns {
+        let whole = row.props.flag("whole");
+        if let Some(columns) = look.columns.as_ref().filter(|_| !whole) {
+            let now = look
+                .cells
+                .then(|| self.lists.get(&look.list).and_then(|l| l.grid.now(l.chosen())));
             let cells: Vec<&Node> = (row.children.iter())
                 .filter(|c| c.kind != "context-menu")
                 .collect();
@@ -637,13 +684,25 @@ impl PanelView {
                     }
                     cell = cell.child(self.draw(c, place.child(i), window, cx));
                 }
+                if look.cells {
+                    let typed = (cells.get(i)).is_some_and(|c| c.walk().any(|n| n.kind == "input"));
+                    let at = CellAt {
+                        row: ix,
+                        key: &row.key,
+                        column: i,
+                        typed,
+                    };
+                    let now = now.clone().flatten();
+                    d = d.child(self.dress_cell(cell, look, column, at, now.as_ref(), cx));
+                    continue;
+                }
                 d = d.child(cell);
             }
         } else {
             let gap = pixels(&row, "gap").unwrap_or(px(GAP));
             d = d
                 .gap(gap)
-                .px(px(6.))
+                .px(px(if look.cells { 10. } else { 6. }))
                 .children(lead)
                 .children(self.draw_children(&row, place, window, cx));
         }
@@ -655,6 +714,10 @@ impl PanelView {
             _ => d,
         };
         let d = self.answers(d.id(SharedString::from(row.key.clone())), &row, cx);
+        if look.cells {
+            // Each cell answers for itself.
+            return d.into_any_element();
+        }
         let d = self.row_answers(d, look, ix, &row, on, all, cx);
         d.into_any_element()
     }
@@ -780,6 +843,7 @@ impl PanelView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
+        let grid = table.props.text("select") == Some("cells");
         let sorted = table.props.text("sort").unwrap_or_default().to_string();
         let down = table.props.flag("descending");
         let mut head = h_flex()
@@ -787,7 +851,8 @@ impl PanelView {
             .items_start()
             .w_full()
             .border_b_1()
-            .border_color(theme.border);
+            .border_color(theme.border)
+            .when(grid, |d| d.bg(theme.table_head));
         let heads: Vec<&Node> = heads(table).collect();
         for (i, (column, node)) in columns.all.iter().zip(heads).enumerate() {
             let p = &node.props;
@@ -822,7 +887,11 @@ impl PanelView {
                 .flex_col()
                 .flex_shrink_0()
                 .w(column.width)
-                .px(px(6.))
+                .px(px(if grid { 10. } else { 6. }))
+                .when(grid, |d| d.h(px(30.)).justify_center())
+                .when(grid && i + 1 < columns.all.len(), |d| {
+                    d.border_r_1().border_color(theme.border.opacity(0.6))
+                })
                 .child(label);
             if !under.is_empty() {
                 cell = cell.child(div().flex().flex_col().pb_1().children(under));
@@ -875,16 +944,18 @@ impl PanelView {
 }
 
 /// How a list's rows are drawn: what is the same for all of them.
-struct Look {
-    list: String,
+pub(crate) struct Look {
+    pub list: String,
     row_height: Pixels,
     per: usize,
     clicks_choose: bool,
+    /// Its cells are chosen one by one.
+    pub cells: bool,
     /// The list has a menu for its rows.
     menu: bool,
     /// The room between tiles.
     gap: Pixels,
-    columns: Option<Rc<Columns>>,
+    pub columns: Option<Rc<Columns>>,
 }
 
 /// The edge of a column being dragged.
@@ -902,21 +973,23 @@ impl Render for Grip {
 }
 
 #[derive(Debug, PartialEq)]
-struct Column {
-    value: String,
+pub(crate) struct Column {
+    pub value: String,
     left: Pixels,
     width: Pixels,
-    end: bool,
+    pub end: bool,
+    /// Its cells only name their row.
+    pub label: bool,
 }
 
 #[derive(Debug, PartialEq)]
-struct Columns {
-    all: Vec<Column>,
+pub(crate) struct Columns {
+    pub all: Vec<Column>,
     /// Theirs together, which may be more than the table has.
     width: Pixels,
 }
 
-fn heads(table: &Node) -> impl Iterator<Item = &Node> {
+pub(crate) fn heads(table: &Node) -> impl Iterator<Item = &Node> {
     table.children.iter().filter(|c| c.kind == "column-head")
 }
 
@@ -945,6 +1018,7 @@ fn lay_out(table: &Node, dragged: &HashMap<String, Pixels>, room: Option<Pixels>
                 left: at,
                 width,
                 end: h.props.flag("end"),
+                label: h.props.flag("label"),
             }
         })
         .collect();

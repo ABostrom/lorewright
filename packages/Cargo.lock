@@ -747,6 +747,7 @@ name = "lorewright-details"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-fields",
  "lorewright-panel",
  "lorewright-plugin",
 ]
@@ -780,6 +781,14 @@ dependencies = [
  "lorewright-site",
  "regex",
  "serde_json",
+]
+
+[[package]]
+name = "lorewright-fields"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-panel",
 ]
 
 [[package]]
@@ -984,6 +993,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-note-block"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+]
+
+[[package]]
 name = "lorewright-outliner"
 version = "0.1.0"
 dependencies = [
@@ -1116,6 +1132,19 @@ dependencies = [
  "lorewright-core",
  "lorewright-plugin",
  "serde",
+]
+
+[[package]]
+name = "lorewright-tables"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-fields",
+ "lorewright-note-block",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1955,6 +1984,14 @@ dependencies = [
  "fontdb",
  "sys-locale",
  "web-sys",
+]
+
+[[package]]
+name = "tables"
+version = "2.0.0"
+dependencies = [
+ "lorewright-plugin-kit",
+ "lorewright-tables",
 ]
 
 [[package]]

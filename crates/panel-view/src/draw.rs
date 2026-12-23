@@ -52,6 +52,15 @@ impl Place {
         }
     }
 
+    /// The whole panel, in a note.
+    pub fn inside_note() -> Self {
+        Place {
+            across: false,
+            room: false,
+            at: 1,
+        }
+    }
+
     pub fn inside_dialog() -> Self {
         Place {
             across: false,
@@ -861,6 +870,7 @@ impl PanelView {
             turn,
             open,
             other: cx.theme().link,
+            live: Arc::default(),
         };
         let view = crate::callouts::dress(view, &callouts, how);
         Drawn::of(div().text_sm().min_w_0().child(view))
@@ -1114,6 +1124,9 @@ impl PanelView {
             TextState::Line(s) => {
                 let mut i = Input::new(s).disabled(off).cleanable(p.flag("clear"));
                 i = if small { i.xsmall() } else { i.small() };
+                if p.text("style") == Some("plain") {
+                    i = i.appearance(false).text_sm();
+                }
                 if p.text("mode") == Some("search") {
                     i = i.prefix(icon("search").size(px(14.)).text_color(theme.muted_foreground));
                 }

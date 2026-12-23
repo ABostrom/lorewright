@@ -10,7 +10,7 @@ use lorewright_core::ops::Ops;
 use lorewright_core::search::{Mention, readable, unlinked_mentions};
 use lorewright_panel::*;
 
-use crate::form::{self, Control, Row};
+use lorewright_fields::{self as form, Control, Row};
 
 pub fn spec() -> PanelSpec {
     PanelSpec::new("details", "Details", Dock::Right, &make)

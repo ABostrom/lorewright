@@ -185,6 +185,7 @@ pub fn panel(
         seat: "Gallery",
         shows_views: false,
         keeps,
+        inline: None,
     };
     let view = cx.new(|cx| PanelView::new(spec, env, window, cx));
     (cx.new(|_| Bare(view.clone())), view)
