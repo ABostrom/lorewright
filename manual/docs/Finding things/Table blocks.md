@@ -5,6 +5,7 @@ summary: "A table block: a live table of notes inside a note, edited where it st
 area: "[[Finding things]]"
 see_also:
   - "[[Tables panel]]"
+  - "[[Board blocks]]"
   - "[[Views on every note of a kind]]"
   - "[[Dataview queries]]"
 covers:

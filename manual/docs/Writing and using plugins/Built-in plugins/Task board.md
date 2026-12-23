@@ -45,16 +45,21 @@ waits is faded, and says for what.
   card to say the task is about it. Click a card to open it. The bar above shows only what is ready, only
   one person's, or only what a query matches ([[Queries]]), and turns the board into a list.
 - The **Page tasks** panel shows the tasks about the open page, and adds one.
+- A `board` block in a note is the board in that place, such as the tasks about the page it is on
+  ([[Board blocks]]).
 - Two [[Actions]]: make a task from the selected text, and finish the open task.
 
 Commands: [[lorewright tasks]] (the open ones; `--ready`, `--about <note>`), and [[lorewright task]] with `next` (the first that
 is ready, with its text), `add`, `start`, `done` and `move`. An agent can work through a board with
 `task next --start` and `task done`.
 
+Fields that the vault adds to `task` in its [[Types folder]] show on the open card, each with the box that fits it.
+
 The columns are a setting, on the [[Plugins page]]: change them and `status` follows. New tasks are kept off
 the public website unless you switch that setting off.
 
-Other plugins can ask it for the tasks: the contract `lorewright.tasks`.
+Other plugins can ask it for the tasks: the contract `lorewright.tasks`. It also answers `lorewright.note-view`, which draws a board
+block on the website and in exports.
 
 ## Switching it off
 

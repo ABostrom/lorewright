@@ -1,6 +1,8 @@
 //! One card, opened over the board: everything about a task, to read and to change. Each thing that is
 //! changed is written at once, and can be undone by itself.
 
+use lorewright_core::{Note, browse};
+use lorewright_fields::{self as fields, Control};
 use lorewright_panel::{
     Cx, Node, Value, button, column, dialog, icon_button, input, markdown, note, option, pick_note, row,
     scroll, select, space, text,
@@ -42,7 +44,85 @@ fn chips(field: &str, t: &str, notes: &[String], choose: Node) -> Node {
     row(notes.iter().map(chip).chain([choose])).prop("wrap", true)
 }
 
-pub fn view(cx: &Cx, board: &Board, c: &Card) -> Node {
+/// What is being typed in a field of the open card: the box's key, what is in it, and why that can't be
+/// written.
+pub struct Draft {
+    key: String,
+    now: String,
+    problem: Option<String>,
+}
+
+/// The fields the card has places for already. Any others that the vault's own kind of task has are
+/// shown after them.
+const PLACED: &[&str] = &[
+    "status",
+    "priority",
+    "owner",
+    "about",
+    "blocked_by",
+    "due",
+    "finished",
+    "order",
+];
+
+/// How a field is typed: by its type alone, since whose a task is can be a name or a link.
+fn control(cx: &Cx, page: &Note, field: &str) -> Control {
+    let def = cx.schema.and_then(|s| s.field_or_common(&page.traits, field));
+    match (field, Control::of(def, None)) {
+        ("due", Control::Text) => Control::Date,
+        (_, c) => c,
+    }
+}
+
+/// The box for a field, the same as in a table.
+fn field_box(cx: &Cx, page: &Note, field: &str, draft: Option<&Draft>) -> Node {
+    let key = format!("field:{field}:{}", page.rel);
+    let control = control(cx, page, field);
+    let was = fields::typed(&control, page.field(field));
+    let draft = draft.filter(|d| d.key == key);
+    let now = draft.map_or(was.as_str(), |d| d.now.as_str());
+    let problem = draft.and_then(|d| d.problem.as_deref());
+    // On a card it is a box, and as large as those beside it.
+    fields::editor(key, &control, now, &was, cx.vault, problem)
+        .prop("style", "")
+        .prop("small", false)
+}
+
+/// What was typed in a field: written once it is done, unless it doesn't fit, and kept until then.
+pub fn typed(rest: &str, said: &str, done: bool, cx: &mut Cx) -> Option<Draft> {
+    let (field, n) = rest.split_once(':')?;
+    let draft = |problem| {
+        Some(Draft {
+            key: format!("field:{rest}"),
+            now: said.into(),
+            problem,
+        })
+    };
+    if !done {
+        return draft(None);
+    }
+    let page = &cx.vault.notes[cx.vault.index_of(n)?];
+    let control = control(cx, page, field);
+    // Leaving a box sends what is in it, changed or not.
+    if said.trim() == fields::typed(&control, page.field(field)) {
+        return None;
+    }
+    let read = match fields::read(&control, field, said, cx.vault) {
+        Ok(read) => read,
+        Err(why) => return draft(Some(why)),
+    };
+    let label = format!("{}: {field} {said}", named(n));
+    let made = cx.change_here("change", &label, |ops| {
+        fields::make_notes(ops, &control, &read.make, n)?;
+        match read.values.is_empty() {
+            true => ops.clear(n, field),
+            false => ops.set(n, field, &read.values),
+        }
+    });
+    made.err().and_then(|why| draft(Some(why)))
+}
+
+pub fn view(cx: &Cx, board: &Board, c: &Card, draft: Option<&Draft>) -> Node {
     let (t, page) = (&c.task, &cx.vault.notes[c.index]);
     let n = t.note.as_str();
     let columns = (board.columns.iter().enumerate()).map(|(i, name)| option(i.to_string(), name));
@@ -60,14 +140,14 @@ pub fn view(cx: &Cx, board: &Board, c: &Card) -> Node {
         ),
         half(
             "Owner",
-            input(format!("owner:{n}"), &t.owner)
-                .prop("placeholder", "Nobody yet")
-                .children(owners),
+            match control(cx, page, "owner") {
+                Control::Text => input(format!("owner:{n}"), &t.owner)
+                    .prop("placeholder", "Nobody yet")
+                    .children(owners),
+                _ => field_box(cx, page, "owner", draft),
+            },
         ),
-        half(
-            "Due",
-            input(format!("due:{n}"), &t.due).prop("placeholder", "YYYY-MM-DD"),
-        ),
+        half("Due", field_box(cx, page, "due", draft)),
     ])
     .prop("stack-under", 420)
     .align("start");
@@ -92,6 +172,18 @@ pub fn view(cx: &Cx, board: &Board, c: &Card) -> Node {
         .small()
         .icon("plus"),
     );
+    let traits = (page.traits.iter()).filter_map(|t| cx.schema?.traits.get(t));
+    let mut others: Vec<&String> = traits.flat_map(|t| t.fields.keys()).collect();
+    others.retain(|f| !PLACED.contains(&f.as_str()));
+    others.dedup();
+    let others = (others.chunks(4)).map(|some| {
+        let each = |f: &&String| half(&browse::label(f), field_box(cx, page, f, draft));
+        let room = (some.len()..4).map(|_| space().grow());
+        row(some.iter().map(each).chain(room))
+            .prop("stack-under", 420)
+            .align("start")
+    });
+    let others: Vec<Node> = others.collect();
     let boxes = ticks(&page.body);
     let boxes = (!boxes.is_empty()).then(|| {
         let name = format!("To tick off: {} of {}", c.ticks.0, c.ticks.1);
@@ -111,7 +203,9 @@ pub fn view(cx: &Cx, board: &Board, c: &Card) -> Node {
     let holds = (!t.done && !holds.is_empty())
         .then(|| part("Waiting for this", [row(holds).prop("wrap", true).gap(10.)]));
     let body = (labels.into_iter())
-        .chain([facts, part("About", [about]), part("Waits for", [blocked])])
+        .chain([facts])
+        .chain(others)
+        .chain([part("About", [about]), part("Waits for", [blocked])])
         .chain(holds)
         .chain(boxes)
         .chain(said);
@@ -215,11 +309,11 @@ pub fn changed(key: &str, value: &Value, cx: &mut Cx) {
             write::prioritise(ops, n, words)
         }),
         // Leaving a box sends what is in it, changed or not.
-        "owner" | "due" => {
-            let label = format!("{}: {what} {words}", named(n));
+        "owner" => {
+            let label = format!("{}: owner {words}", named(n));
             match Board::read(cx.vault, cx.schema).card(n) {
-                Some(c) if words.trim() == if what == "due" { &c.task.due } else { &c.task.owner } => Ok(()),
-                Some(_) => cx.change("change", &label, |ops| write::set(ops, n, what, words)),
+                Some(c) if words.trim() == c.task.owner => Ok(()),
+                Some(_) => cx.change("change", &label, |ops| write::set(ops, n, "owner", words)),
                 None => Ok(()),
             }
         }

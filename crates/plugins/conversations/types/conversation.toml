@@ -1,0 +1,8 @@
+# A conversation between several people, written part by part. The Conversations plugin reads it.
+name = "conversation"
+
+[fields]
+present = { type = "list<link>", note = "who is there when it starts" }
+listening = { type = "list<link>", note = "who hears it from the start without the others knowing" }
+location = { type = "link", note = "where it takes place", place = true }
+about = { type = "list<link>", note = "the pages it is about" }
