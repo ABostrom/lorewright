@@ -457,3 +457,30 @@ fn misspelt_names_are_found_when_asked_for() {
             .success()
     );
 }
+
+#[test]
+fn set_without_a_value_changes_nothing() {
+    let v = Vault::new();
+    let before = v.says(&["get", "Stoke"]);
+    for args in [
+        &["set", "Stoke", "size"][..],
+        &["set", "size", "--where", "settlement"],
+    ] {
+        let o = v.run(args);
+        assert_eq!(o.status.code(), Some(2));
+        assert!(err(&o).contains("lorewright remove"), "{}", err(&o));
+    }
+    assert_eq!(v.says(&["get", "Stoke"]), before);
+    // Clearing a field is asked for.
+    v.says(&["set", "Stoke", "size", ""]);
+    assert_eq!(
+        v.lines(&["query", "settlement && size == ''", "--names"]),
+        ["Stoke"]
+    );
+    v.says(&["set", "Stoke", "size", "town"]);
+    v.says(&["remove", "Stoke", "size"]);
+    assert_eq!(
+        v.lines(&["query", "settlement && size == ''", "--names"]),
+        ["Stoke"]
+    );
+}

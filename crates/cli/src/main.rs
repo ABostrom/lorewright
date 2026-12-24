@@ -946,6 +946,9 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Views { action } => cmd_views(&cx, action),
         Cmd::Set { args, where_ } => {
             let (note, field, rest) = split_args(&args, where_.is_some(), "field")?;
+            if rest.is_empty() {
+                return Err(no_value(note.as_deref(), &field));
+            }
             change(&cx, &format!("set {field}"), |ops| {
                 for n in targets(ops, note.as_deref(), where_.as_deref())? {
                     if !cx.force {
@@ -1322,6 +1325,21 @@ fn split_args(args: &[String], has_where: bool, what: &str) -> Res<(Option<Strin
     let note = if has_where { None } else { it.next() };
     let first = it.next().ok_or_else(|| format!("missing {what}"))?;
     Ok((note, first, it.collect()))
+}
+
+/// What `set` says when it is given no value. It reads like a question, so it mustn't blank the field.
+fn no_value(note: Option<&str>, field: &str) -> String {
+    let (read, clear) = match note {
+        Some(n) => (
+            format!("lorewright get \"{n}\" --fields {field}"),
+            format!("lorewright remove \"{n}\" {field}"),
+        ),
+        None => (
+            format!("lorewright query <query> --select {field}"),
+            format!("lorewright remove {field} --where <query>"),
+        ),
+    };
+    format!("no value for '{field}', so nothing changed. To read it: {read}. To clear it: {clear}")
 }
 
 /// The notes a command acts on: one by name, or every match of `--where`.
