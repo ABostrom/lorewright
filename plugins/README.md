@@ -12,6 +12,7 @@ An experimental one starts switched off: turn it on in the vaults that want it.
 | | |
 |---|---|
 | [`search-by-meaning`](search-by-meaning) | finds the note you half remember, asked for in your own words |
+| [`concerto`](concerto) | exports a world for the Concerto game engine, as one file it can query |
 
 Each is a crate of its own, written as [docs/Packages.md](../docs/Packages.md#making-one) says. To build one
 from here instead: `lorewright package install plugins/<name>`. One with a `fetch.py` needs that run

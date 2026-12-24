@@ -1,0 +1,28 @@
+[package]
+name = "concerto"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/ABostrom/lorewright"
+publish = false
+
+[lib]
+# The package itself, and a plain library for the tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The interface it was first released on, not the checkout's, so that it runs on every later 2.x.
+lorewright-plugin-kit = { git = "https://github.com/ABostrom/lorewright", tag = "v2.0.48-pre.194" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+# Makes the bundle an exporter is handed.
+lorewright-exchange = { git = "https://github.com/ABostrom/lorewright", tag = "v2.0.48-pre.194" }
+tempfile = "3"
+
+# On its own: not part of Lorewright's workspace.
+[workspace]
+
+[profile.release]
+strip = "debuginfo"

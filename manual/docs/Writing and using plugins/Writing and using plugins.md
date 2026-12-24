@@ -31,6 +31,7 @@ pages:
   - "[[csv-export]]"
   - "[[status-checks]]"
   - "[[search-by-meaning]]"
+  - "[[concerto]]"
   - "[[Plugin catalogue]]"
   - "[[Packages]]"
   - "[[Write a package]]"
@@ -67,5 +68,6 @@ either on or off.
   [[RPG world pack]], [[Code wiki]], [[Code repository]], [[Task board]], [[Tables]],
   [[System map]], [[Conversations]], [[Whiteboard]], [[Beliefs]] and [[Continuity]] (experimental).
 - Your own: [[Packages]], [[Write a package]], [[Write an exporter]], [[Plugin catalogue]], and the
-  examples: [[csv-export]], [[status-checks]], [[search-by-meaning]].
+  examples: [[csv-export]], [[status-checks]], [[search-by-meaning]],
+  [[concerto]].
 - One that comes with Lorewright: [[Write a plugin in Rust]].
