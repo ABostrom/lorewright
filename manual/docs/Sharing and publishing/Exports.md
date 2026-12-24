@@ -26,7 +26,7 @@ It never changes the vault.
 |---|---|---|
 | `json` | game engines, scripts, other apps | `lore.json`: every note with name, path, traits, fields (lists as arrays, links as names), `links` by field, and its Markdown; plus the traits in use. Sorted by name, so diffs stay small |
 | `foundry` | Foundry VTT v11 and later | `foundry/<Name>.json`, one JournalEntry per note in a folder per trait, links as `@UUID[...]`, ids fixed per name so a re-import replaces rather than duplicates; and `import.js`, a macro that creates them |
-| others | from other plugins | `lorewright export` with no format lists every format on offer, such as `csv`, or `concerto` for the Concerto game engine ([[concerto]]) |
+| others | from other plugins | `lorewright export` with no format lists every format on offer, such as `csv`, or `lore` for the whole world in one file ([[lore-file]]) |
 
 Links between exported notes stay links in the target's own form; links to notes outside the set
 become plain names. `--opt key=value` passes settings to a format.

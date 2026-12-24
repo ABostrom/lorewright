@@ -1,5 +1,5 @@
-//! A Lorewright plugin: `lorewright export concerto` writes a world as one `.lore` file, which the
-//! Concerto game engine imports as an asset it can query.
+//! A Lorewright plugin: `lorewright export lore` writes a world as one `.lore` file, for a game or any
+//! other program that wants all of it: what each link means, and what each field may hold.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -11,28 +11,28 @@ use lorewright_plugin_kit::core::{Schema, Vault};
 use lorewright_plugin_kit::plugin::{ExportCx, Exporter, Info, Kind, OutFile, Plugin, Trust};
 use serde::{Deserialize, Serialize};
 
-lorewright_plugin_kit::export!(CONCERTO);
+lorewright_plugin_kit::export!(LORE_FILE);
 
 /// The plugin, as Lorewright finds it.
-pub static CONCERTO: Concerto = Concerto;
+pub static LORE_FILE: LoreFile = LoreFile;
 
-/// Brings the `concerto` export format.
-pub struct Concerto;
+/// Brings the `lore` export format.
+pub struct LoreFile;
 
-impl Plugin for Concerto {
+impl Plugin for LoreFile {
     fn info(&self) -> Info {
         Info::new(
-            "concerto",
-            "Concerto export",
-            "Exports the world as a .lore file for the Concerto game engine",
+            "lore-file",
+            "Lore file",
+            "Exports the world as one .lore file, for games and other programs",
             Kind::Tool,
         )
     }
 
     fn exporters(&self) -> Vec<Exporter> {
         vec![Exporter::new(
-            "concerto",
-            "one .lore file for the Concerto game engine (--opt name=<file name>, or world)",
+            "lore",
+            "one .lore file for games and other programs (--opt name=<file name>, or world)",
             &export,
         )]
     }
@@ -121,7 +121,7 @@ fn export(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
         comments: cx.reader == Trust::Full,
     };
     let mut lore = Lore {
-        format: "concerto-lore",
+        format: "lorewright-lore",
         version: 1,
         audience: bundle.audience,
         schema: cx

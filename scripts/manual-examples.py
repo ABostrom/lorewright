@@ -27,7 +27,7 @@ WORLD = REPO / "crates/starter/example"
 # browser for PDFs, code to document, or this repository.
 SKIP = re.compile(
     r"^lorewright (package|publish|pull|sync|settle|status|versions|compare|restore|deleted|since|stale|pages"
-    r"|uncovered|recall|stubs|word-count|import|export csv|export concerto|types-rust|trace)\b"
+    r"|uncovered|recall|stubs|word-count|import|export csv|export lore|types-rust|trace)\b"
     r"|^lorewright export$|search-by-meaning"
     r"|--root|<[a-z-]+>|\.\.\.|one-way-link:|fix \S+=|mark-draft|\\$"
     r"|^lorewright (handouts? (?!.*(--check|--html)).+|handouts --export)"

@@ -1,15 +1,15 @@
-# Concerto export
+# Lore file
 
-Writes a world as one `.lore` file, which the [Concerto](https://github.com/GuilhermeGSousa/concerto) game
-engine imports as an asset the game can query.
+Writes a world as one `.lore` file, for a game or any other program that wants all of it: every note, which
+note each link means, and what each field may hold.
 
 ```
-lorewright package get concerto
-lorewright export concerto --out ../my-game/assets --opt name=saltreach
+lorewright package get lore-file
+lorewright export lore --out ../my-game/assets --opt name=saltreach
 ```
 
 That writes `saltreach.lore`; without `name` it is `world.lore`. `--where` and `--view` choose the notes, as
-in any export. To build it from here: `lorewright package install plugins/concerto` (needs
+in any export. To build it from here: `lorewright package install plugins/lore-file` (needs
 `rustup target add wasm32-wasip2`, once).
 
 `--audience public`, the default, leaves out what readers may not see. `--audience gm` keeps every secret,
@@ -21,7 +21,7 @@ JSON, version 1, with notes by path:
 
 | Key | Holds |
 |---|---|
-| `format`, `version` | `concerto-lore`, `1` |
+| `format`, `version` | `lorewright-lore`, `1` |
 | `audience` | `public`, `players` or `gm` |
 | `schema` | `common`, the fields every note may have, and `traits`, those of each trait in use; each with its `type` and `values` |
 | `notes` | each note's `name`, `path`, `traits`, `tags`, `fields`, `text_links` and `text` |
@@ -31,4 +31,4 @@ A field is a list of values, each a `{"text": ...}` or, for a link to a note in 
 links to.
 
 `lorewright export json` has no paths in its links and no schema, which is why this is a format of its own.
-A change that Concerto can't read raises `version` on both sides.
+A change that would break a program reading it raises `version`.

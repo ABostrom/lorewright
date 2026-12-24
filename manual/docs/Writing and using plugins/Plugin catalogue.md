@@ -16,7 +16,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 The `plugins` folder of Lorewright's own repository: optional extras, one folder each, added by pull
 request. Every build of `main` packs each one and publishes the archives and an `index.json` in the
-`latest` release: [[search-by-meaning]] and [[concerto]].
+`latest` release: [[search-by-meaning]] and [[lore-file]].
 There is no server. The app reads
 `https://github.com/ABostrom/lorewright/releases/download/latest/index.json`.
 

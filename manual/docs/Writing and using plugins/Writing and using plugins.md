@@ -31,7 +31,7 @@ pages:
   - "[[csv-export]]"
   - "[[status-checks]]"
   - "[[search-by-meaning]]"
-  - "[[concerto]]"
+  - "[[lore-file]]"
   - "[[Plugin catalogue]]"
   - "[[Packages]]"
   - "[[Write a package]]"
@@ -69,5 +69,5 @@ either on or off.
   [[System map]], [[Conversations]], [[Whiteboard]], [[Beliefs]] and [[Continuity]] (experimental).
 - Your own: [[Packages]], [[Write a package]], [[Write an exporter]], [[Plugin catalogue]], and the
   examples: [[csv-export]], [[status-checks]], [[search-by-meaning]],
-  [[concerto]].
+  [[lore-file]].
 - One that comes with Lorewright: [[Write a plugin in Rust]].

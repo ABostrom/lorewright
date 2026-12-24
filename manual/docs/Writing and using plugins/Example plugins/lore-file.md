@@ -2,21 +2,20 @@
 components: [example]
 status: done
 area: "[[Writing and using plugins]]"
-summary: A world as one file for the Concerto game engine
-plugin_id: concerto
-folder: plugins/concerto
+summary: A world as one file, for games and other programs
+plugin_id: lore-file
+folder: plugins/lore-file
 brings:
-  - exporter concerto
+  - exporter lore
 covers:
-  - plugins/concerto/**
+  - plugins/lore-file/**
 verified_at: f9d15008640bab5f19d950ab04d2827f07ecddcd
 ---
-# concerto
+# lore-file
 
 ## What it does
 
-`lorewright export concerto` writes one `.lore` file, which the
-[Concerto](https://github.com/GuilhermeGSousa/concerto) game engine imports as an asset the game can query.
+`lorewright export lore` writes one `.lore` file, for a game or any other program that wants the whole world.
 Unlike `json`, it says by path which note each link means, and has the fields of each trait with their
 values in order. `--opt name=saltreach` names the file; without it, `world.lore`.
 
@@ -27,6 +26,6 @@ An optional extra: it doesn't come with Lorewright, and is got from the [[Plugin
 ## Trying it
 
 ```
-lorewright package get concerto
-lorewright export concerto --out ../my-game/assets --opt name=saltreach
+lorewright package get lore-file
+lorewright export lore --out ../my-game/assets --opt name=saltreach
 ```

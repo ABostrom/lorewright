@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use concerto::CONCERTO;
+use lore_file::LORE_FILE;
 use lorewright_exchange::export::{Selection, bundle};
 use lorewright_plugin_kit::core::{Schema, Vault, visibility};
 use lorewright_plugin_kit::plugin::{ExportCx, Plugin, Trust};
@@ -63,16 +63,8 @@ fn export(audience: Trust, options: &[(&str, &str)]) -> (String, String) {
     let options: BTreeMap<String, String> = (options.iter())
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
-    let cx = ExportCx::new(
-        &seen,
-        Some(&schema),
-        &notes,
-        audience,
-        &bundle,
-        "concerto",
-        &options,
-    );
-    let mut files = CONCERTO.exporters()[0].call(&cx).unwrap();
+    let cx = ExportCx::new(&seen, Some(&schema), &notes, audience, &bundle, "lore", &options);
+    let mut files = LORE_FILE.exporters()[0].call(&cx).unwrap();
     assert_eq!(files.len(), 1);
     let file = files.remove(0);
     (file.path, String::from_utf8(file.contents).unwrap())
@@ -88,7 +80,7 @@ fn a_world_is_one_file_whose_links_say_which_note_they_mean() {
     let (path, text) = export(Trust::Full, &[("name", "saltreach")]);
     assert_eq!(path, "saltreach.lore");
     let file: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(file["format"], "concerto-lore");
+    assert_eq!(file["format"], "lorewright-lore");
     assert_eq!(file["version"], 1);
     assert_eq!(file["audience"], "gm");
     assert_eq!(
