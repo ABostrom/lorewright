@@ -18,7 +18,7 @@ together.
 
 | `op` | Keys |
 |---|---|
-| `new` | `traits`, `name`, `in`, `set` |
+| `new` | `traits`, `name`, `in`, `set`, `all_fields` |
 | `set` | `note` or `where`, `field`, `values` |
 | `add`, `remove` | `note` or `where`, `field`, `items` |
 | `rename` | `note`, `to`, `alias` |
@@ -26,7 +26,8 @@ together.
 | `retype` | `note` or `where`, `add`, `drop` |
 | `write` | `note`, `section` (or `whole`), `text`, `append` |
 
-`in` is the folder a new note goes in; without it, the note lands at the top of the vault.
+`in` is the folder a new note goes in; without it, the note lands at the top of the vault. A new note
+holds the fields that are `set`; with `"all_fields": true` the empty ones are written too.
 `lorewright apply --help` lists every op and its keys.
 
 ## Examples

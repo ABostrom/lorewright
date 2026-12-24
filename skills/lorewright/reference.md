@@ -441,7 +441,7 @@ Changes: notes in the vault (checked, journalled: `lorewright undo` takes it bac
 Make a note from its traits' templates
 
 ```
-lorewright new <traits> <name> [--in <folder>] [--set <field=value>] [--from <note>]
+lorewright new <traits> <name> [--in <folder>] [--set <field=value>] [--from <note>] [--all-fields]
 ```
 
 `new settlement "Ashford" --in Places --set province=Greyvale`
@@ -451,6 +451,7 @@ lorewright new <traits> <name> [--in <folder>] [--set <field=value>] [--from <no
 - `--in <folder>`: Folder under docs/. Without it (or --from), where notes of its first trait mostly live
 - `--set <field=value>`: field=value, one or more (`--set size=village province="The High Downs"`); lists split on ';' (repeatable)
 - `--from <note>`: Make it in the context of this note: a character from a house gets the house and affiliation, a settlement from a region gets the province and continent, and the folder is where that kind of note already lives nearest it
+- `--all-fields`: Write every field its traits have, the ones with no value too (`harbour: ''`)
 
 ```
 lorewright new settlement Ashford --set province=Greyvale size=village
@@ -512,7 +513,7 @@ Run many commands as one change: a JSON-lines file (or - for stdin), one object 
 lorewright apply <file>
 ```
 
-Ops and their keys ("note" or "where" picks the notes, where it makes sense): set {field, values}; add / remove {field, items}; rename {note, to, alias?}; move {folder}; new {traits, name, in?, set: {field: value}}; retype {add?, drop?}; write {section?, text, append?, whole?}.
+Ops and their keys ("note" or "where" picks the notes, where it makes sense): set {field, values}; add / remove {field, items}; rename {note, to, alias?}; move {folder}; new {traits, name, in?, set: {field: value}, all_fields?}; retype {add?, drop?}; write {section?, text, append?, whole?}.
 
 - `<file>`: The JSON-lines file, or `-` for stdin
 

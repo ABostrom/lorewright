@@ -20,6 +20,9 @@ trait's fields the template leaves out, then the trait's `body` sections as head
 ## Details
 
 - No template is needed: without one, a new note gets the trait's fields and sections.
-- A new note's values start empty: `''` for a value, `[]` for a list, `stub` for `status`, today
+- [[lorewright new]] writes the fields that were given a value, and leaves out the empty ones its traits
+  define unless you add `--all-fields`. A key only the template has stays. [[Details]] shows every field
+  either way.
+- Made in the app, a new note's values start empty: `''` for a value, `[]` for a list, `stub` for `status`, today
   for `created` and `updated`. A template's own default values are not copied.
 - In an app that merges properties, inserting a second trait's template into a note adds its fields; then check `components:` lists both.
