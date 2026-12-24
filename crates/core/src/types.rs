@@ -32,10 +32,54 @@ pub struct Field {
     pub place: bool,
 }
 
+/// `{ inverse = "region.settlements" }`, or a list where the field links to notes of several kinds:
+/// `{ inverse = ["region.rulings", "town.rulings"] }`.
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(from = "RelationText")]
 pub struct Relation {
     /// `component.field` on the other side, e.g. `region.settlements`.
     pub inverse: String,
+    /// The rest of a list of them. Apart from the first, as plugins built before there were lists are
+    /// sent the schema too and expect one name there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
+}
+
+impl Relation {
+    /// The trait and the field of each other side.
+    pub fn inverses(&self) -> impl Iterator<Item = (&str, &str)> {
+        let all = std::iter::once(&self.inverse).chain(&self.also);
+        all.filter_map(|i| i.split_once('.'))
+    }
+}
+
+/// A relation as it may be written, in a `.types` file or in what [`Relation`] is sent as.
+#[derive(Deserialize)]
+struct RelationText {
+    inverse: OneOrMore,
+    #[serde(default)]
+    also: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum OneOrMore {
+    One(String),
+    More(Vec<String>),
+}
+
+impl From<RelationText> for Relation {
+    fn from(text: RelationText) -> Self {
+        let mut all = match text.inverse {
+            OneOrMore::One(one) => vec![one],
+            OneOrMore::More(more) => more,
+        }
+        .into_iter();
+        Relation {
+            inverse: all.next().unwrap_or_default(),
+            also: all.chain(text.also).collect(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -322,7 +366,7 @@ impl Schema {
         let mut out = Vec::new();
         for t in self.traits.values() {
             for (field, r) in &t.relations {
-                if let Some((parent, parent_field)) = r.inverse.split_once('.') {
+                for (parent, parent_field) in r.inverses() {
                     out.push(TwoWay {
                         child: t.name.clone(),
                         child_field: field.clone(),
@@ -339,6 +383,8 @@ impl Schema {
     /// parent doesn't list them, then the parents' lists naming a child that doesn't link back.
     pub fn one_sided(&self, vault: &crate::Vault) -> Vec<OneSided> {
         let mut out = Vec::new();
+        // A note of two kinds can be reached by two relations over the same fields.
+        let mut seen = BTreeSet::new();
         for r in self.two_way() {
             let child = (&r.child, &r.child_field);
             let parent = (&r.parent, &r.parent_field);
@@ -349,7 +395,10 @@ impl Schema {
                         continue;
                     }
                     for to in vault.linked(note, field) {
-                        if vault.notes[to].traits.contains(there) && !vault.linked(to, back).contains(&note) {
+                        if vault.notes[to].traits.contains(there)
+                            && !vault.linked(to, back).contains(&note)
+                            && seen.insert((note, field.clone(), to, back.clone()))
+                        {
                             out.push(OneSided {
                                 note,
                                 field: field.clone(),
@@ -400,6 +449,29 @@ mod tests {
             })
         );
         assert_eq!(s.traits["c"].colour, None);
+    }
+
+    #[test]
+    fn a_relation_may_have_several_inverses() {
+        let s = Schema::from_texts([
+            "name = \"ruling\"\n[relations]\naffects = { inverse = [\"town.rulings\", \"region.laws\"] }\nby = { inverse = \"person.made\" }\n",
+        ])
+        .unwrap();
+        let sides = |s: &Schema| -> Vec<String> {
+            let all = s.two_way().into_iter();
+            all.map(|r| format!("{}={}.{}", r.child_field, r.parent, r.parent_field))
+                .collect()
+        };
+        assert_eq!(
+            sides(&s),
+            ["affects=town.rulings", "affects=region.laws", "by=person.made"]
+        );
+        // As plugins are sent it: one name where there always was one.
+        let sent = serde_json::to_value(&s).unwrap();
+        let relations = &sent["traits"]["ruling"]["relations"];
+        assert_eq!(relations["affects"]["inverse"], "town.rulings");
+        assert_eq!(relations["by"], serde_json::json!({ "inverse": "person.made" }));
+        assert_eq!(sides(&serde_json::from_value(sent).unwrap()), sides(&s));
     }
 
     #[test]

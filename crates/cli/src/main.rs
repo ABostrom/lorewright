@@ -292,6 +292,9 @@ enum Cmd {
         /// folder is where that kind of note already lives nearest it.
         #[arg(long, value_name = "note")]
         from: Option<String>,
+        /// Write every field its traits have, the ones with no value too (`harbour: ''`).
+        #[arg(long)]
+        all_fields: bool,
     },
     /// Write a note's text: one section (`--section Description`, sub-sections included), or the
     /// whole body with --whole. The text is the last argument, or stdin when it is `-` or left out.
@@ -337,8 +340,8 @@ enum Cmd {
     ///
     /// Ops and their keys ("note" or "where" picks the notes, where it makes sense):
     /// set {field, values}; add / remove {field, items}; rename {note, to, alias?};
-    /// move {folder}; new {traits, name, in?, set: {field: value}}; retype {add?, drop?};
-    /// write {section?, text, append?, whole?}.
+    /// move {folder}; new {traits, name, in?, set: {field: value}, all_fields?};
+    /// retype {add?, drop?}; write {section?, text, append?, whole?}.
     #[command(
         after_help = "Examples:\n  lorewright apply plan.jsonl --dry-run\n  lorewright apply - < plan.jsonl"
     )]
@@ -1003,6 +1006,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
             folder,
             sets,
             from,
+            all_fields,
         } => change(&cx, &format!("new {name}"), |ops| {
             let fields = parse_sets(&sets)?;
             let traits: Vec<String> = traits
@@ -1020,8 +1024,12 @@ fn run(cli: Cli) -> Res<ExitCode> {
                     eprintln!("in {folder}, where most {first} notes live (--in or --from to choose)");
                 }
             }
-            ops.create_from(&traits, &name, &folder, fields, from.as_deref())
-                .map(|_| ())
+            let given: Vec<String> = fields.iter().map(|(field, _)| field.clone()).collect();
+            let note = ops.create_from(&traits, &name, &folder, fields, from.as_deref())?;
+            if !all_fields {
+                ops.drop_unset(&note, &given.iter().map(String::as_str).collect::<Vec<_>>())?;
+            }
+            Ok(())
         }),
         Cmd::Write {
             note,
@@ -1484,13 +1492,18 @@ fn cmd_apply(cx: &Ctx, file: &str) -> Res<ExitCode> {
                             fields.push((k.clone(), vals));
                         }
                     }
-                    ops.create(
-                        &st.list("traits"),
-                        &st.s("name").map_err(at)?,
-                        &st.opt("in").unwrap_or_default(),
-                        &fields,
-                    )
-                    .map_err(at)?;
+                    let note = ops
+                        .create(
+                            &st.list("traits"),
+                            &st.s("name").map_err(at)?,
+                            &st.opt("in").unwrap_or_default(),
+                            &fields,
+                        )
+                        .map_err(at)?;
+                    if !matches!(st.fields.get("all_fields"), Some(Json::Bool(true))) {
+                        let given: Vec<&str> = fields.iter().map(|(field, _)| field.as_str()).collect();
+                        ops.drop_unset(&note, &given).map_err(at)?;
+                    }
                 }
                 "write" => {
                     let mode = if matches!(st.fields.get("append"), Some(Json::Bool(true))) {

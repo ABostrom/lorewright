@@ -30,6 +30,16 @@ province = { inverse = "region.settlements" }
 continent = { inverse = "continent.cities" }
 ```
 
+A field that links to notes of several kinds names the other side of each:
+
+```toml
+# .types/ruling.toml
+[fields]
+affects = { type = "list<link>", to = ["settlement", "region"] }
+[relations]
+affects = { inverse = ["settlement.rulings", "region.rulings"] }
+```
+
 - **Setting** the child's field adds it to the new parent's list and takes it out of the old one's,
   in the same change: in [[Details]], with `lorewright set`, from a generator, anywhere.
 - **Renaming** either side rewrites both.

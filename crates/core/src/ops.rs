@@ -563,12 +563,15 @@ impl<'a> Ops<'a> {
                 for old in current {
                     if let Ok(orel) = self.resolve(&old) {
                         let onote = self.note(&orel)?;
-                        if let Some(t) =
-                            fm::remove_item(&self.text(&orel)?, field, &format!("[[{}]]", tnote.stem))
-                        {
-                            self.put(&orel, t)?;
-                            self.log
-                                .push(format!("  - {}.{field} -= {}", onote.stem, tnote.stem));
+                        // The old parent may be of another kind, whose list has another name.
+                        for list in self.inverses(&tnote, &inv, &onote) {
+                            let gone =
+                                fm::remove_item(&self.text(&orel)?, &list, &format!("[[{}]]", tnote.stem));
+                            if let Some(t) = gone {
+                                self.put(&orel, t)?;
+                                self.log
+                                    .push(format!("  - {}.{list} -= {}", onote.stem, tnote.stem));
+                            }
                         }
                     }
                 }
@@ -1206,6 +1209,23 @@ impl<'a> Ops<'a> {
         Ok(rel)
     }
 
+    /// Take out the fields a new note came with and nobody gave a value, but for `keep`. Only those its
+    /// traits define go: they can be filled in later all the same. One only its template has stays.
+    pub fn drop_unset(&mut self, name: &str, keep: &[&str]) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        let note = self.note(&rel)?;
+        let mut text = self.text(&rel)?;
+        for (field, value) in &note.meta {
+            let known = self
+                .schema
+                .is_some_and(|s| s.field_or_common(&note.traits, field).is_some());
+            if known && list_items(value).iter().all(String::is_empty) && !keep.contains(&field.as_str()) {
+                text = fm::unset(&text, field);
+            }
+        }
+        self.put(&rel, text)
+    }
+
     /// Replace a note's body (everything after the frontmatter); the frontmatter stays as it is.
     pub fn set_body(&mut self, name: &str, body: &str) -> Result<(), String> {
         let rel = self.resolve(name)?;
@@ -1803,6 +1823,92 @@ mod tests {
         let vault = Vault::open(&root).unwrap();
         let after = crate::check(&vault, &schema);
         assert_eq!(after.get("one-way link"), errors_before.get("one-way link"));
+    }
+
+    #[test]
+    fn a_link_to_notes_of_two_kinds_is_kept_in_step_on_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let put = |rel: &str, text: &str| {
+            let p = dir.path().join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        put(
+            ".types/town.toml",
+            "name = \"town\"\n[fields]\nrulings = { type = \"list<link>\" }\n",
+        );
+        put(
+            ".types/region.toml",
+            "name = \"region\"\n[fields]\nlaws = { type = \"list<link>\" }\n",
+        );
+        put(
+            ".types/ruling.toml",
+            "name = \"ruling\"\n[fields]\naffects = { type = \"list<link>\", to = [\"town\", \"region\"] }\nseat = { type = \"link\" }\n\
+             [relations]\naffects = { inverse = [\"town.rulings\", \"region.laws\"] }\n",
+        );
+        put("docs/Millford.md", "---\ncomponents: [town]\n---\n");
+        put("docs/Greyvale.md", "---\ncomponents: [region]\n---\n");
+        put("docs/Toll.md", "---\ncomponents: [ruling]\n---\n");
+        let schema = Schema::load(&dir.path().join(".types")).unwrap();
+        let change = |edit: &dyn Fn(&mut Ops)| {
+            let vault = Vault::open(dir.path()).unwrap();
+            let mut ops = Ops::new(&vault, Some(&schema), "test");
+            edit(&mut ops);
+            ops.plan().commit(Gate::Block, None).unwrap();
+            let vault = Vault::open(dir.path()).unwrap();
+            assert!(schema.one_sided(&vault).is_empty());
+            ["Millford", "Greyvale", "Toll"].map(|n| read(dir.path(), &format!("{n}.md")))
+        };
+        let [town, region, _] = change(&|o| o.set("Toll", "affects", &["Millford", "Greyvale"]).unwrap());
+        assert!(town.contains("rulings:\n  - \"[[Toll]]\""), "{town}");
+        assert!(region.contains("laws:\n  - \"[[Toll]]\""), "{region}");
+        // From the other side, and back.
+        let [_, _, toll] = change(&|o| o.remove("Greyvale", "laws", &["Toll".into()]).unwrap());
+        assert!(
+            toll.contains("[[Millford]]") && !toll.contains("[[Greyvale]]"),
+            "{toll}"
+        );
+        put("docs/Millford.md", "---\ncomponents: [town]\n---\n");
+        assert_eq!(schema.one_sided(&Vault::open(dir.path()).unwrap()).len(), 1);
+    }
+
+    #[test]
+    fn a_child_leaves_an_old_parent_of_another_kind() {
+        let dir = tempfile::tempdir().unwrap();
+        let put = |rel: &str, text: &str| {
+            let p = dir.path().join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        put(
+            ".types/town.toml",
+            "name = \"town\"\n[fields]\ninns = { type = \"list<link>\" }\n",
+        );
+        put(
+            ".types/region.toml",
+            "name = \"region\"\n[fields]\nhouses = { type = \"list<link>\" }\n",
+        );
+        put(
+            ".types/inn.toml",
+            "name = \"inn\"\n[fields]\nwhere = { type = \"link\" }\n[relations]\nwhere = { inverse = [\"town.inns\", \"region.houses\"] }\n",
+        );
+        put(
+            "docs/Millford.md",
+            "---\ncomponents: [town]\ninns:\n  - \"[[Swan]]\"\n---\n",
+        );
+        put("docs/Greyvale.md", "---\ncomponents: [region]\n---\n");
+        put(
+            "docs/Swan.md",
+            "---\ncomponents: [inn]\nwhere: \"[[Millford]]\"\n---\n",
+        );
+        let vault = Vault::open(dir.path()).unwrap();
+        let schema = Schema::load(&dir.path().join(".types")).unwrap();
+        let mut ops = Ops::new(&vault, Some(&schema), "test");
+        ops.add("Greyvale", "houses", &["Swan".into()]).unwrap();
+        ops.plan().commit(Gate::Block, None).unwrap();
+        assert!(read(dir.path(), "Swan.md").contains("where: \"[[Greyvale]]\""));
+        let town = read(dir.path(), "Millford.md");
+        assert!(!town.contains("[[Swan]]"), "{town}");
     }
 
     #[test]

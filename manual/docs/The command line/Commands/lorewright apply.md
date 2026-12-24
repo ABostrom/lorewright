@@ -22,7 +22,7 @@ Run many commands as one change: a JSON-lines file (or - for stdin), one object 
 |---|---|
 | `<file>` | The JSON-lines file, or `-` for stdin |
 
-Ops and their keys ("note" or "where" picks the notes, where it makes sense): set {field, values}; add / remove {field, items}; rename {note, to, alias?}; move {folder}; new {traits, name, in?, set: {field: value}}; retype {add?, drop?}; write {section?, text, append?, whole?}.
+Ops and their keys ("note" or "where" picks the notes, where it makes sense): set {field, values}; add / remove {field, items}; rename {note, to, alias?}; move {folder}; new {traits, name, in?, set: {field: value}, all_fields?}; retype {add?, drop?}; write {section?, text, append?, whole?}.
 
 *It changes the vault.*
 %% help: end %%

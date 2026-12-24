@@ -484,3 +484,32 @@ fn set_without_a_value_changes_nothing() {
         ["Stoke"]
     );
 }
+
+#[test]
+fn a_new_note_holds_the_fields_it_was_given() {
+    let v = Vault::new();
+    let text = |name: &str| std::fs::read_to_string(v.0.path().join("docs").join(name)).unwrap();
+    v.says(&["new", "settlement", "Weir", "--set", "size=town", "people="]);
+    let weir = text("Weir.md");
+    assert!(
+        weir.contains("size: town") && weir.contains("people: ''"),
+        "{weir}"
+    );
+    assert!(!weir.contains("region"), "{weir}");
+    v.says(&["new", "settlement", "Ford", "--all-fields", "--set", "size=town"]);
+    let ford = text("Ford.md");
+    assert!(
+        ford.contains("people: ''") && ford.contains("region: ''"),
+        "{ford}"
+    );
+    v.put("plan.jsonl", "{\"op\":\"new\",\"traits\":[\"settlement\"],\"name\":\"Holt\",\"set\":{\"people\":\"9\"}}\n{\"op\":\"new\",\"traits\":[\"region\"],\"name\":\"Fen\",\"all_fields\":true}\n");
+    v.says(&["apply", v.0.path().join("plan.jsonl").to_str().unwrap()]);
+    assert_eq!(
+        text("Holt.md"),
+        "---\ncomponents: [settlement]\npeople: 9\n---\n# Holt\n"
+    );
+    assert!(text("Fen.md").contains("ruler: ''"));
+    // A field left out is set like any other.
+    v.says(&["set", "Holt", "region", "Greyvale"]);
+    assert_eq!(v.lines(&["query", "region == [[Greyvale]]", "--names"]).len(), 3);
+}
