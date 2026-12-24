@@ -22,14 +22,31 @@ fn root() -> tempfile::TempDir {
         ".types/landmark.toml",
         "name = \"landmark\"\nplace = true\n[fields]\ninside = { type = \"link\", to = [\"region\"], place = true }\n",
     );
+    put(
+        ".types/character.toml",
+        "name = \"character\"\n[fields]\nlocation = { type = \"link\", to = [\"region\"], place = true }\n",
+    );
     put("docs/Vale.md", "---\ncomponents: [region]\n---\n");
     put(
         ".lorewright/generators/inn.toml",
-        "makes = [\"landmark\"]\ndescription = \"An inn\"\n[from.region]\ninside = \"it\"\n[fields]\ninside = \"{here.region}\"\nname = { names = \"inns\" }\n",
+        "makes = [\"landmark\"]\ndescription = \"An inn\"\n[from.region]\ninside = \"it\"\n[fields]\ninside = { copy = \"here.region\" }\nname = { names = \"inns\" }\n",
     );
     put(
         ".lorewright/names/inns.toml",
         "[parts]\na = [\"Old Oak\"]\n[patterns]\nlandmark = [\"{a}\"]\nplace = [\"{a}\"]\n",
+    );
+    put(
+        ".lorewright/generators/keeper.toml",
+        "makes = [\"character\"]\ndescription = \"An innkeeper\"\n[fields]\nlocation = { copy = \"here.region\" }\nname = { names = \"keepers\" }\n",
+    );
+    put(
+        ".lorewright/names/keepers.toml",
+        "[parts]\na = [\"Odo Fenn\"]\n[patterns]\nperson = [\"{a}\"]\n",
+    );
+    // Somebody first, then the place they keep.
+    put(
+        ".lorewright/pipelines/keeper-and-inn.toml",
+        "description = \"An innkeeper and an inn\"\n[[stage]]\nid = \"keeper\"\ngenerator = \"keeper\"\n[[stage]]\nid = \"inn\"\ngenerator = \"inn\"\nfrom = \"start\"\n",
     );
     put(
         "maps/world.json",
@@ -43,8 +60,9 @@ fn root() -> tempfile::TempDir {
     dir
 }
 
-/// Run "inn" with this map plugin on and stage it: what was placed, and both maps' files as they would be.
+/// Run `run` with this map plugin on and stage it: what was placed, and both maps' files as they would be.
 fn made(
+    run: &str,
     map: Option<&'static dyn Plugin>,
     from: Option<&str>,
     at: Option<[f64; 2]>,
@@ -57,9 +75,9 @@ fn made(
     let mut on = Settings::default();
     all.iter().for_each(|p| on.set(&p.info(), true));
     Plugins::new(all).installed(&on, None).with(|| {
-        let mut ops = Ops::new(&vault, Some(&schema), "inn");
+        let mut ops = Ops::new(&vault, Some(&schema), run);
         let req = Request {
-            run: "inn".into(),
+            run: run.into(),
             from: from.map(String::from),
             at,
             seed: 1,
@@ -78,7 +96,7 @@ const MAPS: [&dyn Plugin; 2] = [&lorewright_map::MAP, &lorewright_map_ink::INK];
 #[test]
 fn a_run_at_a_point_knows_the_land_and_goes_there_on_the_world_map() {
     for map in MAPS {
-        let (placed, files) = made(Some(map), None, Some([0.3, 0.4])).unwrap();
+        let (placed, files) = made("inn", Some(map), None, Some([0.3, 0.4])).unwrap();
         assert_eq!(placed, ["Old Oak"], "{}", map.info().id);
         let world: serde_json::Value = serde_json::from_str(&files[0]).unwrap();
         assert_eq!(world["features"]["Old Oak"]["at"], serde_json::json!([0.3, 0.4]));
@@ -86,10 +104,24 @@ fn a_run_at_a_point_knows_the_land_and_goes_there_on_the_world_map() {
 }
 
 #[test]
+fn only_a_place_made_at_a_point_is_pinned() {
+    for map in MAPS {
+        let (placed, files) = made("keeper", Some(map), None, Some([0.3, 0.4])).unwrap();
+        assert!(placed.is_empty(), "{}: {placed:?}", map.info().id);
+        assert!(files.iter().all(|f| !f.contains("Odo Fenn")));
+
+        // A place made beside them still goes on the map of the region it sits in.
+        let (placed, files) = made("keeper-and-inn", Some(map), None, Some([0.3, 0.4])).unwrap();
+        assert_eq!(placed, ["Old Oak (Vale)"], "{}", map.info().id);
+        assert!(files.iter().all(|f| !f.contains("Odo Fenn")));
+    }
+}
+
+#[test]
 fn a_place_made_inside_another_goes_on_that_ones_own_map() {
     let mut told = Vec::new();
     for map in MAPS {
-        let (placed, files) = made(Some(map), Some("Vale"), None).unwrap();
+        let (placed, files) = made("inn", Some(map), Some("Vale"), None).unwrap();
         assert_eq!(placed, ["Old Oak (Vale)"], "{}", map.info().id);
         assert!(!files[0].contains("Old Oak") && files[1].contains("Old Oak"));
         told.push(files);
@@ -99,8 +131,8 @@ fn a_place_made_inside_another_goes_on_that_ones_own_map() {
 
 #[test]
 fn without_a_map_plugin_only_a_run_at_a_point_is_refused() {
-    let (placed, _) = made(None, Some("Vale"), None).unwrap();
+    let (placed, _) = made("inn", None, Some("Vale"), None).unwrap();
     assert!(placed.is_empty());
-    let why = made(None, None, Some([0.3, 0.4])).unwrap_err();
+    let why = made("inn", None, None, Some([0.3, 0.4])).unwrap_err();
     assert!(why.contains("map"), "{why}");
 }

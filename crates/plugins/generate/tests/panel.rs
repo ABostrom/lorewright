@@ -323,6 +323,17 @@ fn at_a_point() {
     assert!(map.unwrap().after.as_deref().unwrap().contains(&made[0]));
     p.done("lock", Ok("Written"));
     assert!(p.shows(&format!("Written. On the map: {}", made[0])));
+
+    // Somebody made at the point is written, and gets no pin.
+    p.click("run:gen:villager");
+    p.asked();
+    p.click("lock");
+    let Some(Request::Change { change, .. }) = p.asked().pop() else {
+        panic!("no change: {:?}", p.words())
+    };
+    assert!(change.edits.iter().all(|e| !e.rel.contains("maps/")));
+    p.done("lock", Ok("Written"));
+    assert!(p.shows("Written") && !p.shows("On the map:"));
 }
 
 #[test]
