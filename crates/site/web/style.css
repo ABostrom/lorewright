@@ -61,6 +61,16 @@ mark { background: rgb(255 208 0 / 40%); color: inherit; border-radius: 2px; }
 .footnotes p { display: inline; margin: 0; }
 .footnote-back { margin-left: 5px; }
 .callout-title { font-weight: 600; cursor: default; }
+.callout-card { background: var(--panel); border-left: 1px solid var(--line); }
+.callout-card > div.callout-title { display: flex; justify-content: space-between; gap: 12px; }
+.callout-mark { font-weight: 400; font-size: 14px; color: var(--muted); white-space: nowrap; }
+summary .callout-mark { float: right; }
+.callout-mark .apart { display: none; }
+.callout-mark::before { content: ""; display: inline-block; box-sizing: border-box; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: currentColor; }
+.dot-danger::before { background: #DB695D; } .dot-warning::before { background: #D4A017; } .dot-success::before { background: #4F9A5A; }
+.dot-muted::before { background: none; border: 1px solid currentColor; }
+.callout-rows { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 10px 0 2px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 14px; }
+.callout-rows dt { color: var(--muted); } .callout-rows dd { margin: 0; }
 .callout-warning, .callout-danger { border-left-color: #e0786a; }
 .callout-quote { border-left-color: var(--accent); }
 .fields { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 14px; }
@@ -198,6 +208,7 @@ body.hide-left #left, body.hide-right #right { display: none; }
 
 /* ---------- claims (GM site) ---------- */
 .claim { margin: 4px 0 10px; font-size: 13px; }
+.claim .callout-mark, .claim .callout-rows { font-size: 13px; }
 .side .claim a { display: inline; padding: 0; }
 
 /* ---------- link previews (mouse only) ---------- */

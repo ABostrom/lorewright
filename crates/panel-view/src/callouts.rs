@@ -9,6 +9,7 @@ use gpui_kit::component::text::{MarkdownExtensions, MarkdownNode, TextView, mark
 use gpui_kit::component::{ActiveTheme as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use lorewright_core::render::{self, Fact};
 use lorewright_core::visibility::unquote;
 use regex::Regex;
 
@@ -29,6 +30,12 @@ pub struct Callout {
     pub open: Option<bool>,
     /// What [`Folds`] knows it by.
     pub key: String,
+    /// Drawn as a plain card.
+    pub card: bool,
+    /// The words beside its title, and the colour of their dot.
+    pub mark: Option<(String, String)>,
+    /// What goes under its text, as Markdown after a label.
+    pub rows: Vec<(String, String)>,
 }
 
 /// The callouts of a note the reader has folded or opened by hand.
@@ -47,6 +54,9 @@ impl Folds {
 /// A paragraph of only this is drawn as nothing. The text view leaves out a box with nothing in it,
 /// and one that is folded, or only a title, still has its title to show.
 const NOTHING: &str = "lorewright-nothing";
+
+/// A paragraph of this and a callout's number is drawn as its rows.
+const ROWS: &str = "lorewright-rows-";
 
 /// What the text view knows the box of callout `i` by.
 fn name(i: usize) -> String {
@@ -87,7 +97,18 @@ pub(crate) fn split(md: &str, folds: &Folds) -> (String, Vec<Callout>) {
             .then(|| MARKER.captures(inner))
             .flatten();
         let Some(c) = found else {
-            out.push(line.to_string());
+            // Only a callout that is a box has facts, and it is the last one met.
+            match (render::fact(inner), boxes.len()) {
+                (Some(Fact::Row { label, value }), n) if n > 0 => {
+                    let b: &mut Callout = &mut boxes[n - 1];
+                    if b.rows.is_empty() {
+                        out.extend([">".to_string(), format!("> {ROWS}{}", n - 1), ">".to_string()]);
+                    }
+                    b.rows.push((label.to_string(), value.to_string()));
+                }
+                (Some(_), _) => {}
+                (None, _) => out.push(line.to_string()),
+            }
             continue;
         };
         let kind = c[1].trim().to_lowercase();
@@ -111,15 +132,23 @@ pub(crate) fn split(md: &str, folds: &Folds) -> (String, Vec<Callout>) {
                 t => t.to_string(),
             };
             let mut within = lines[i..].iter().map(|l| unquote(l)).take_while(|(d, _)| *d > 0);
-            let empty = |l: &str| l.trim().is_empty() || lorewright_core::footnotes::is_written(l);
+            let mark = |l: &str| matches!(render::fact(l), Some(Fact::Mark { .. }));
+            let empty = |l: &str| l.trim().is_empty() || mark(l) || lorewright_core::footnotes::is_written(l);
             if open == Some(false) || within.all(|(_, l)| empty(l)) {
                 out.extend([">".to_string(), format!("> {NOTHING}"), ">".to_string()]);
             }
+            let mark = match lines.get(i).and_then(|l| render::fact(unquote(l).1)) {
+                Some(Fact::Mark { words, colour, .. }) => Some((words.to_string(), colour.to_string())),
+                _ => None,
+            };
             boxes.push(Callout {
+                card: render::card(&kind).is_some(),
                 kind,
                 title,
                 open,
                 key,
+                mark,
+                rows: Vec::new(),
             });
         } else {
             let quotes = &line[..line.len() - inner.len()];
@@ -245,6 +274,18 @@ pub fn dress(view: TextView, callouts: &[Callout], how: Dress) -> TextView {
                 div().w_full().py_1().children(panel)
             });
     }
+    if callouts.iter().any(|c| !c.rows.is_empty()) {
+        let (all, how) = (callouts.to_vec(), how.clone());
+        boxes = boxes
+            .block_parser(|node, cx| {
+                let i: usize = cx.node_source(node)?.strip_prefix(ROWS)?.parse().ok()?;
+                Some(MarkdownNode::new(ROWS, i))
+            })
+            .block_renderer(ROWS, move |node, _, cx| {
+                let i = node.data::<usize>().copied().unwrap_or(usize::MAX);
+                all.get(i).map_or_else(div, |c| draw_rows(i, c, &how, cx))
+            });
+    }
     for (i, c) in callouts.iter().enumerate() {
         let (c, how) = (c.clone(), how.clone());
         boxes = boxes.block_surface(name(i), move |_, cx| draw(i, &c, &how, cx));
@@ -255,21 +296,48 @@ pub fn dress(view: TextView, callouts: &[Callout], how: Dress) -> TextView {
 /// A callout's box and title; the text view puts the rest of it below.
 fn draw(i: usize, c: &Callout, how: &Dress, cx: &App) -> Div {
     let look = look(&c.kind, how.other, cx);
+    let theme = cx.theme();
     let title = TextView::markdown(("callout-title", i), c.title.clone())
         .markdown_extensions(crate::maths::with_maths(MarkdownExtensions::default()));
     let head = h_flex()
         .id(("callout", i))
         .items_start()
         .gap_2()
-        .text_color(look.colour)
         .font_weight(FontWeight::SEMIBOLD)
+        .when(!c.card, |d| {
+            d.text_color(look.colour).child(
+                div()
+                    .flex_shrink_0()
+                    .pt(rems(0.25))
+                    .child(crate::look::icon(look.icon).size(rems(1.))),
+            )
+        })
         .child(
             div()
-                .flex_shrink_0()
-                .pt(rems(0.25))
-                .child(crate::look::icon(look.icon).size(rems(1.))),
+                .min_w_0()
+                .when(c.card, |d| d.flex_1())
+                .child((how.title)(title)),
         )
-        .child(div().min_w_0().child((how.title)(title)))
+        .when_some(c.mark.as_ref(), |d, (words, colour)| {
+            let hue = crate::look::plain_colour(colour, cx).unwrap_or(theme.muted_foreground);
+            // A ring for what is left open.
+            let dot = div().size(rems(0.5)).rounded_full();
+            let dot = match colour.as_str() {
+                "muted" => dot.border_1().border_color(hue),
+                _ => dot.bg(hue),
+            };
+            d.child(
+                h_flex()
+                    .flex_shrink_0()
+                    .gap_1p5()
+                    .pt(rems(0.125))
+                    .text_sm()
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(theme.muted_foreground)
+                    .child(dot)
+                    .child(words.clone()),
+            )
+        })
         .when_some(c.open, |d, open| {
             let arrow = if open { "chevron-down" } else { "chevron-right" };
             let (turn, key) = (how.turn.clone(), c.key.clone());
@@ -285,14 +353,48 @@ fn draw(i: usize, c: &Callout, how: &Dress, cx: &App) -> Div {
     div()
         .px_3()
         .py_2()
-        .rounded(cx.theme().radius)
-        .border_l_4()
-        .border_color(look.colour)
-        .bg(look.colour.opacity(0.1))
+        .rounded(theme.radius)
+        .map(|d| match c.card {
+            true => d.border_1().border_color(theme.border).bg(theme.group_box),
+            false => d
+                .border_l_4()
+                .border_color(look.colour)
+                .bg(look.colour.opacity(0.1)),
+        })
         .flex()
         .flex_col()
         .when(c.open != Some(false), |d| d.gap_1())
         .child(head)
+}
+
+/// What a card says under its text: a label, then the names or words of each row.
+fn draw_rows(i: usize, c: &Callout, how: &Dress, cx: &App) -> Div {
+    let theme = cx.theme();
+    let row = |(n, (label, value)): (usize, &(String, String))| {
+        let value = TextView::markdown(SharedString::from(format!("callout-row-{i}-{n}")), value.clone())
+            .markdown_extensions(crate::maths::with_maths(MarkdownExtensions::default()));
+        h_flex()
+            .items_start()
+            .gap_3()
+            .child(
+                div()
+                    .w(rems(7.5))
+                    .flex_shrink_0()
+                    .text_color(theme.muted_foreground)
+                    .child(label.clone()),
+            )
+            .child(div().flex_1().min_w_0().child((how.title)(value)))
+    };
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .pt_2()
+        .border_t_1()
+        .border_color(theme.border)
+        .text_sm()
+        .children(c.rows.iter().enumerate().map(row))
 }
 
 #[cfg(test)]
@@ -357,6 +459,30 @@ mod tests {
             "> [!lorewright-0]\n> > [▸](lorewright-fold:tip|B|0) **Tip: B**\n> > \n> kept"
         );
         assert_eq!(text("- x\n  > [!tip]\n  > y"), "- x\n  > **Tip**\n  > y");
+    }
+
+    #[test]
+    fn a_card_has_its_mark_and_rows() {
+        let look = render::Card::new("truth", &[("false", "False", "danger")]);
+        let mut now = lorewright_core::snapshot::Snapshot::default();
+        now.cards.push(("claim", look));
+        let shown = |md: &str, folds: &Folds| {
+            lorewright_core::snapshot::with(now.clone().settled(), || split(&render::cards(md), folds))
+        };
+        let md = "> [!claim]- Rot\n> truth:: false\n> told_by:: [[Edda]]\n> They say so.\n\nAfter";
+        let (text, boxes) = shown(md, &Folds::default());
+        let c = &boxes[0];
+        assert!(c.card && c.mark == Some(("False".into(), "danger".into())));
+        // Folded, only the title and its mark are left.
+        assert!(c.rows.is_empty() && text.contains(NOTHING) && !text.contains("They"));
+        let mut folds = Folds::default();
+        folds.turn(&c.key);
+        let (text, boxes) = shown(md, &folds);
+        assert_eq!(boxes[0].rows, [("Told by".to_string(), "[[Edda]]".to_string())]);
+        assert_eq!(
+            text,
+            "> [!lorewright-0]\n> They say so.\n>\n> lorewright-rows-0\n>\n\nAfter"
+        );
     }
 
     #[test]

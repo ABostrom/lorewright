@@ -10,8 +10,9 @@ use lorewright_parts::{
 use serde::{Deserialize, Serialize};
 
 use crate::grid::{self, Cell, Grid, Kind, Part, Person};
+use crate::look;
 use crate::model::{Case, Holder, Knowledge, Truth};
-use crate::panel::{case_colour, holder_key, truth_colour};
+use crate::panel::holder_key;
 use crate::render::{ACCOUNT_KEYS, telling};
 use crate::stance::{self, Hold};
 use lorewright_core::Vault;
@@ -89,53 +90,41 @@ fn small(t: impl Into<String>) -> Node {
     text(t).small()
 }
 
-/// A claim's marks: secret, and its truth.
-fn marks(g: &Grid, ci: usize) -> Vec<Node> {
-    let c = &g.k.claims[ci];
-    let truth = badge(match c.truth {
-        Truth::Partly => "partly true",
-        t => t.word(),
-    });
-    let secret = c.secret().then(|| badge("secret"));
-    let truth = truth.when(c.truth != Truth::Open, |b| b.colour(truth_colour(c.truth)));
-    secret.into_iter().chain([truth]).collect()
-}
-
-/// Red for a lie, amber for a false belief, green for the truth, as in the Claims panel.
-fn hue(cell: &Cell) -> &'static str {
-    match cell.case {
-        _ if cell.mixed => "danger",
-        // The accent is too near the red of a lie when the two stand in one row.
-        Case::Doubted => "text",
-        case => case_colour(case),
-    }
+/// What a cell says, with a dot when it is a lie or a false belief.
+fn holds(cell: &Cell, truth: Truth) -> Node {
+    look::stance(small(cell.word(truth)), cell.case, cell.mixed)
 }
 
 /// Beside the grid while nothing is chosen, so that choosing a cell doesn't push it out of sight.
 fn legend() -> Node {
     let line = |word: Node, means: &str| row([word.width(76.), small(means).muted().grow()]);
-    let says = |word: &str, colour: &str| small(word).colour(colour);
+    let says = |word: &str, case| look::stance(small(word), case, false);
     side(
         "",
         [
             section("Key"),
-            line(says("lies", "danger"), "Says it, knowing it's false"),
-            line(says("believes", "warning"), "False belief"),
-            line(says("knows", "success"), "Correct"),
-            line(says("doubts", "text"), "Unsure"),
-            line(says("believes", "muted"), "The claim is open"),
+            line(says("lies", Case::Lie), "Says it, knowing it's false"),
+            line(says("believes", Case::FalseBelief), "False belief"),
+            line(says("knows", Case::Truth), "Correct"),
+            line(says("doubts", Case::Doubted), "Unsure"),
+            line(says("believes", Case::Account), "The claim is open"),
             line(
-                as_taught(says("believes", "warning")),
+                as_taught(says("believes", Case::FalseBelief)),
                 "From a faction, race or culture",
             ),
-            line(says("(empty)", "muted"), "Unaware"),
+            line(small("(empty)").muted(), "Unaware"),
         ],
     )
 }
 
 /// What somebody only holds because their group does: fainter than what is their own.
 fn as_taught(said: Node) -> Node {
-    said.prop("italic", true).prop("opacity", 0.75)
+    fn slant(mut n: Node) -> Node {
+        n.children = n.children.into_iter().map(slant).collect();
+        let words = n.kind == "text";
+        n.when(words, |n| n.prop("italic", true))
+    }
+    slant(said).prop("opacity", 0.75)
 }
 
 /// What a stance comes to, given the truth.
@@ -314,13 +303,13 @@ impl Board {
                             .tip("Secret: only you know"),
                     );
                 }
-                let truth = marks(g, *ci).pop();
+                let truth = [look::truth(c, false)];
                 let cells = self.people.iter().map(|p| {
                     let cell = g.cell(*ci, p);
                     if cell.is_unaware() && !g.has_own(*ci, &p.holder) {
                         return text("");
                     }
-                    let said = small(cell.word(c.truth)).colour(hue(&cell));
+                    let said = holds(&cell, c.truth);
                     match cell.via {
                         // Not their own: fainter, and it says whose.
                         Some(via) => as_taught(said).tip(format!("As {} teaches", v.notes[via].stem)),
@@ -351,7 +340,7 @@ impl Board {
         let said = grid::title(c, v);
         let mut out = Vec::new();
         let claim = |out: &mut Vec<Node>| {
-            out.push(row(marks(g, ci)).gap(6.));
+            out.push(look::truth(c, true));
             if !c.text.is_empty() && c.text != said {
                 out.push(text(&c.text).prop("select", true));
             }
@@ -372,7 +361,7 @@ impl Board {
                 out.push(small("None. Click a cell in this row to add one.").muted());
             }
             for (p, cell) in &own {
-                out.push(self.who(v, p, small(cell.word(c.truth)).colour(hue(cell))));
+                out.push(self.who(v, p, holds(cell, c.truth)));
             }
             out.extend(self.taught(v, ci));
             return Some(side(g.key(ci), out));
@@ -387,7 +376,11 @@ impl Board {
         out.push(text(&said).style("strong"));
         claim(&mut out);
         out.push(section("Stance"));
-        out.push(small(comes_to(&cell, c.truth)).colour(hue(&cell)));
+        out.push(look::stance(
+            small(comes_to(&cell, c.truth)),
+            cell.case,
+            cell.mixed,
+        ));
         if let Some(g) = cell.via {
             out.push(small(format!("Inherited from {}.", v.notes[g].stem)).muted());
         }
@@ -532,12 +525,15 @@ impl Board {
                     .map(|g| format!(", from {}", v.notes[g].stem))
                     .unwrap_or_default();
                 let about = format!("{} · {from}{via}", cell.word(c.truth));
-                card([text(grid::title(c, v)), small(about).colour(hue(cell))])
-                    .key(format!("read\t{}\t{}", v.notes[c.note].rel, g.key(*ci)))
-                    .prop("clicks", true)
-                    .when(reading == Some(c.note), |d| d.prop("border", "accent"))
-                    .gap(2.)
-                    .pad(8.)
+                card([
+                    text(grid::title(c, v)),
+                    look::stance(small(about), cell.case, cell.mixed),
+                ])
+                .key(format!("read\t{}\t{}", v.notes[c.note].rel, g.key(*ci)))
+                .prop("clicks", true)
+                .when(reading == Some(c.note), |d| d.prop("border", "accent"))
+                .gap(2.)
+                .pad(8.)
             });
             let title = format!("{} ({})", part.title(), claims.len());
             list.push(match part {
@@ -587,13 +583,10 @@ impl Board {
             .map(|ci| {
                 let c = &g.k.claims[ci];
                 let cell = g.cell(ci, p);
-                row([
-                    text(grid::title(c, v)).grow(),
-                    small(cell.word(c.truth)).colour(hue(&cell)),
-                ])
-                .key(format!("cell\t{}\t{}", g.key(ci), holder_key(v, &p.holder)))
-                .prop("clicks", true)
-                .tip("Show in grid")
+                row([text(grid::title(c, v)).grow(), holds(&cell, c.truth)])
+                    .key(format!("cell\t{}\t{}", g.key(ci), holder_key(v, &p.holder)))
+                    .prop("clicks", true)
+                    .tip("Show in grid")
             })
             .collect();
         let fields: Vec<Node> = (told.fields.iter())

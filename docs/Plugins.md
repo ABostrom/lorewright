@@ -166,6 +166,11 @@ a label, a colour and a Lucide icon. The notes stay plain Markdown: other apps s
 and only the plugin reads meaning into it. The editor colours a known type in its plugin's colour,
 and `lorewright callouts --css` prints a CSS snippet for other Markdown apps that does the same there.
 
+A type can also be shown as a plain card, with `Callout::card`: a `Card` says which field stands beside
+the title (each value's words and dot), and the words for the rows its other fields become under the
+text. The website shows only what is written: a value the type assumes (`Card::unwritten`) is left out
+there, since the line may have been cut from what that reader is given.
+
 ## Visibility: what each audience may read
 
 `Plugin::hides()` gives a function from a note's body to the lines some readers mustn't see, as data:

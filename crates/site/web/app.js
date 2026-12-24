@@ -185,13 +185,30 @@ function familyHtml(n) {
   return `<h4>FAMILY</h4><div class="fields">${fam.map(([j, word]) => `<span class="k">${esc(word)}</span><span><a href="${hrefOf(j)}">${esc(notes[j].n)}</a></span>`).join("")}</div>`;
 }
 // Claims, only on a GM site (the public one never carries them): each claim's truth and who
-// tells, believes or doubts it, with the case that makes (a lie, a false belief...).
+// lies about it, tells, believes or doubts it, in the Claims panel's words.
 function claimsHtml(n) {
   const claims = n.x && n.x.claims;
   if (!claims || !claims.length) return "";
   const who = (name) => { const j = resolve(name); return j == null ? esc(name) : `<a href="${hrefOf(j)}">${esc(name)}</a>`; };
-  return `<h4>CLAIMS (${claims.length})</h4>` + claims.map((c) => `<div class="claim"><div><b>${esc(c.title || c.claim)}</b> <span class="muted">${esc(c.truth)}${c.secret ? " · secret" : ""}</span></div>
-    ${c.holders.map((h) => `<div class="muted">${who(h.holder)}: ${esc(h.stance)} <i>(${esc(h.case)})</i></div>`).join("")}</div>`).join("");
+  const row = (c, h) => {
+    if ((c.mixed || []).includes(h.holder)) return 7;
+    if (/^tells/.test(h.stance)) {
+      if (/knows false/.test(h.stance)) return 0;
+      if (/doubts/.test(h.stance)) return 3;
+      return /deceive/.test(h.stance) ? 1 : 2;
+    }
+    return { believes: 4, doubts: 5, "knows false": 6 }[h.stance] ?? 8;
+  };
+  const rows = ["Lie told by", "Told to mislead by", "Told by", "Told in doubt by", "Believed by", "Doubted by", "Known false by", "Conflicting", "Unaware"];
+  const truths = { true: ["True", "success"], false: ["False", "danger"], partly: ["Partly true", "warning"] };
+  return `<h4>CLAIMS (${claims.length})</h4>` + claims.map((c) => {
+    const [truth, dot] = truths[c.truth] || ["Open", "muted"];
+    const known = c.secret && c.truth === "true";
+    const held = rows.map((label, i) => [i === 4 && known ? "Known by" : label, c.holders.filter((h) => row(c, h) === i)]).filter(([, hs]) => hs.length);
+    const list = held.map(([label, hs]) => `<dt>${label}</dt><dd>${hs.map((h) => who(h.holder)).join(", ")}</dd>`).join("");
+    return `<div class="claim callout callout-card"><div class="callout-title">${esc(c.title || c.claim)}<span class="callout-mark dot-${dot}">${truth}${c.secret ? ", secret" : ""}</span></div>
+      ${list && `<dl class="callout-rows">${list}</dl>`}</div>`;
+  }).join("");
 }
 
 // ---------- content browser ----------

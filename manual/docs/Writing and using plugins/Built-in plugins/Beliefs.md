@@ -34,15 +34,15 @@ knows it. It is experimental: still being tried out. It reads and writes the sam
 ## Grid
 
 **Views**, then **Beliefs**, opens the grid: claims in rows, under the note each is written in, and people and
-groups in columns. Each cell is a stance, in the colour of its case:
+groups in columns. Each cell is a stance, with a dot when it is a lie or a false belief:
 
-| Stance | Colour | Meaning |
+| Stance | Dot | Meaning |
 |---|---|---|
 | lies, misleads | red | they say it to deceive |
 | believes, tells | amber | a false belief |
-| knows, disbelieves | green | they are correct |
-| doubts | plain | they are unsure |
-| any, on an open claim | grey | the claim is an open question |
+| knows, disbelieves | | they are correct |
+| doubts | | they are unsure |
+| any, on an open claim | | the claim is an open question |
 | in *italics* | | inherited from their faction, race or culture |
 | empty | | unaware of the claim |
 

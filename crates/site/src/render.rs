@@ -1,6 +1,7 @@
 //! A note's markdown as HTML: wikilinks, embeds and callouts, and the
 //! public filter (the wiki's hiding rules). Pure text in, text out, so the browser app can use it too.
 
+use lorewright_core::render::{Fact, fact};
 use std::sync::LazyLock;
 
 use lorewright_core::footnotes::{self, Footnotes};
@@ -180,6 +181,7 @@ fn words(md: &str, r: &dyn Resolver) -> String {
     let md = lorewright_maths::mark(&without_diagram_comments(&prepared));
     let md = COMMENT.replace_all(&md, "");
     let md = BLOCK_ID.replace_all(&md, "");
+    let md = lorewright_core::render::cards(&md);
     let md = lorewright_core::render::fields_in_words(&md);
     let md = lorewright_core::note::highlights(&links(&md, r), "<mark>", "</mark>");
     // Numbered before the callouts are taken out, so that the numbers run through them too.
@@ -224,26 +226,50 @@ fn words(md: &str, r: &dyn Resolver) -> String {
         };
         i += 1;
         let mut inner = Vec::new();
+        let (mut mark, mut rows) = (String::new(), String::new());
         while i < lines.len() && lines[i].trim_start().starts_with('>') {
             let l = lines[i].trim_start().strip_prefix('>').unwrap_or("");
-            inner.push(l.strip_prefix(' ').unwrap_or(l));
             i += 1;
+            match fact(l) {
+                None => inner.push(l.strip_prefix(' ').unwrap_or(l)),
+                Some(Fact::Row { label, value }) => {
+                    let value = markdown(value);
+                    let value = without_p(&value);
+                    rows.push_str(&format!("<dt>{}</dt><dd>{value}</dd>", escape(label)));
+                }
+                // One that isn't written may have been cut from what this reader is given.
+                Some(Fact::Mark {
+                    words,
+                    colour,
+                    written: true,
+                }) => {
+                    mark = format!(
+                        "<span class=\"callout-mark dot-{colour}\"><span class=\"apart\"> · </span>{}</span>",
+                        escape(words)
+                    );
+                }
+                Some(Fact::Mark { .. }) => {}
+            }
         }
         let body = to_html_inner(&inner.join("\n"));
         let title = markdown(&title);
-        let title = title
-            .trim()
-            .strip_prefix("<p>")
-            .and_then(|t| t.strip_suffix("</p>"))
-            .unwrap_or(title.trim());
+        let title = without_p(&title);
+        let rows = match rows.is_empty() {
+            true => rows,
+            false => format!("<dl class=\"callout-rows\">{rows}</dl>"),
+        };
+        let card = match lorewright_core::render::card(&kind).is_some() {
+            true => " callout-card",
+            false => "",
+        };
         if fold.is_empty() {
             out.push_str(&format!(
-                "<div class=\"callout callout-{kind}\"><div class=\"callout-title\">{title}</div><div class=\"callout-body\">{body}</div></div>\n"
+                "<div class=\"callout callout-{kind}{card}\"><div class=\"callout-title\">{title}{mark}</div><div class=\"callout-body\">{body}{rows}</div></div>\n"
             ));
         } else {
             let open = if fold == "+" { " open" } else { "" };
             out.push_str(&format!(
-                "<details class=\"callout callout-{kind}\"{open}><summary class=\"callout-title\">{title}</summary><div class=\"callout-body\">{body}</div></details>\n"
+                "<details class=\"callout callout-{kind}{card}\"{open}><summary class=\"callout-title\">{title}{mark}</summary><div class=\"callout-body\">{body}{rows}</div></details>\n"
             ));
         }
     }
@@ -259,6 +285,13 @@ fn words(md: &str, r: &dyn Resolver) -> String {
         out.push_str("</ol>\n");
     }
     out
+}
+
+/// A line of HTML out of its paragraph.
+fn without_p(html: &str) -> &str {
+    let html = html.trim();
+    let inside = html.strip_prefix("<p>").and_then(|t| t.strip_suffix("</p>"));
+    inside.unwrap_or(html)
 }
 
 /// The code blocks that hold a drawing, as its picture.
@@ -468,5 +501,29 @@ mod tests {
         assert!(!crate::is_public("Story/Ashes/Session 1.md", None));
         assert!(!crate::is_public("Cosmology/X.md", Some("false")));
         assert!(crate::is_public("Cosmology/X.md", None));
+    }
+
+    #[test]
+    fn a_plugins_callout_is_a_card() {
+        use lorewright_core::render::Card;
+        let look = Card::new(
+            "truth",
+            &[("false", "False", "danger"), ("true", "True", "success")],
+        );
+        let mut now = lorewright_core::snapshot::Snapshot::default();
+        now.cards.push(("claim", look.unwritten("true")));
+        let shown = |md: &str| lorewright_core::snapshot::with(now.clone().settled(), || to_html(md, &R));
+        let h = shown("> [!claim] Rot\n> truth:: false\n> told_by:: [[Greyvale]] (lie)\n> They say so.");
+        assert!(
+            h.contains("callout-card") && h.contains("dot-danger\"") && h.contains("</span>False</span>"),
+            "{h}"
+        );
+        assert!(
+            h.contains("<dt>Told by</dt><dd><a ") && h.contains("They say so."),
+            "{h}"
+        );
+        // What it is taken for isn't said: the line may have been cut from what the reader is given.
+        let h = shown("> [!claim] Rot\n> They say so.");
+        assert!(h.contains("callout-card") && !h.contains("callout-mark"), "{h}");
     }
 }

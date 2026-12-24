@@ -1,5 +1,5 @@
 //! The Claims panel, as plain data: for the open note, every claim written in it (its truth, and
-//! who tells, believes or doubts it, marked lie, false belief or truth), then the claims elsewhere
+//! who lies about it, tells, believes or doubts it), then the claims elsewhere
 //! that the note's person or group holds. "See as" shows the note as one of its holders would tell
 //! it, "All claims" lists the whole vault's, and "Add" writes a new one into the open note.
 
@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use lorewright_core::Vault;
 use lorewright_panel::*;
 
-use crate::model::{Case, Claim, Holder, Knowledge, Stance, Truth};
+use crate::grid::Cell;
+use crate::look;
+use crate::model::{Case, Claim, Holder, Knowledge, Stance};
 use crate::write::{NewClaim, with_claim};
 
 pub fn spec() -> PanelSpec {
@@ -70,30 +72,14 @@ const KINDS: &[(NewClaim, &str, &str, &str)] = &[
     ),
 ];
 
+/// The room for the words before the names of those who hold a claim.
+const LABEL: f32 = 108.;
+
 /// Names a holder for as long as it is the same one, whatever its index becomes.
 pub(crate) fn holder_key(v: &Vault, h: &Holder) -> String {
     match h {
         Holder::Note(i) => format!("note:{}", v.notes[*i].rel),
         Holder::Name(n) => format!("name:{n}"),
-    }
-}
-
-pub(crate) fn case_colour(c: Case) -> &'static str {
-    match c {
-        Case::Lie => "danger",
-        Case::FalseBelief | Case::Partly => "warning",
-        Case::Truth | Case::SeesThrough | Case::AccidentalTruth | Case::DeceptiveTruth => "success",
-        Case::Doubted => "accent",
-        Case::Account | Case::Unaware => "muted",
-    }
-}
-
-pub(crate) fn truth_colour(t: Truth) -> &'static str {
-    match t {
-        Truth::True => "success",
-        Truth::False => "danger",
-        Truth::Partly => "warning",
-        Truth::Open => "muted",
     }
 }
 
@@ -110,23 +96,44 @@ fn title(v: &Vault, c: &Claim) -> String {
     }
 }
 
-/// A claim's first line: what it says, then its marks.
-fn head(said: Node, marks: impl IntoIterator<Item = Node>) -> Node {
-    row([said.grow()]).children(marks).gap(8.).align("center")
+/// A claim's first line: what it says, then its truth.
+fn head(said: Node, truth: Node) -> Node {
+    row([said.grow(), truth]).gap(12.).align("start")
 }
 
-/// Whether it is secret, and its truth.
-fn marks(c: &Claim) -> Vec<Node> {
-    let mut out = Vec::new();
-    if c.secret() {
-        out.push(badge("secret").colour("muted"));
+/// Who holds a claim, a row for each way of holding it.
+fn held_by(cx: &Cx, k: &Knowledge, ci: usize) -> Vec<Node> {
+    let v = cx.vault;
+    let (stances, mixed) = k.stances(ci);
+    let mut rows: BTreeMap<(usize, &str), Vec<Node>> = BTreeMap::new();
+    for (h, s) in stances {
+        let name = match &h {
+            Holder::Note(i) => cx.link(&v.notes[*i]).small(),
+            Holder::Name(name) => small(name),
+        };
+        let row = look::row_of(&k.claims[ci], s, mixed.contains(&h));
+        rows.entry(row).or_default().push(name);
     }
-    out.push(badge(c.truth.word()).colour(truth_colour(c.truth)));
-    out
+    let rows = rows.into_iter().map(|((_, label), names)| {
+        let last = names.len() - 1;
+        let names = names.into_iter().enumerate().map(|(i, name)| match i == last {
+            true => name,
+            false => row([name, small(",").muted()]).gap(0.),
+        });
+        row([
+            small(label).muted().width(LABEL),
+            row(names).prop("wrap", true).gap(4.).grow(),
+        ])
+        .gap(12.)
+        .align("start")
+    });
+    rows.collect()
 }
 
-fn case_mark(c: Case) -> Node {
-    badge(c.word()).colour(case_colour(c))
+fn capital(word: &str) -> String {
+    let mut c = word.chars();
+    c.next()
+        .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
 /// Everyone with a stance on a claim in note `n`, each once.
@@ -146,7 +153,7 @@ fn holders(k: &Knowledge, n: usize) -> Vec<Holder> {
 /// or the components.
 fn told(v: &Vault, k: &Knowledge, h: &Holder, n: usize) -> Node {
     let said = format!("{} as {} tells it", v.notes[n].stem, h.name(v)).to_uppercase();
-    let mut lines = vec![head(small(said).muted(), [button("back", "Back").small()])];
+    let mut lines = vec![head(small(said).muted(), button("back", "Back").small())];
     let mut fields = false;
     for (i, l) in crate::render::view_as(v, k, h, n).lines().enumerate() {
         if l == "---" && (i == 0 || fields) {
@@ -203,27 +210,16 @@ fn of_note(cx: &Cx, k: &Knowledge, n: usize) -> Vec<Node> {
     }
     for ci in on {
         let c = &k.claims[ci];
-        let (stances, mixed) = k.stances(ci);
-        let each = stances.into_iter().map(|(h, s)| {
-            let name = match &h {
-                Holder::Note(i) => cx.link(&v.notes[*i]),
-                Holder::Name(name) => text(name).muted(),
-            };
-            let mark = if mixed.contains(&h) {
-                badge("mixed").colour("danger")
-            } else {
-                case_mark(Case::of(c.truth, s))
-            };
-            row([name, small(s.words()).muted().grow(), mark])
-                .gap(8.)
-                .align("center")
-        });
+        let rows = held_by(cx, k, ci);
         out.push(
-            card([head(text(title(v, c)).style("strong"), marks(c))])
-                .when(!c.text.is_empty(), |d| d.child(small(&c.text).muted()))
-                .children(each)
-                .gap(4.)
-                .pad(8.),
+            card([head(text(title(v, c)).style("strong"), look::truth(c, true))])
+                .when(!c.text.is_empty(), |d| {
+                    d.child(small(lorewright_core::note::plain_links(&c.text)))
+                })
+                .when(!rows.is_empty(), |d| d.child(divider()))
+                .children(rows)
+                .gap(6.)
+                .pad(10.),
         );
     }
     if !held.is_empty() {
@@ -232,13 +228,21 @@ fn of_note(cx: &Cx, k: &Knowledge, n: usize) -> Vec<Node> {
     for (ci, s, via) in held {
         let c = &k.claims[ci];
         let via = via
-            .map(|g| format!(" · as {} teaches", v.notes[g].stem))
+            .map(|g| format!(", as {} teaches", v.notes[g].stem))
             .unwrap_or_default();
         let from = &v.notes[c.note];
+        let cell = Cell {
+            stance: s,
+            case: Case::of(c.truth, s),
+            via: None,
+            mixed: k.stances(ci).1.contains(&me),
+        };
+        let word = capital(cell.word(c.truth));
+        let said = small(format!("{word} · {}{via}", from.stem)).muted();
         out.push(
             card([
-                head(text(title(v, c)), [case_mark(Case::of(c.truth, s))]),
-                small(format!("{} · {}{via}", from.stem, s.words())).muted(),
+                text(title(v, c)),
+                look::marked(said, look::wrong(cell.case, cell.mixed)),
             ])
             .key(format!("open\t{}\t{ci}", from.rel))
             .prop("clicks", true)
@@ -277,7 +281,7 @@ fn every(v: &Vault, k: &Knowledge) -> Vec<Node> {
         }
         let counts: Vec<String> = counts.iter().map(|(w, n)| format!("{n} {w}")).collect();
         out.push(
-            card([head(text(title(v, c)), marks(c))])
+            card([head(text(title(v, c)), look::truth(c, true))])
                 .key(format!("open\t{}\t{ci}", from.rel))
                 .when(!counts.is_empty(), |d| d.child(small(counts.join(" · ")).muted()))
                 .prop("clicks", true)
