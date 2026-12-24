@@ -344,7 +344,7 @@ what it names that `reveals:` leaves out. Styles, exports and what prints: [Hand
 | `gen check` | problems in the generator files |
 | `gen <run> --from <note> [--seed N] [--save r.json]` | draft a run and show it (nothing written) |
 | `gen --request r.json --reroll <key> --pin <key>.<field>=<value> --off <stage> --fix <conflict>=<fixer> --save r.json` | change a saved draft |
-| `gen --request r.json --lock` | write it, as one transaction (and place it on the map, with `--at`) |
+| `gen --request r.json --lock` | write it, as one transaction (with `--at`, a place goes on the map at that point) |
 | `gen <run> --at x,y` | start at a map point: the run knows the region, rivers and towns there |
 | `gen <run> --each <trait>` | dry-run from every note of a trait, and list the gaps in the lore it hit |
 | `here x,y` | what the map says about a point |

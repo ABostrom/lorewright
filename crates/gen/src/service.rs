@@ -103,8 +103,9 @@ impl Generators {
 
     /// Put what a run made on the maps, inside `ops`, so that it is undone, checked and synced with the
     /// notes: the first draft of a run made at a point goes there on the world map, and a place made
-    /// inside a town goes on the town's own map. Whichever plugin keeps the maps says how
-    /// (`lorewright.places`). Gives the names placed.
+    /// inside a town goes on the town's own map. Only places do (`place = true` in `.types`): a person
+    /// or a faction made at a point reads the land there and gets no pin. Whichever plugin keeps
+    /// the maps says how (`lorewright.places`). Gives the names placed.
     pub fn place(&self, ops: &mut Ops, req: &Request, out: &Outcome) -> Result<Vec<String>, String> {
         let named = || {
             out.drafts
@@ -112,11 +113,12 @@ impl Generators {
                 .map(|m| &m.draft)
                 .filter(|d| !d.name.trim().is_empty())
         };
+        let is_place = |d: &Draft| ops.schema().is_some_and(|s| s.is_place(&d.traits));
+        let first = out.drafts.first().map(|m| &m.draft);
         let at = req
             .at
-            .zip(named().next().filter(|d| d.name == out.drafts[0].draft.name));
-        let is_place = |d: &Draft| ops.schema().is_some_and(|s| s.is_place(&d.traits));
-        if at.is_none() && !named().any(is_place) {
+            .zip(first.filter(|d| !d.name.trim().is_empty() && is_place(d)));
+        if !named().any(is_place) {
             return Ok(Vec::new());
         }
         let seat = Seat::new(ops.vault(), ops.schema());

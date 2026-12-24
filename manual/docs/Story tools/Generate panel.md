@@ -29,7 +29,7 @@ in the lore**.
 2. Press a generator. Read the draft.
 3. **Reroll** a piece, or **Reroll everything**. **Set name** to give a name of your own (**Use this
    name**). Switch optional stages off.
-4. **Create notes** writes every note as one change, and places on the map what belongs there;
+4. **Create notes** writes every note as one change, and puts places on the map (never people or factions);
    **Discard** drops the draft.
 
 A draft is kept while the panel is shut, and is made again when the vault changes, so

@@ -80,7 +80,8 @@ ground there, as `here.*`:
 | `here.on_water` | `yes` if the point is in the sea, read from the painted map |
 | `here.x`, `here.y` | the point |
 
-Locking in puts the first draft on the world map at that point. `lorewright here x,y` prints the
+Locking in puts the first draft on the world map at that point if it is a place (its type has
+`place = true`). A person or a faction made there gets no pin. `lorewright here x,y` prints the
 facts for a point.
 
 ## Pipelines
