@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use lorewright_core::footnotes::{self, Footnotes};
 use lorewright_drawing::{Drawing, LANGUAGE, Leads, leads};
 use lorewright_maths::Formula;
-use pulldown_cmark::{Options, Parser, html};
+use pulldown_cmark::{Event, Options, Parser, Tag, html};
 use regex::Regex;
 
 static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)%%.*?%%").unwrap());
@@ -92,7 +92,9 @@ fn links_in(text: &str, r: &dyn Resolver) -> String {
                         .parse::<u32>()
                         .map(|w| format!(" width=\"{w}\""))
                         .unwrap_or_default();
-                    format!("<img src=\"{}\" alt=\"{}\"{width}>", escape(&url), escape(target))
+                    // In a span, since an `<img>` alone on its line would make HTML of the lines below it.
+                    let (url, alt) = (escape(&url), escape(target));
+                    format!("<span><img src=\"{url}\" alt=\"{alt}\"{width}></span>")
                 }
                 None => String::new(),
             };
@@ -119,13 +121,31 @@ fn links_in(text: &str, r: &dyn Resolver) -> String {
     line.into_owned()
 }
 
-fn markdown(md: &str) -> String {
+/// The address on the site of a picture written the Markdown way, `![a mill](../images/mill.png)`.
+/// `None` for one on the web, and for one the vault doesn't have.
+fn picture(url: &str, r: &dyn Resolver) -> Option<String> {
+    if url.contains(':') || url.starts_with("//") {
+        return None;
+    }
+    let path = crate::decode(url);
+    is_image(&path).then(|| r.file(&path)).flatten()
+}
+
+fn markdown(md: &str, r: &dyn Resolver) -> String {
     let mut opts = Options::empty();
     opts.insert(Options::ENABLE_TABLES);
     opts.insert(Options::ENABLE_STRIKETHROUGH);
     opts.insert(Options::ENABLE_TASKLISTS);
     let mut s = String::new();
-    html::push_html(&mut s, Parser::new_ext(md, opts));
+    let events = Parser::new_ext(md, opts).map(|mut e| {
+        if let Event::Start(Tag::Image { dest_url, .. }) = &mut e
+            && let Some(url) = picture(dest_url, r)
+        {
+            *dest_url = url.into();
+        }
+        e
+    });
+    html::push_html(&mut s, events);
     s
 }
 
@@ -210,7 +230,7 @@ fn words(md: &str, r: &dyn Resolver) -> String {
             i += 1;
             continue;
         };
-        out.push_str(&markdown(&plain.join("\n")));
+        out.push_str(&markdown(&plain.join("\n"), r));
         plain.clear();
         let kind = c[1].to_lowercase();
         let fold = &c[2];
@@ -233,7 +253,7 @@ fn words(md: &str, r: &dyn Resolver) -> String {
             match fact(l) {
                 None => inner.push(l.strip_prefix(' ').unwrap_or(l)),
                 Some(Fact::Row { label, value }) => {
-                    let value = markdown(value);
+                    let value = markdown(value, r);
                     let value = without_p(&value);
                     rows.push_str(&format!("<dt>{}</dt><dd>{value}</dd>", escape(label)));
                 }
@@ -251,8 +271,8 @@ fn words(md: &str, r: &dyn Resolver) -> String {
                 Some(Fact::Mark { .. }) => {}
             }
         }
-        let body = to_html_inner(&inner.join("\n"));
-        let title = markdown(&title);
+        let body = words(&inner.join("\n"), r);
+        let title = markdown(&title, r);
         let title = without_p(&title);
         let rows = match rows.is_empty() {
             true => rows,
@@ -273,11 +293,11 @@ fn words(md: &str, r: &dyn Resolver) -> String {
             ));
         }
     }
-    out.push_str(&markdown(&plain.join("\n")));
+    out.push_str(&markdown(&plain.join("\n"), r));
     if !notes.is_empty() {
         out.push_str("<ol class=\"footnotes\">\n");
         for (n, words) in (1..).zip(notes.words()) {
-            let words = markdown(&raise(words));
+            let words = markdown(&raise(words), r);
             out.push_str(&format!(
                 "<li id=\"fn-{n}\">{words}<a class=\"footnote-back\" href=\"#fnref-{n}\">↩</a></li>\n"
             ));
@@ -336,20 +356,6 @@ fn maths(html: &str) -> String {
         .into_owned()
 }
 
-/// A callout's inside: links are already HTML, but it may hold callouts of its own.
-fn to_html_inner(md: &str) -> String {
-    struct Done;
-    impl Resolver for Done {
-        fn note(&self, _: &str) -> Option<String> {
-            None
-        }
-        fn file(&self, _: &str) -> Option<String> {
-            None
-        }
-    }
-    words(md, &Done)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,6 +403,37 @@ mod tests {
         assert!(h.contains("callout-note"));
         assert!(h.contains("<a class=\"wl\" href=\"#/n/Greyvale\">Greyvale</a>"));
         assert!(h.contains("<p>After.</p>"));
+    }
+
+    #[test]
+    fn a_picture_the_markdown_way_is_found_like_an_embed() {
+        let md = "![A mill](/images/Old%20mill.png)\n\n> [!note] ![b](../b.jpg \"B\")\n> ![c][c]\n>\n> [c]: <c d.png>\n";
+        let h = to_html(md, &R);
+        for img in [
+            "<img src=\"files/%2Fimages%2FOld%20mill.png\" alt=\"A mill\" />",
+            "<img src=\"files/..%2Fb.jpg\" alt=\"b\" title=\"B\" />",
+            "<img src=\"files/c%20d.png\" alt=\"c\" />",
+        ] {
+            assert!(h.contains(img), "no {img} in {h}");
+        }
+        for kept in ["https://example.org/a.png", "//example.org/a.png", "notes.txt"] {
+            let h = to_html(&format!("![x]({kept}) `![x](a.png)`"), &R);
+            assert!(h.contains(&format!("src=\"{kept}\"")), "{h}");
+            assert!(h.contains("<code>![x](a.png)</code>"), "{h}");
+        }
+    }
+
+    #[test]
+    fn the_line_after_a_picture_is_still_markdown() {
+        for embed in ["![[a.png]]", "![[a.png|200]]"] {
+            let h = to_html(
+                &format!("{embed}\n- **first**\n- second\n\n> [!note] N\n> {embed}\n> **bold**\n"),
+                &R,
+            );
+            assert!(h.contains("<li><strong>first</strong></li>"), "{h}");
+            assert!(h.contains("<strong>bold</strong>"), "{h}");
+            assert_eq!(h.matches("<img src=\"files/a.png\"").count(), 2, "{h}");
+        }
     }
 
     #[test]

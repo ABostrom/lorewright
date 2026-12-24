@@ -13,6 +13,10 @@ covers:
 `![[ashwick.jpg]]` shows a picture in the note. It is found by file name anywhere in the vault,
 so `images/` is a convention, not a rule.
 
+On the website, on the phone and in handouts `![A ford at dusk](images/ashwick.jpg)`, the way GitHub
+writes it, shows the picture too, found by the file name at the end of its path. The words in the
+brackets are read out to people who can't see it.
+
 ## Adding one
 
 - **Paste** (**Ctrl V**) in Live, Markdown or Split: a screenshot, a picture copied from a browser, or
