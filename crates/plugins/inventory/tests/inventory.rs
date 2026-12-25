@@ -329,3 +329,77 @@ fn it_works_without_types_or_links() {
         assert_eq!(w.run(&["inventory"]), "No holder\n  Knife");
     });
 }
+
+#[test]
+fn what_is_said_of_an_item_is_held_against_its_note() {
+    let rumour = |rest: &str| format!("components: [account]\n{rest}\n---\n");
+    let shell = "about: \"[[Listening Shell]]\"\n";
+    let told = [
+        (
+            "Now",
+            format!("{shell}owner: \"[[Wren Marrin]]\"\ntold_by: [\"[[Salt Company]]\"]"),
+        ),
+        ("Near", format!("{shell}location: \"[[Old Harbour]]\"")),
+        ("Once", format!("{shell}owner: \"[[Tobias Quill]]\"")),
+        ("Wrong", format!("{shell}location: \"[[Gate Room]]\"")),
+        ("Nowhere", format!("{shell}location: The Lantern House")),
+        (
+            "Lied",
+            format!("{shell}owner: \"[[Salt Company]]\"\ntold_by: [\"[[Tobias Quill]] (lie)\"]"),
+        ),
+        (
+            "Who knows",
+            "about: \"[[Spare Oar]]\"\nowner: \"[[Salt Company]]\"".to_string(),
+        ),
+        ("Its name", format!("{shell}truth: false")),
+    ];
+    let told = told.map(|(name, text)| (format!("Rumours/{name}"), rumour(&text)));
+    let mut notes = NOTES.to_vec();
+    notes.extend(told.iter().map(|(p, t)| (p.as_str(), t.as_str())));
+    let w = World::of(&notes, TYPES);
+    w.on(|| {
+        let said = w.run(&["rumours"]);
+        for line in [
+            "Now  (true; told by Salt Company)",
+            "Near  (true)",
+            "Once  (out of date)",
+            "Wrong  (mistaken)",
+            "Nowhere  (mistaken)",
+            "Lied  (lie; told by Tobias Quill)",
+            "Who knows  (unsettled)",
+            "Its name  (mistaken)",
+        ] {
+            assert!(said.lines().any(|l| l == line), "{line}\n{said}");
+        }
+        assert_eq!(
+            w.run(&["rumours", "Salt Company"]),
+            "Now  (true; told by Salt Company)"
+        );
+        assert_eq!(w.run(&["rumours", "Net Knife"]), "No rumours.");
+        let mut d = w.panel();
+        d.click(SHELL);
+        for shown in ["Rumours", "Out of date", "Lie", "Told by Tobias Quill"] {
+            assert!(d.shows(shown), "{shown}");
+        }
+        // It moves on, and what was true is old news.
+        w.run(&["move-item", "Listening Shell", "Salt Company"]);
+        let said = w.run(&["rumours"]);
+        assert!(said.contains("Now  (out of date"), "{said}");
+        assert!(said.contains("Lied  (true"), "{said}");
+    });
+}
+
+#[test]
+fn generate_starts_from_the_holder() {
+    let w = World::new();
+    w.on(|| {
+        let mut d = w.panel();
+        d.click("generate");
+        let asked = d.asked();
+        assert!(
+            matches!(&asked[..], [Request::OpenNote { note, .. }, Request::Hand { to, .. }]
+                if note == "People/Wren Marrin.md" && to == "generate"),
+            "{asked:?}"
+        );
+    });
+}

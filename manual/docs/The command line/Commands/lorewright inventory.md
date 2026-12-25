@@ -28,8 +28,9 @@ Without a name: all of them, and the items with no holder
 ## Examples
 
 ```
+lorewright plugins --on inventory
 lorewright inventory
-lorewright inventory "Old Harbour" --json
+lorewright inventory "Harrowmouth" --json
 lorewright inventory --rarity legendary
 ```
 

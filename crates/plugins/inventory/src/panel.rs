@@ -18,6 +18,7 @@ use lorewright_parts::{
 use serde::{Deserialize, Serialize};
 
 use crate::read::{Group, Holder, Inventory, Item, about, goods_field, named, one_note};
+use crate::rumours::{Case, rumours};
 use crate::write;
 
 pub fn spec() -> PanelSpec {
@@ -262,6 +263,12 @@ impl InventoryPanel {
             false => space().grow(),
         };
         let new = button("new", "Add item").small().style("primary").icon("plus");
+        let generate = (!self.kept.all && self.kept.holder != NOBODY).then(|| {
+            button("generate", "Generate")
+                .small()
+                .icon("dices")
+                .tip("Open Generate, starting from this holder")
+        });
         bar([
             choice(
                 "view",
@@ -271,8 +278,10 @@ impl InventoryPanel {
             .prop("small", true),
             select("rarity", &self.kept.rarity, rarities).prop("small", true),
             filter,
-            new,
-        ])
+        ]
+        .into_iter()
+        .chain(generate)
+        .chain([new]))
     }
 
     /// The box for a new item's name, or a line of goods.
@@ -475,7 +484,47 @@ impl InventoryPanel {
             rows.push(section("History"));
             rows.extend(past);
         }
+        rows.extend(self.told(inv, item, cx));
         Some(side(&n.rel, rows).width(320.))
+    }
+
+    /// What people say of the item, and whether it is so.
+    fn told(&self, inv: &Inventory, item: &Item, cx: &Cx) -> Vec<Node> {
+        let all = match rumours(cx.vault, cx.schema, inv) {
+            Ok(all) => all,
+            Err(why) => return vec![section("Rumours"), text(why).small().muted()],
+        };
+        let mut rows = Vec::new();
+        for r in all.iter().filter(|r| inv.items[r.item].index == item.index) {
+            let name = |i: usize| cx.vault.notes[i].stem.as_str();
+            let tellers: Vec<&str> = r.tellers.iter().map(|i| name(*i)).collect();
+            // The teller has a line of their own, so a name that ends in them is cut short.
+            let told = (tellers.first()).and_then(|t| name(r.index).strip_suffix(&format!(", says {t}")));
+            let link = cx
+                .link(&cx.vault.notes[r.index])
+                .prop("text", told.unwrap_or(name(r.index)));
+            let hue = match r.case {
+                Case::True => "success",
+                Case::OutOfDate => "warning",
+                Case::Mistaken => "#6C9BD2",
+                Case::Lie => "danger",
+                Case::Unsettled => "muted",
+            };
+            rows.push(divider());
+            rows.push(row([
+                link.grow(),
+                badge(r.case.word())
+                    .colour(hue)
+                    .tip("Worked out from the item's own note"),
+            ]));
+            if !tellers.is_empty() {
+                rows.push(text(format!("Told by {}", tellers.join(", "))).small().muted());
+            }
+        }
+        if !rows.is_empty() {
+            rows.insert(0, section("Rumours"));
+        }
+        rows
     }
 
     fn foot(&self, inv: &Inventory, cx: &Cx) -> Node {
@@ -610,6 +659,12 @@ impl InventoryPanel {
         match key.split_once(':').unwrap_or((key, "")) {
             ("new", _) => {
                 (self.naming, self.refused) = (Naming::Item, None);
+            }
+            // Generate starts from the open note.
+            ("generate", _) => {
+                let holder = self.kept.holder.clone();
+                cx.open_as(&holder, false, false);
+                cx.hand("generate", "");
             }
             ("new-goods", _) => (self.naming, self.refused) = (Naming::Goods, None),
             ("stop", _) => (self.naming, self.refused) = (Naming::Nothing, None),

@@ -1,11 +1,12 @@
 //! Inventory: items as notes, and who or what holds each. An item's own fields say who has it and where
 //! it lies, so an inventory is worked out from them and never written down twice.
 //!
-//! [`read`] works it out, [`write`] makes the changes, [`panel`] shows it and [`cli`] is the commands.
+//! [`read`] works it out, [`rumours`] compares what is said of an item with it, [`write`] makes the changes, [`panel`] shows it and [`cli`] is the commands.
 
 mod cli;
 mod panel;
 mod read;
+mod rumours;
 mod write;
 
 use lorewright_panel::PanelSpec;
@@ -98,6 +99,12 @@ impl Plugin for InventoryPlugin {
                 "Traits of people",
                 "character, person, creature, deity",
                 "other holders are groups or places",
+            ),
+            text(
+                "rumours",
+                "Rumours",
+                "account",
+                "a query for the notes that tell something `about` an item",
             ),
         ]
     }

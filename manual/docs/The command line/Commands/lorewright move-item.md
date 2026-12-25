@@ -31,6 +31,7 @@ Whoever had it is added to the item's earlier bearers, and a holder kept in `hid
 ## Examples
 
 ```
+lorewright plugins --on inventory
 lorewright move-item "Tide Bell" "Wren Marrin"
 lorewright move-item "Tide Bell" --no-holder --dry-run
 ```

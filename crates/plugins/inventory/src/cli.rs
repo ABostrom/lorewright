@@ -6,6 +6,7 @@ use lorewright_plugin::{Args, Command, CommandCx, Effect};
 use serde_json::{Value as Json, json};
 
 use crate::read::{Holder, Inventory, Item, about};
+use crate::rumours::rumours;
 use crate::write;
 
 type Res = Result<String, String>;
@@ -15,7 +16,8 @@ const GROUP: &str = "Inventory";
 pub const RECIPES: &str = "\
 lorewright inventory \"Wren Marrin\"              # the items and goods one person has
 lorewright inventory --rarity rare --json       # who has the rare items
-lorewright move-item \"Tide Bell\" \"Old Harbour\"  # give an item to somebody, or put it somewhere";
+lorewright move-item \"Tide Bell\" \"Harrowmouth\"  # give an item to somebody, or put it somewhere
+lorewright rumours \"Tide Bell\"                 # what is said of an item, and whether it is so";
 
 pub fn commands() -> Vec<Command> {
     vec![
@@ -34,6 +36,13 @@ pub fn commands() -> Vec<Command> {
         .effect(Effect::Writes)
         .group(GROUP)
         .args(Args::new(&MoveArgs::command)),
+        Command::new(
+            "rumours",
+            "[note]: what is said of the items, by whom, and whether it is so",
+            &run_rumours,
+        )
+        .group(GROUP)
+        .args(Args::new(&RumoursArgs::command)),
     ]
 }
 
@@ -42,7 +51,7 @@ pub fn commands() -> Vec<Command> {
 #[derive(Parser)]
 #[command(
     name = "inventory",
-    after_help = "Examples:\n  lorewright inventory\n  lorewright inventory \"Old Harbour\" --json\n  lorewright inventory --rarity legendary"
+    after_help = "Examples:\n  lorewright inventory\n  lorewright inventory \"Harrowmouth\" --json\n  lorewright inventory --rarity legendary"
 )]
 struct InventoryArgs {
     /// Only this person, group or place.
@@ -68,6 +77,48 @@ struct MoveArgs {
     /// Leave it with no holder.
     #[arg(long)]
     no_holder: bool,
+}
+
+/// What people say of the items: true, out of date, mistaken, a lie, or unsettled where nothing says.
+/// Worked out by comparing each rumour with the item's own note as it is now.
+#[derive(Parser)]
+#[command(
+    name = "rumours",
+    after_help = "Examples:\n  lorewright rumours\n  lorewright rumours \"Tide Bell\"\n  lorewright rumours \"Wren Marrin\" --json"
+)]
+struct RumoursArgs {
+    /// Only those about this item, or told by this person or group.
+    note: Option<String>,
+}
+
+fn run_rumours(cx: &CommandCx, args: &[String]) -> Res {
+    let RumoursArgs { note } = cx.parse(args)?;
+    let v = cx.vault;
+    let inv = Inventory::read(v, cx.schema)?;
+    let only = note.map(|n| cx.find(&n)).transpose()?;
+    let mut all = rumours(v, cx.schema, &inv)?;
+    all.retain(|r| only.is_none_or(|n| inv.items[r.item].index == n || r.tellers.contains(&n)));
+    let name = |i: usize| v.notes[i].stem.as_str();
+    if cx.json {
+        let each = all.iter().map(|r| {
+            let tellers: Vec<&str> = r.tellers.iter().map(|t| name(*t)).collect();
+            json!({ "note": v.notes[r.index].rel, "name": name(r.index), "about": name(inv.items[r.item].index),
+                "told_by": tellers, "case": r.case.word().to_lowercase() })
+        });
+        return Ok(json!({ "rumours": each.collect::<Vec<_>>() }).to_string());
+    }
+    let lines = all.iter().map(|r| {
+        let tellers: Vec<&str> = r.tellers.iter().map(|t| name(*t)).collect();
+        let mut said = vec![r.case.word().to_lowercase()];
+        if !tellers.is_empty() {
+            said.push(format!("told by {}", tellers.join(", ")));
+        }
+        format!("{}  ({})", name(r.index), said.join("; "))
+    });
+    match all.is_empty() {
+        true => Ok("No rumours.".into()),
+        false => Ok(lines.collect::<Vec<_>>().join("\n")),
+    }
 }
 
 fn item_json(vault: &Vault, item: &Item) -> Json {

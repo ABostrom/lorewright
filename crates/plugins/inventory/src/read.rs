@@ -12,6 +12,8 @@ use lorewright_plugin::config;
 /// Which notes and fields it goes by, as the vault has them set.
 pub struct Setup {
     pub items: String,
+    /// A query for the notes that say something of an item.
+    pub rumours: String,
     /// The fields that say who has an item, and where it lies.
     pub owners: Vec<String>,
     pub places: Vec<String>,
@@ -35,6 +37,7 @@ impl Setup {
         };
         Setup {
             items: of.text("items").unwrap_or_default(),
+            rumours: of.text("rumours").unwrap_or_default(),
             owners: list("owners"),
             places: list("places"),
             goods: list("goods"),
