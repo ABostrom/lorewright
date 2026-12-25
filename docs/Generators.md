@@ -158,6 +158,7 @@ After every change the draft is validated. Built-in rules:
 | `name-echo` | a name given by hand sounds too like one in the vault | `reroll`, `keep` |
 | `ask` | a generator left fields for you to fill in | `keep` |
 | `on-water` | a place drafted at a point in the sea | `keep` |
+| `replaces` | a draft would take somebody's place in a link that holds only one, kept two-way (a second `spouse`); locking in is refused until it is allowed | `replace` |
 | `age-order` | a child older than a parent allows | `reroll`, `keep` |
 
 The vault check also runs on the staged notes: new errors are shown before you lock in. Two-way
