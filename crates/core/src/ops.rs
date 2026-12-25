@@ -834,7 +834,14 @@ impl<'a> Ops<'a> {
             || field.starts_with('_')
             || matches!(
                 field,
-                "components" | "status" | "tags" | "aliases" | "created" | "updated" | "publish"
+                "components"
+                    | "status"
+                    | "tags"
+                    | "aliases"
+                    | "created"
+                    | "updated"
+                    | "publish"
+                    | crate::visibility::HIDDEN_FIELDS
             )
         {
             return Ok(());

@@ -105,6 +105,7 @@ const HOUSEKEEPING: &[&str] = &[
     "tags",
     "timelines",
     "publish",
+    "hidden_fields",
 ];
 
 struct NoLinks;

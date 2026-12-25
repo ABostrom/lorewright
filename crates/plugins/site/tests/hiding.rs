@@ -114,6 +114,12 @@ fn a_site_shows_each_reader_only_their_part() {
         "docs/Story/Letter.md",
         "---\ncomponents: [handout]\nformat: letter\n---\n> [!quote] For the players\n> Come soon.\n",
     );
+    // Where the lamp is, and what it does to its bearer, are the GM's; that there is a lamp isn't.
+    write(
+        root,
+        "docs/Lamp.md",
+        "---\ncomponents: [item]\nkind: lantern\nlocation: \"[[Cato]]\"\ncurse: drowns whoever holds it\nhidden_fields: [location, curse]\n---\n",
+    );
     image(root);
 
     // Nothing installed: nothing extra, on either site.
@@ -150,7 +156,24 @@ fn a_site_shows_each_reader_only_their_part() {
         assert!(!public.text.contains(word), "{word} is on the public site");
     }
 
+    let lamp = |site: &Built| {
+        let all = site.notes.as_array().unwrap();
+        let lamp = all.iter().find(|n| n["n"] == "Lamp").unwrap();
+        (
+            lamp["fm"].as_str().unwrap().to_string(),
+            lamp["o"].as_array().unwrap().len(),
+        )
+    };
+    assert_eq!(
+        lamp(&public),
+        ("components: [item]\nkind: lantern".to_string(), 0)
+    );
+    for word in ["drowns", "curse", "hidden_fields"] {
+        assert!(!public.text.contains(word), "{word} is on the public site");
+    }
+
     let gm = build(root, false);
+    assert!(lamp(&gm).0.contains("drowns") && lamp(&gm).1 == 1);
     assert!(gm.family("Dara").contains(&"Esk: brother".to_string()));
     assert_eq!(gm.family("Gil"), ["Cato: father (secret)"]);
     assert_eq!(gm.extra("Gil")["claims"][0]["title"], "Of Cato's blood");
