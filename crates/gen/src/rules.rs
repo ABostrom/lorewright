@@ -80,7 +80,12 @@ impl Registry {
                 Box::new(OnWater),
                 Box::new(AgeOrder),
             ],
-            fixers: vec![Box::new(Unnamed), Box::new(NameEcho), Box::new(AgeOrder)],
+            fixers: vec![
+                Box::new(Unnamed),
+                Box::new(NameEcho),
+                Box::new(AgeOrder),
+                Box::new(Replaces),
+            ],
         }
     }
 
@@ -206,6 +211,74 @@ impl Fixer for NameEcho {
     }
     fn fix(&self, req: &Request, key: &str, _: &str) -> Result<Request, String> {
         Ok(reroll(req, key))
+    }
+}
+
+/// The rule for a draft that would take another note's place in a link that holds only one.
+pub const REPLACES: &str = "replaces";
+/// Its fixer: let it.
+pub const REPLACE: &str = "replace";
+
+/// The links that writing `d` as `name` would take from notes that have them now. A field that holds one
+/// link, kept two-way (`spouse`), can only point at the draft by letting go of what it points at.
+pub(crate) fn replaced(world: &dyn World, key: &str, name: &str, d: &Draft) -> Vec<Conflict> {
+    let Some(schema) = world.schema() else {
+        return Vec::new();
+    };
+    let rules = schema.two_way();
+    let mut out: Vec<Conflict> = Vec::new();
+    for (field, values) in &d.fields {
+        for target in values.iter().flat_map(|v| crate::links(v)) {
+            let Ok(note) = world.resolve(&target).and_then(|rel| world.note(&rel)) else {
+                continue;
+            };
+            let backs = rules.iter().filter_map(|r| {
+                let down = d.traits.contains(&r.child) && r.child_field == *field && note.is_a(&r.parent);
+                let up = d.traits.contains(&r.parent) && r.parent_field == *field && note.is_a(&r.child);
+                match (down, up) {
+                    (true, _) => Some(&r.parent_field),
+                    (_, true) => Some(&r.child_field),
+                    _ => None,
+                }
+            });
+            for back in backs {
+                let one = (schema.field(&note.traits, back)).is_some_and(|f| !f.kind.starts_with("list"));
+                let now: Vec<String> = note.values(back).iter().flat_map(|v| crate::links(v)).collect();
+                let id = format!("{REPLACES}:{key}.{back}.{}", note.stem);
+                if !one || now.is_empty() || out.iter().any(|c| c.id == id) {
+                    continue;
+                }
+                out.push(Conflict {
+                    id,
+                    rule: REPLACES.into(),
+                    key: key.into(),
+                    message: format!(
+                        "{name} would replace {} as {back} of {}",
+                        now.join(", "),
+                        note.stem
+                    ),
+                    fixers: vec![REPLACE.into()],
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Allows a replacement. Until then a run with one can't be written.
+pub struct Replaces;
+
+impl Fixer for Replaces {
+    fn rule(&self) -> &'static str {
+        REPLACES
+    }
+    fn fixers(&self) -> &'static [&'static str] {
+        &[REPLACE]
+    }
+    fn fix(&self, req: &Request, which: &str, _: &str) -> Result<Request, String> {
+        let mut r = req.clone();
+        r.keep.push(format!("{REPLACES}:{which}"));
+        Ok(r)
     }
 }
 

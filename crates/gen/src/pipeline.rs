@@ -29,7 +29,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use toml::Value as T;
 
-use crate::rules::Registry;
+use crate::rules::{REPLACE, REPLACES, Registry};
 use crate::{Choices, Draft, Gens, Rng, World};
 use lorewright_core::ops::Fields;
 
@@ -135,6 +135,20 @@ pub struct Conflict {
     pub key: String,
     pub message: String,
     pub fixers: Vec<String>,
+}
+
+impl Conflict {
+    /// Why the run can't be written while this conflict stands, if it can't.
+    pub fn refusal(&self) -> Option<String> {
+        match self.rule.as_str() {
+            "unnamed" => Some(format!("{}: give it a name or reroll it first", self.message)),
+            REPLACES => Some(format!(
+                "{}: choose {REPLACE} to allow it, or start from another note",
+                self.message
+            )),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
@@ -248,6 +262,8 @@ fn run_asking(
 ) -> Result<Outcome, String> {
     let stages = stages_of(&reg.gens, &req.run);
     let mut made: Vec<Made> = Vec::new();
+    // Found before each draft is staged: afterwards the old link is gone.
+    let mut replaced: Vec<Conflict> = Vec::new();
     for st in &stages {
         if st.optional && req.off.contains(&st.id) {
             continue;
@@ -323,6 +339,7 @@ fn run_asking(
                 } else {
                     d.name.clone()
                 };
+                replaced.extend(crate::rules::replaced(&*world, &key, &staged_as, &d));
                 world.stage(&d, &staged_as).map_err(|e| format!("{key}: {e}"))?;
                 if let (Some(f), Some(p)) = (&st.link_back, parent) {
                     world
@@ -338,7 +355,9 @@ fn run_asking(
             }
         }
     }
-    let conflicts = reg.validate(&*world, req, &made);
+    replaced.retain(|c| !req.keep.contains(&c.id));
+    let mut conflicts = reg.validate(&*world, req, &made);
+    conflicts.extend(replaced);
     Ok(Outcome {
         drafts: made,
         conflicts,
