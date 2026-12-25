@@ -190,6 +190,10 @@ name = { value = "Old Ves" }
 
 #[test]
 fn names_never_echo() {
+    // Two names that share a first word aren't alike for that.
+    let shops = ["the grey stone".to_string()];
+    assert!(!names::echoes_with("The Quiet Stone", &shops, false));
+    assert!(names::echoes_with("The Gray Stone", &shops, false));
     let existing = vec!["calix".to_string(), "aldric vane".to_string()];
     assert!(echoes("Calix", &existing));
     assert!(echoes("Calex", &existing));
@@ -480,4 +484,70 @@ name = { names = "lowland" }
             .unwrap_err()
             .contains("moods, moods-old, qualities")
     );
+}
+
+#[test]
+fn a_shop_isnt_repeated_and_prices_its_stock() {
+    let root = vault("shop");
+    let w = |rel: &str, text: &str| {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    w(
+        ".types/shop.toml",
+        "name = \"shop\"\n[fields]\nlocation = { type = \"link\", to = [\"settlement\"] }\nkind = { type = \"text\" }\nstock = { type = \"list<text>\" }\nkeeper = { type = \"link\", to = [\"character\"] }\n",
+    );
+    w(
+        "docs/Shops/The Old Forge.md",
+        "---\ncomponents: [shop]\nkind: smithy\nlocation: \"[[Millford]]\"\n---\n",
+    );
+    w(
+        ".lorewright/lists/stock.toml",
+        "values = [\"nails, {10-20*} cp\", \"rope, {50} feet, {4*} sp\"]\n",
+    );
+    w(
+        ".lorewright/generators/shop.toml",
+        r#"makes = ["shop"]
+name = { value = "The New Shop" }
+[from.settlement]
+location = "it"
+[fields]
+_have = { query = 'shop && location == "{location}"', field = "kind", n = 9 }
+_dear = { value = "3" }
+kind = { table = { smithy = 50, bakery = 1 }, not = ["{_have}"] }
+stock = { list = "stock", n = 2, times = "{_dear}" }
+keeper = { query = "character", not = "[[Odo Vane]]" }
+"#,
+    );
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Gens::load(&root).unwrap();
+    let ops = Ops::new(&v, Some(&s), "t");
+    let mut prices = std::collections::BTreeSet::new();
+    for seed in 0..30 {
+        let req = Request {
+            generator: "shop",
+            from: Some("Millford"),
+            set: vec![],
+            name: None,
+            folder: None,
+            at: None,
+            rolls: Default::default(),
+        };
+        let mut gen_ = Generator::new(&g, &ops, Rng::new(seed));
+        let d = gen_.draft(&req).unwrap();
+        assert_eq!(d.get("kind").unwrap(), &vec!["bakery".to_string()], "seed {seed}");
+        assert!(
+            d.get("keeper").is_none_or(|k| k.is_empty()),
+            "a note named in `not` is left out"
+        );
+        let stock = d.get("stock").unwrap();
+        assert!(stock.contains(&"rope, 50 feet, 12 sp".to_string()), "{stock:?}");
+        let nails = stock.iter().find_map(|x| x.strip_prefix("nails, ")).unwrap();
+        let price: u32 = nails.trim_end_matches(" cp").parse().unwrap();
+        assert!((30..=60).contains(&price) && price.is_multiple_of(3), "{nails}");
+        prices.insert(price);
+    }
+    assert!(prices.len() > 3, "the dice are rolled each time");
 }

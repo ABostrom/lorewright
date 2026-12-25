@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use toml::Value as T;
 
 use crate::generate::{Start, name_picker};
-use crate::pick::{num, pick_case, weights_of};
+use crate::pick::{has_roll, num, pick_case, rolled, rolled_from, unrolled, weights_of};
 use crate::*;
 
 /// A `range` this long or shorter is written out number by number.
@@ -136,11 +136,12 @@ impl Generator<'_, '_> {
         match p {
             T::String(s) if matches!(s.as_str(), "ask" | "blank" | "") => return Ok(()),
             T::String(s) => {
-                out.offer(one(self.fill(s, d, src)));
+                let all = vec![(s.clone(), 1.0)];
+                out.offer(self.filled(all, 1.0, d, src, &field));
                 return Ok(());
             }
             T::Array(_) => {
-                out.offer(self.filled(weights_of(p), d, src));
+                out.offer(self.filled(weights_of(p), 1.0, d, src, &field));
                 return Ok(());
             }
             T::Table(_) => {}
@@ -150,6 +151,7 @@ impl Generator<'_, '_> {
             }
         }
         let text = |k: &str| p.get(k).and_then(T::as_str);
+        let times = self.times(p, d, src);
         // `n = 2` or `n = [1, 3]`.
         let several = match p.get("n") {
             Some(T::Array(a)) => a.last().and_then(T::as_integer).unwrap_or(1) > 1,
@@ -172,13 +174,14 @@ impl Generator<'_, '_> {
             match v {
                 T::Array(_) => {
                     out.several = true;
-                    out.offer(self.filled(weights_of(v), d, src));
+                    out.offer(self.filled(weights_of(v), times, d, src, &field));
                 }
-                T::String(s) => out.offer(one(self.fill(s, d, src))),
+                T::String(_) => out.offer(self.filled(weights_of(v), times, d, src, &field)),
                 v => out.offer(one(v.to_string())),
             }
         } else if let Some(t) = p.get("table") {
-            out.offer(self.filled(weights_of(t), d, src));
+            let all = self.allowed(p, weights_of(t), d, src);
+            out.offer(self.filled(all, times, d, src, &field));
         } else if text("copy").is_some() {
             let mut whole = p.clone();
             if let T::Table(t) = &mut whole {
@@ -200,36 +203,63 @@ impl Generator<'_, '_> {
             out.offer(list.groups.keys().map(|g| (g.clone(), 1.0)));
         } else if let Some(t) = p.get("pick") {
             out.several |= several;
-            out.offer(self.filled(weights_of(t), d, src));
+            let all = self.allowed(p, weights_of(t), d, src);
+            out.offer(self.filled(all, times, d, src, &field));
         } else if let Some(l) = text("list") {
             out.several |= several;
             let (all, _) = self.listed(l, d, src, &field)?;
-            out.offer(self.filled(all, d, src));
+            let all = self.allowed(p, all, d, src);
+            out.offer(self.filled(all, times, d, src, &field));
         }
         Ok(())
     }
 
-    fn filled(&self, all: Vec<(String, f64)>, d: &Draft, src: Option<&Note>) -> Vec<(String, f64)> {
-        let fill = |(v, w): (String, f64)| (self.fill(&v, d, src), w);
-        all.into_iter().map(fill).collect()
+    /// Entries as they would be written. One the field already holds keeps the numbers it was rolled
+    /// with, and the others show the same ones each time they are asked for.
+    fn filled(
+        &self,
+        all: Vec<(String, f64)>,
+        times: f64,
+        d: &Draft,
+        src: Option<&Note>,
+        field: &str,
+    ) -> Vec<(String, f64)> {
+        let fill = |text: &str| self.fill(text, d, src);
+        let held = d.get(field).map(Vec::as_slice).unwrap_or_default();
+        let one = |(entry, weight): (String, f64)| {
+            if !has_roll(&entry) {
+                return (fill(&entry), weight);
+            }
+            if let Some(v) = held.iter().find(|v| rolled_from(&entry, v, fill)) {
+                return (v.clone(), weight);
+            }
+            let mut rng = Rng::new(pipeline::mix(0, &entry));
+            (fill(&rolled(&entry, times, &mut rng)), weight)
+        };
+        all.into_iter().map(one).collect()
     }
 }
 
 impl List {
-    /// Every entry with its weight, in the order the file has them.
+    /// Every entry with its weight, in the order the file has them. A number left to the dice shows as
+    /// its range.
     pub fn choices(&self) -> Vec<Choice> {
         let weight = |v: &String| self.weights.get(v).copied().unwrap_or(1.0);
         let all = self.entries().into_iter().map(|(value, _)| Choice {
             weight: weight(&value),
-            value,
+            value: unrolled(&value),
         });
         all.collect()
     }
 
     /// `n` different entries by weight, one at most of each axis.
     pub fn roll(&self, rng: &mut Rng, n: usize) -> Vec<String> {
-        let all: Vec<(String, f64)> = self.choices().into_iter().map(|c| (c.value, c.weight)).collect();
+        let weight = |v: &String| self.weights.get(v).copied().unwrap_or(1.0);
+        let all: Vec<(String, f64)> = (self.entries().into_iter().map(|(v, _)| v))
+            .map(|v| (v.clone(), weight(&v)))
+            .collect();
         let groups: Vec<Vec<String>> = self.axes.values().cloned().collect();
-        crate::generate::several(rng, &all, n, &groups)
+        let got = crate::generate::several(rng, &all, n, &groups);
+        got.iter().map(|v| rolled(v, 1.0, rng)).collect()
     }
 }

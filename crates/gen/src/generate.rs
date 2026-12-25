@@ -519,16 +519,10 @@ impl<'g, 'w> Generator<'g, 'w> {
                 return Ok(match s.as_str() {
                     "ask" => Picked::Ask,
                     "blank" | "" => Picked::Blank,
-                    _ => Picked::Values(vec![self.fill(s, d, src)]),
+                    _ => Picked::Values(vec![self.written(s, 1.0, d, src)]),
                 });
             }
-            T::Array(a) => {
-                let opts: Vec<(String, f64)> = a
-                    .iter()
-                    .filter_map(|v| v.as_str().map(|s| (s.to_string(), 1.0)))
-                    .collect();
-                return Ok(self.one_of(&opts, d, src));
-            }
+            T::Array(_) => return Ok(self.one_of(&weights_of(p), 1.0, d, src)),
             T::Table(_) => {}
             other => return Ok(Picked::Values(vec![other.to_string()])),
         }
@@ -565,21 +559,22 @@ impl<'g, 'w> Generator<'g, 'w> {
         if p.get("blank").and_then(T::as_bool) == Some(true) {
             return Ok(Picked::Blank);
         }
+        let times = self.times(p, d, src);
         if let Some(v) = p.get("value") {
             return Ok(match v {
                 T::Array(a) => Picked::Values(
                     a.iter()
                         .filter_map(T::as_str)
-                        .map(|s| self.fill(s, d, src))
+                        .map(|s| self.written(s, times, d, src))
                         .collect(),
                 ),
-                T::String(s) => Picked::Values(vec![self.fill(s, d, src)]),
+                T::String(s) => Picked::Values(vec![self.written(s, times, d, src)]),
                 o => Picked::Values(vec![o.to_string()]),
             });
         }
         if let Some(t) = p.get("table") {
-            let opts = weights_of(t);
-            return Ok(self.one_of(&opts, d, src));
+            let opts = self.allowed(p, weights_of(t), d, src);
+            return Ok(self.one_of(&opts, times, d, src));
         }
         if let Some(c) = p.get("copy").and_then(T::as_str)
             && c.starts_with("here.")
@@ -638,7 +633,7 @@ impl<'g, 'w> Generator<'g, 'w> {
             return Ok(Picked::Blank);
         }
         if let Some(t) = p.get("pick") {
-            let opts = weights_of(t);
+            let opts = self.allowed(p, weights_of(t), d, src);
             let groups: Vec<Vec<String>> = p
                 .get("exclude")
                 .and_then(T::as_array)
@@ -651,13 +646,16 @@ impl<'g, 'w> Generator<'g, 'w> {
                 .unwrap_or_default();
             let n = count(p.get("n"), &mut self.rng);
             let got = several(&mut self.rng, &opts, n, &groups);
-            return Ok(Picked::Values(got.iter().map(|v| self.fill(v, d, src)).collect()));
+            let got = got.iter().map(|v| self.written(v, times, d, src));
+            return Ok(Picked::Values(got.collect()));
         }
         if let Some(l) = p.get("list").and_then(T::as_str) {
             let (opts, groups) = self.listed(l, d, src, field)?;
+            let opts = self.allowed(p, opts, d, src);
             let n = count(p.get("n"), &mut self.rng);
             let got = several(&mut self.rng, &opts, n, &groups);
-            return Ok(Picked::Values(got.iter().map(|v| self.fill(v, d, src)).collect()));
+            let got = got.iter().map(|v| self.written(v, times, d, src));
+            return Ok(Picked::Values(got.collect()));
         }
         if let Some(n) = p.get("names").and_then(T::as_str) {
             let kind = p.get("kind").and_then(T::as_str).unwrap_or("person");
@@ -758,25 +756,57 @@ impl<'g, 'w> Generator<'g, 'w> {
                 }
             }
             None => {
-                // Never the draft itself, nor anyone `not` names (`not = ["{spouse}", "{friends}"]`:
-                // a rival who isn't already a friend or a wife).
-                let mut skip: Vec<String> = vec![query::norm(&d.name)];
-                let nots: Vec<String> = match p.get("not") {
-                    Some(T::Array(a)) => a.iter().filter_map(T::as_str).map(str::to_string).collect(),
-                    Some(T::String(s)) => vec![s.clone()],
-                    _ => Vec::new(),
-                };
-                for x in nots {
-                    skip.extend(self.values_of(&x, d, src).iter().map(|v| query::norm(v)));
-                }
+                // Never the draft itself.
+                let own = query::norm(&d.name);
                 opts = notes
                     .iter()
-                    .filter(|n| !skip.contains(&query::norm(&n.stem)))
+                    .filter(|n| query::norm(&n.stem) != own)
                     .map(|n| (format!("[[{}]]", n.stem), 1.0))
                     .collect()
             }
         }
-        Ok(opts)
+        Ok(self.allowed(p, opts, d, src))
+    }
+
+    /// The options a picker's `not` leaves: `not = ["{spouse}", "{friends}"]` for a rival who isn't
+    /// already a friend or a wife, `not = ["{_have}"]` for a kind of shop the town hasn't got.
+    pub(crate) fn allowed(
+        &self,
+        p: &T,
+        mut opts: Vec<(String, f64)>,
+        d: &Draft,
+        src: Option<&Note>,
+    ) -> Vec<(String, f64)> {
+        let nots: Vec<&str> = match p.get("not") {
+            Some(T::Array(a)) => a.iter().filter_map(T::as_str).collect(),
+            Some(T::String(s)) => vec![s],
+            _ => return opts,
+        };
+        // A name (`"[[Millford]]"`) as well as a field.
+        let of = |not: &str| {
+            let mut all = self.values_of(not, d, src);
+            all.extend((!not.contains('{')).then(|| not.to_string()));
+            all
+        };
+        let skip: Vec<String> = nots.into_iter().flat_map(of).map(|v| query::norm(&v)).collect();
+        opts.retain(|(o, _)| !skip.contains(&query::norm(o)));
+        opts
+    }
+
+    /// What a picker multiplies the numbers marked `*` in its entries by: `times = "{_rate}"`, or a
+    /// number. 1 where that is blank.
+    pub(crate) fn times(&self, p: &T, d: &Draft, src: Option<&Note>) -> f64 {
+        let times = match p.get("times") {
+            Some(T::String(s)) => self.fill_with(s, d, src, true).trim().parse().ok(),
+            other => other.and_then(num),
+        };
+        times.filter(|x: &f64| x.is_finite() && *x >= 0.0).unwrap_or(1.0)
+    }
+
+    /// An entry as it goes in the note: its numbers rolled, then its placeholders filled.
+    fn written(&mut self, entry: &str, times: f64, d: &Draft, src: Option<&Note>) -> String {
+        let rolled = rolled(entry, times, &mut self.rng);
+        self.fill(&rolled, d, src)
     }
 
     /// What a `list` picker picks from, by weight, and the groups it takes one of at most.
@@ -809,10 +839,10 @@ impl<'g, 'w> Generator<'g, 'w> {
     }
 
     /// One option by weight; options may hold `{field}` placeholders.
-    fn one_of(&mut self, opts: &[(String, f64)], d: &Draft, src: Option<&Note>) -> Picked {
+    fn one_of(&mut self, opts: &[(String, f64)], times: f64, d: &Draft, src: Option<&Note>) -> Picked {
         let w: Vec<f64> = opts.iter().map(|o| o.1).collect();
         match self.rng.weighted(&w) {
-            Some(i) => Picked::Values(vec![self.fill(&opts[i].0, d, src)]),
+            Some(i) => Picked::Values(vec![self.written(&opts[i].0, times, d, src)]),
             None => Picked::Blank,
         }
     }

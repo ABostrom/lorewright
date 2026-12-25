@@ -41,7 +41,12 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 | `range = [16, "{its.age} - 18"]` | a whole number; bounds may be sums, `min(a, b)`, `max(a, b)` |
 | `on = "{field}", cases = {...}` | a switch: exact matches, `a\|b`, `*` globs, number tests (`>60`, `20-30`), `_` for the rest |
 
-Any picker also takes `chance = 0.3`, `else = { ... }` and `gap = "no surnames for {culture}"`.
+Any picker also takes `chance = 0.3`, `else = { ... }` and `gap = "no surnames for {culture}"`. On `table`,
+`pick`, `list` and `query`, `not = ["{_have}", "[[Millford]]"]` leaves options out: fields that hold them, or names.
+
+An entry can hold numbers for the dice: `"nails, {8-12} copper"`. With a star, `{8-12*}`, the number is
+multiplied by the picker's `times = "{_rate}"`, which is how a dear shop charges more for everything.
+
 Placeholders: `{field}`, `{field:first}`, `{it}`, `{its.path}`, `{here.key}`, `{field.sub}`. A field
 starting with `_` steers other picks and is never written.
 
@@ -51,7 +56,7 @@ ties earlier drafts together: `ties = "rivals"`, `among = "households"`.
 
 ## Example
 
-These four files come with the example world. In a vault with its `settlement`, `character` and `region`
+These four files are from the example world. In a vault with its `settlement`, `character` and `region`
 traits, `lorewright gen village --from <a region>` drafts a village and its people. Copy them into
 a vault of your own and change the names.
 
@@ -97,7 +102,6 @@ What people and places are called:
 
 ```toml
 # .lorewright/names/saltreach.toml
-# How the Saltreach names its people and places.
 [parts]
 given = ["Alder", "Bram", "Cass", "Dunstan", "Elsie", "Fenn", "Greta", "Hesper", "Ivo", "Jory", "Kit", "Lark", "Maud", "Nell", "Osric", "Petra", "Rafe", "Sable", "Tilda", "Wat"]
 family = ["Carter", "Dyker", "Eeler", "Fowler", "Heron", "Mercer", "Oakes", "Panner", "Reed", "Rusk", "Teal", "Withy"]
