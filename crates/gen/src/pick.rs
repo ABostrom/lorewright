@@ -1,6 +1,7 @@
 //! Small helpers the pickers share: switch-case matching, number tests, weights, ordering.
 
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
 use regex::Regex;
 use toml::Value as T;
@@ -222,9 +223,71 @@ pub(crate) fn weights_of(t: &T) -> Vec<(String, f64)> {
     }
 }
 
+/// A number an entry leaves to the dice: `{8-12}`, with `*` where the picker's `times` counts
+/// (`{8-12*} sp`). No field starts with a digit, so none is taken for one.
+static ROLL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\{\s*(\d{1,9})\s*(?:-\s*(\d{1,9})\s*)?(\*)?\s*\}").unwrap());
+
+/// An entry with its numbers rolled. Nothing is drawn for an entry without any.
+pub(crate) fn rolled(entry: &str, times: f64, rng: &mut Rng) -> String {
+    let one = |c: &regex::Captures| {
+        let end = |i: usize| c.get(i).and_then(|m| m.as_str().parse::<i64>().ok());
+        let a = end(1).unwrap_or_default();
+        let b = end(2).unwrap_or(a);
+        let (lo, hi) = (a.min(b), a.max(b));
+        let n = lo + rng.below((hi - lo + 1) as usize) as i64;
+        match c.get(3) {
+            // Something that costs anything never comes to nothing.
+            Some(_) => ((n as f64 * times).round() as i64).max(n.min(1)).to_string(),
+            None => n.to_string(),
+        }
+    };
+    ROLL.replace_all(entry, one).into_owned()
+}
+
+/// An entry as a list shows it, before anything is rolled: `{8-12*} sp` is `8-12 sp`.
+pub(crate) fn unrolled(entry: &str) -> String {
+    let range = |c: &regex::Captures| match c.get(2) {
+        Some(hi) => format!("{}-{}", &c[1], hi.as_str()),
+        None => c[1].to_string(),
+    };
+    ROLL.replace_all(entry, range).into_owned()
+}
+
+/// Whether `value` is this entry with its numbers rolled. `fill` fills the placeholders between them.
+pub(crate) fn rolled_from(entry: &str, value: &str, fill: impl Fn(&str) -> String) -> bool {
+    let between: Vec<String> = ROLL.split(entry).map(|part| regex::escape(&fill(part))).collect();
+    Regex::new(&format!("^{}$", between.join(r"\d+"))).is_ok_and(|r| r.is_match(value))
+}
+
+pub(crate) fn has_roll(entry: &str) -> bool {
+    ROLL.is_match(entry)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_in_an_entry() {
+        let mut rng = Rng::new(1);
+        for _ in 0..50 {
+            let got = rolled("arrows, {20} for {8-12} sp", 9.0, &mut rng);
+            let price: i64 = got["arrows, 20 for ".len()..got.len() - 3].parse().unwrap();
+            assert!((8..=12).contains(&price), "{got}");
+        }
+        assert_eq!(rolled("{10*} gp, {3} left", 1.5, &mut rng), "15 gp, 3 left");
+        assert_eq!(rolled("{1*} cp", 0.2, &mut rng), "1 cp");
+        assert_eq!(rolled("{0*} cp", 3.0, &mut rng), "0 cp");
+        assert_eq!(rolled("{ 7 - 7 } of {it}", 1.0, &mut rng), "7 of {it}");
+        let before = rng.clone().next_u64();
+        rolled("like {its.owner}", 1.0, &mut rng);
+        assert_eq!(rng.next_u64(), before, "an entry without numbers draws none");
+        assert_eq!(unrolled("a {2-4} lb bag, {8*} sp"), "a 2-4 lb bag, 8 sp");
+        let same = |s: &str| s.to_string();
+        assert!(rolled_from("nails (box), {2-4*} sp", "nails (box), 17 sp", same));
+        assert!(!rolled_from("nails (box), {2-4*} sp", "nails (box), dear", same));
+    }
 
     #[test]
     fn sums_with_min_and_max() {

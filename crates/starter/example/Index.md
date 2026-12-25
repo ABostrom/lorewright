@@ -17,8 +17,10 @@ ago a gate failed, and each blames the other. [[The Ebb]] would like a word with
 6. **Print a letter.** Open [[A Letter from Wren]], then Views, then Handout. The GM's part stays off the page.
 7. **Draft a village.** On [[Greyfen]], open Views, then Generate, and press **village**. Nothing is written until you
    press Create notes.
-8. **Break something.** Change a link to a name that doesn't exist, and watch the count at the bottom left.
-9. **Take it back.** Ctrl Alt Z undoes the last change, even after a restart.
+8. **Draft a shop.** On [[Harrowmouth]], open Views, then Generate, and press **shop**: whoever keeps it, what is on
+   the shelves and for how much, and a piece or two with a history. A town is never given the same kind twice.
+9. **Break something.** Change a link to a name that doesn't exist, and watch the count at the bottom left.
+10. **Take it back.** Ctrl Alt Z undoes the last change, even after a restart.
 
 One note is still to be written: [[The Lantern House]]. Click it to make it.
 
