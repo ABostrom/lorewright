@@ -49,7 +49,6 @@ Shows the draft and its conflicts; nothing is written until --lock. Keep a draft
 
 ```
 lorewright gen list
-lorewright gen list moods --roll 3
 lorewright gen village --from Greyfen --seed 7 --save draft.json
 lorewright gen --request draft.json --reroll village.0/folk.1 --save draft.json
 lorewright gen --request draft.json --choices village.0.size
