@@ -130,6 +130,30 @@ A stage can also have `chance = 0.25` (only sometimes, per parent), `when = { fi
 is = "smith|miller" }` (only for parents whose field matches; `not` for the reverse) and
 `link_back = "leadership"` (add each new note to that list on its parent).
 
+### Adding to what is there
+
+A run can start from a note its first stage would have made: the `village` pipeline from a village, or
+a household round somebody. That note is kept, and the other stages add to it. So that they add only what
+is missing, say how to find what is there:
+
+```toml
+[[stage]]
+id = "households"
+generator = "householder"
+from = "village"
+n = [3, 6]
+existing = 'character && location == "{it}" && children'   # {it} is the village
+together = ["spouse", "children"]                          # a couple, and a parent of theirs, are one
+```
+
+Those found count towards `n`. A stage that fills the one place in a two-way link (a spouse) needs no
+`existing`: whoever has the place is found. The panel shows what is **Already there**, and every
+change the run would make to existing notes. `gen --count households=2` asks for two new ones whatever is there.
+
+**Use existing note** on a draft (`gen --use village.0/folk.1=Edda`) puts a note of yours in that place, and
+what comes after builds on it. It gains the links that belong there and nothing else. If it already
+says something else (a home in another town) that stays, and the draft says so: `change` alters it.
+
 A stage can tie earlier drafts together instead of making notes:
 
 ```toml
@@ -141,12 +165,51 @@ n = [0, 2]
 optional = true
 ```
 
-Pairs already linked some other way (friends, kin) are skipped.
+Pairs already linked some other way (friends, kin) are skipped. Somebody the `among` stage found
+there already can be in a pair with a new draft, but two of them never are.
 
 Every draft has a key that is its path: `village.0/folk.2`. Pins, rerolls and kept conflicts hang on
 the key, and each draft's seed comes from (run seed, key), so rerolling one villager, or switching a
 stage off, leaves every other draft as it was. A request with the same seed always gives the same
 draft. To run a generator that shares a pipeline's name, ask for `gen:<name>`.
+
+### Options and presets
+
+What a run makes can be changed without changing its pipeline: in the panel's **Advanced** section, or
+with `gen`. The options are by stage:
+
+| Option | `gen` | Says |
+|---|---|---|
+| count | `--count folk=2-4` | how many new ones, whatever is there already |
+| chance | `--chance spouse=always` | the odds each is made (`never`, `always` or 0 to 1) |
+| limit | `--limit folk.age=20-40`, `--limit "folk.trade=smith; miller"` | what a field may be |
+| field chance | `--chance folk.affiliation=never` | the odds a field has a value |
+| between | `--between "feuds=Edda; village.0/households.1"` | who a tie is between: one end, or both |
+| surnames | `--surnames folk=allow` | whether strangers may share a surname |
+
+`gen <run> --fields folk` lists what can be limited. A limit doesn't replace a field's picker: what
+it gives stands when it is allowed, and is picked again from what is left when it isn't. So the other
+fields, and the drafts that already fit, stay as they were. A value the picker would never give is taken as it is.
+
+Somebody new isn't given the surname of anybody in the run, or found there, unless a picker gives them that
+family (`parts = { family = ... }`) or the grammar has too few names to avoid it.
+
+Options kept by name are a preset, `.lorewright/presets/<name>.toml` (**Save preset**, or
+`gen --save-preset "Smiths and millers"`; `--preset` uses one):
+
+```toml
+run = "village"
+off = ["elder"]
+
+[stage.folk]
+count = [4, 6]
+
+[stage.folk.fields.trade]
+only = ["smith", "miller"]
+
+[stage.folk.fields.age]
+range = [20, 40]
+```
 
 ## Conflicts and fixers
 
@@ -159,6 +222,7 @@ After every change the draft is validated. Built-in rules:
 | `ask` | a generator left fields for you to fill in | `keep` |
 | `on-water` | a place drafted at a point in the sea | `keep` |
 | `replaces` | a draft would take somebody's place in a link that holds only one, kept two-way (a second `spouse`); locking in is refused until it is allowed | `replace` |
+| `elsewhere` | an existing note used here keeps another value where the run would link it | `change`, `keep` |
 | `age-order` | a child older than a parent allows | `reroll`, `keep` |
 
 The vault check also runs on the staged notes: new errors are shown before you lock in. Two-way

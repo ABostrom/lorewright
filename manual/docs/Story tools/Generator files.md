@@ -46,7 +46,8 @@ Placeholders: `{field}`, `{field:first}`, `{it}`, `{its.path}`, `{here.key}`, `{
 starting with `_` steers other picks and is never written.
 
 **Pipeline stages**: `generator`, `from` (one per parent), `n = [2, 4]`, `optional`, `chance`,
-`when = { field = "profession", is = "smith|miller" }`, `link_back = "leadership"`; or a stage that
+`when = { field = "profession", is = "smith|miller" }`, `link_back = "leadership"`, `existing = 'character && location == "{it}"'` (a query for what is already there,
+counted towards `n`) with `together = ["spouse"]` (fields that make several count as one); or a stage that
 ties earlier drafts together: `ties = "rivals"`, `among = "households"`.
 
 ## Example
@@ -125,6 +126,8 @@ id = "folk"
 generator = "villager"
 from = "village"
 n = [2, 4]
+# Started from a village that has people, it adds only as many as are missing.
+existing = 'character && location == "{it}" && living_status == living'
 optional = true
 
 [[stage]]

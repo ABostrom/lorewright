@@ -29,8 +29,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use toml::Value as T;
 
+use crate::existing::{self, Change, Found};
 use crate::rules::{REPLACE, REPLACES, Registry};
-use crate::{Choices, Draft, Gens, Rng, World};
+use crate::{Choices, Draft, Gens, Options, Rng, World, options};
 use lorewright_core::ops::Fields;
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -78,6 +79,29 @@ pub struct Stage {
     /// link runs both ways even where the vault keeps no two-way rule for it.
     #[serde(default)]
     pub link_back: Option<String>,
+    /// A query for what is already there of this kind, about the starting note (`existing = 'character &&
+    /// role == head && role_of == "{it}"'`). They count towards `n`, so a run for a place that has people
+    /// adds only what is missing.
+    #[serde(default)]
+    pub existing: Option<String>,
+    /// Fields that join several of those into one (`together = ["spouse", "children"]`): a couple and the
+    /// parent who lives with them are one household.
+    #[serde(default)]
+    pub together: Vec<String>,
+}
+
+impl Stage {
+    /// How few and how many its file asks for.
+    pub fn usual(&self) -> [usize; 2] {
+        let whole = |v: Option<&T>| v.and_then(T::as_integer).map(|n| n.max(0) as usize);
+        match &self.n {
+            Some(T::Array(a)) => {
+                let low = whole(a.first()).unwrap_or(1);
+                [low, whole(a.get(1)).unwrap_or(low).max(low)]
+            }
+            n => [whole(n.as_ref()).unwrap_or(1); 2],
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -116,6 +140,12 @@ pub struct Request {
     /// (`{here.*}`), and locking in places them there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<[f64; 2]>,
+    /// key -> a note the vault has, that fills this place instead of a new one.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub existing: BTreeMap<String, String>,
+    /// stage -> what is changed about it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub options: BTreeMap<String, Options>,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
@@ -125,6 +155,9 @@ pub struct Made {
     /// The name it was staged under (a stand-in when it has none yet).
     pub staged_as: String,
     pub draft: Draft,
+    /// A note the vault has. Its draft holds only what the run gives it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub existing: bool,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
@@ -155,6 +188,12 @@ impl Conflict {
 pub struct Outcome {
     pub drafts: Vec<Made>,
     pub conflicts: Vec<Conflict>,
+    /// What was there already, by stage.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub found: Vec<Found>,
+    /// What changes in notes the vault already has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<Change>,
 }
 
 /// A world the run can stage notes into, so later stages can start from them.
@@ -163,6 +202,17 @@ pub trait Stager: World {
     fn stage(&mut self, d: &Draft, name: &str) -> Result<String, String>;
     /// Add `item` to the list `field` on the note called `on`.
     fn link(&mut self, on: &str, field: &str, item: &str) -> Result<(), String>;
+    /// Set `field`, whatever it held, on the note called `on`.
+    fn put(&mut self, on: &str, field: &str, values: &[String]) -> Result<(), String>;
+    /// Give a note the vault has these values: added to a list, or in place of what a single field held.
+    fn give(&mut self, on: &str, field: &str, values: &[String]) -> Result<(), String> {
+        let note = self.note(&self.resolve(on)?)?;
+        let known = self.schema().and_then(|s| s.field(&note.traits, field));
+        match known.is_some_and(|f| f.kind.starts_with("list")) {
+            true => values.iter().try_for_each(|v| self.link(on, field, v)),
+            false => self.put(on, field, values),
+        }
+    }
 }
 
 /// Whether the note called `name` passes a stage's `when`.
@@ -251,6 +301,26 @@ pub fn choices(
     found.ok_or_else(|| format!("no draft called '{key}' (there is {})", keys.join(", ")))
 }
 
+/// What each field a picker fills could be, in the first new draft of `stage`: what limits can be set.
+pub fn fields(
+    reg: &Registry,
+    world: &mut dyn Stager,
+    req: &Request,
+    stage: &str,
+) -> Result<Vec<Choices>, String> {
+    let mut found = None;
+    run_asking(reg, world, req, &mut |at, world, ask, draft| {
+        let key = at.rsplit('/').next().unwrap_or(at);
+        if found.is_none() && key.rsplit_once('.').is_some_and(|(s, _)| s == stage) {
+            let from = reg.generator(ask.generator);
+            let all = draft.picked.iter().map(|f| from.choices(world, ask, draft, f));
+            found = Some(all.collect::<Result<Vec<_>, _>>()?);
+        }
+        Ok(())
+    })?;
+    Ok(found.unwrap_or_default())
+}
+
 /// Told of each draft before it is staged: its key, the world so far, what was asked and what was made.
 type Told<'t> = dyn FnMut(&str, &dyn World, &crate::Request, &Draft) -> Result<(), String> + 't;
 
@@ -263,15 +333,18 @@ fn run_asking(
     let stages = stages_of(&reg.gens, &req.run);
     let mut made: Vec<Made> = Vec::new();
     // Found before each draft is staged: afterwards the old link is gone.
-    let mut replaced: Vec<Conflict> = Vec::new();
+    let mut noticed: Vec<Conflict> = Vec::new();
+    let mut there: Vec<Found> = Vec::new();
+    let whole = reg.gens.pipelines.contains_key(&req.run);
     for st in &stages {
         if st.optional && req.off.contains(&st.id) {
             continue;
         }
         if let Some(field) = &st.ties {
-            tie(world, req, st, field, &mut made)?;
+            tie(world, req, st, field, &mut made, &there)?;
             continue;
         }
+        let own = req.options.get(&st.id);
         // Each starting draft (or the run's own start) gets its own children. A child's key is its
         // path (`village.0/households.2`), so rerolling or resizing one branch leaves the others be.
         let parents: Vec<(Option<String>, String)> = match st.from.as_deref() {
@@ -290,17 +363,82 @@ fn run_asking(
             }
         };
         for (parent, prefix) in &parents {
+            // Started from what its first stage would make, a run adds to that.
+            let itself = (parent.as_deref())
+                .filter(|p| prefix.is_empty() && existing::stands_for(&reg.gens, &*world, &req.run, st, p));
+            if let Some(note) = itself {
+                let key = format!("{}.0", st.id);
+                let (draft, _) = existing::cast(&reg.gens, &*world, st, (&key, note), None, req)?;
+                made.push(Made {
+                    key,
+                    stage: st.id.clone(),
+                    staged_as: draft.name.clone(),
+                    draft,
+                    existing: true,
+                });
+                continue;
+            }
             if let (Some(w), Some(p)) = (&st.when, parent)
                 && !passes(&*world, p, w)
             {
                 continue;
             }
             let mut count_rng = Rng::new(mix(req.seed, &format!("{prefix}{}#n", st.id)));
-            let n = crate::count(st.n.as_ref(), &mut count_rng);
+            let mut n = crate::count(st.n.as_ref(), &mut count_rng);
+            if let Some(p) = parent {
+                let notes = existing::found(&reg.gens, &*world, st, p, &made)
+                    .map_err(|e| format!("stage '{}': {e}", st.id))?;
+                // A generator run by itself was asked for one more.
+                if whole {
+                    n = n.saturating_sub(notes.len());
+                }
+                if !notes.is_empty() {
+                    there.push(Found {
+                        stage: st.id.clone(),
+                        of: p.clone(),
+                        notes,
+                    });
+                }
+            }
+            if let Some([low, high]) = own.and_then(|o| o.count) {
+                n = between(&mut count_rng, low, high);
+            }
+            // Room for every existing note given a place here.
+            let place = |k: &String| {
+                k.strip_prefix(&format!("{prefix}{}.", st.id))?
+                    .parse::<usize>()
+                    .ok()
+            };
+            n = (req.existing.keys().filter_map(place)).fold(n, |n, i| n.max(i + 1));
             for i in 0..n {
                 let key = format!("{prefix}{}.{i}", st.id);
+                if let Some(note) = req.existing.get(&key) {
+                    let (draft, elsewhere) =
+                        existing::cast(&reg.gens, &*world, st, (&key, note), parent.as_deref(), req)
+                            .map_err(|e| format!("{key}: {e}"))?;
+                    let name = draft.name.clone();
+                    if let Some(m) = made.iter().find(|m| m.staged_as == name) {
+                        return Err(format!("{name} is already used at {}", m.key));
+                    }
+                    noticed.extend(elsewhere);
+                    noticed.extend(crate::rules::replaced(&*world, &key, &name, &draft));
+                    for (field, values) in &draft.fields {
+                        world.give(&name, field, values)?;
+                    }
+                    if let (Some(f), Some(p)) = (&st.link_back, parent) {
+                        world.link(p, f, &format!("[[{name}]]"))?;
+                    }
+                    made.push(Made {
+                        key,
+                        stage: st.id.clone(),
+                        staged_as: name,
+                        draft,
+                        existing: true,
+                    });
+                    continue;
+                }
                 // A pin on the key makes it whatever the odds said.
-                if let Some(c) = st.chance
+                if let Some(c) = own.and_then(|o| o.chance).or(st.chance)
                     && !req.pins.contains_key(&key)
                     && Rng::new(mix(seed_for(req, &key), "chance")).unit() >= c
                 {
@@ -316,6 +454,13 @@ fn run_asking(
                     })
                     .unwrap_or_default();
                 let name = pins.and_then(|p| p.get("name")).and_then(|v| v.first()).cloned();
+                let surnames = match own.is_some_and(|o| o.same_surnames) {
+                    true => Default::default(),
+                    false => (made.iter().map(|m| &m.staged_as))
+                        .chain(there.iter().flat_map(|f| &f.notes))
+                        .filter_map(|n| Some(options::surname(n)?.to_lowercase()))
+                        .collect(),
+                };
                 let ask = crate::Request {
                     generator: &st.generator,
                     from: parent.as_deref(),
@@ -328,6 +473,8 @@ fn run_asking(
                         None
                     },
                     rolls: req.rolls.get(&key).cloned().unwrap_or_default(),
+                    limits: own.map(|o| o.fields.clone()).unwrap_or_default(),
+                    surnames,
                 };
                 let d = reg
                     .generator(&st.generator)
@@ -339,7 +486,7 @@ fn run_asking(
                 } else {
                     d.name.clone()
                 };
-                replaced.extend(crate::rules::replaced(&*world, &key, &staged_as, &d));
+                noticed.extend(crate::rules::replaced(&*world, &key, &staged_as, &d));
                 world.stage(&d, &staged_as).map_err(|e| format!("{key}: {e}"))?;
                 if let (Some(f), Some(p)) = (&st.link_back, parent) {
                     world
@@ -351,71 +498,122 @@ fn run_asking(
                     stage: st.id.clone(),
                     staged_as,
                     draft: d,
+                    existing: false,
                 });
             }
         }
     }
-    replaced.retain(|c| !req.keep.contains(&c.id));
+    noticed.retain(|c| !req.keep.contains(&c.id));
     let mut conflicts = reg.validate(&*world, req, &made);
-    conflicts.extend(replaced);
+    conflicts.extend(noticed);
     Ok(Outcome {
         drafts: made,
         conflicts,
+        found: there,
+        changes: Vec::new(),
     })
 }
 
-/// A `ties` stage: pairs of earlier drafts, linked both ways. The pairs follow the run's seed, so a
-/// reroll of `<stage>` (its key) draws new pairs.
+/// Whether two notes link to each other, either way, in any field.
+fn linked(world: &dyn World, a: &str, b: &str) -> bool {
+    let one_way = |a: &str, b: &str| {
+        let note = world.resolve(a).and_then(|rel| world.note(&rel));
+        note.is_ok_and(|n| {
+            let mut all = n.meta.iter().flat_map(|(_, v)| crate::links(v));
+            all.any(|l| l.eq_ignore_ascii_case(b))
+        })
+    };
+    one_way(a, b) || one_way(b, a)
+}
+
+/// A `ties` stage: pairs of earlier drafts, linked both ways, or of a draft and somebody who was there
+/// already. The pairs follow the run's seed, so a reroll of `<stage>` (its key) draws new pairs.
 fn tie(
     world: &mut dyn Stager,
     req: &Request,
     st: &Stage,
     field: &str,
     made: &mut [Made],
+    there: &[Found],
 ) -> Result<(), String> {
     let among = st.among.as_deref().unwrap_or("");
-    let pool: Vec<usize> = (0..made.len()).filter(|&i| made[i].stage == among).collect();
-    if pool.len() < 2 {
-        return Ok(());
+    let mut pool: Vec<String> = (made.iter().filter(|m| m.stage == among))
+        .map(|m| m.staged_as.clone())
+        .collect();
+    let new = pool.len();
+    pool.extend(
+        there
+            .iter()
+            .filter(|f| f.stage == among)
+            .flat_map(|f| f.notes.clone()),
+    );
+    let own = req.options.get(&st.id);
+    // Those chosen for it may be any note, among the stage's or not.
+    let mut chosen = Vec::new();
+    for who in own.map(|o| o.between.as_slice()).unwrap_or_default() {
+        chosen.push(match made.iter().find(|m| m.key == *who) {
+            Some(m) => m.staged_as.clone(),
+            // Its draft isn't made this time.
+            None if is_key(who) => continue,
+            None => {
+                let rel = world.resolve(who).map_err(|e| format!("{}: {e}", st.id))?;
+                world.note(&rel)?.stem
+            }
+        });
     }
     let mut rng = Rng::new(seed_for(req, &st.id));
-    let n = crate::count(st.n.as_ref(), &mut rng);
+    let mut n = crate::count(st.n.as_ref(), &mut rng);
+    if let Some([low, high]) = own.and_then(|o| o.count) {
+        n = between(&mut Rng::new(mix(req.seed, &format!("{}#n", st.id))), low, high);
+    }
     let back = st.back.as_deref().unwrap_or(field);
-    let mut done: Vec<(usize, usize)> = Vec::new();
-    let mut tries = 0;
-    while done.len() < n && tries < 50 {
-        tries += 1;
-        let a = pool[(rng.unit() * pool.len() as f64) as usize % pool.len()];
-        let b = pool[(rng.unit() * pool.len() as f64) as usize % pool.len()];
-        let key = (a.min(b), a.max(b));
+    let mut done: Vec<(String, String)> = Vec::new();
+    for _ in 0..50 {
+        if done.len() >= n || pool.is_empty() && chosen.len() < 2 {
+            break;
+        }
+        let mut one = |i: usize| {
+            let at = (rng.unit() * pool.len() as f64) as usize % pool.len().max(1);
+            match chosen.get(i) {
+                Some(name) => (name.clone(), true),
+                None => (pool[at].clone(), at < new),
+            }
+        };
+        let ((a, a_new), (b, b_new)) = (one(0), one(1));
+        // Two who were there already are left as they are, unless they were chosen.
+        let asked = a_new || b_new;
         // Two already tied (friends, kin) aren't made rivals as well.
-        let linked = made[a]
-            .draft
-            .fields
-            .iter()
-            .any(|(_, v)| v.iter().any(|x| x == &format!("[[{}]]", made[b].staged_as)))
-            || made[b]
-                .draft
-                .fields
-                .iter()
-                .any(|(_, v)| v.iter().any(|x| x == &format!("[[{}]]", made[a].staged_as)));
-        if a == b || done.contains(&key) || linked {
+        let again = done.contains(&(a.clone(), b.clone())) || done.contains(&(b.clone(), a.clone()));
+        if a == b || again || !asked || linked(world, &a, &b) {
             continue;
         }
-        done.push(key);
-        let (na, nb) = (made[a].staged_as.clone(), made[b].staged_as.clone());
-        world.link(&na, field, &format!("[[{nb}]]"))?;
-        world.link(&nb, back, &format!("[[{na}]]"))?;
-        for (i, f, other) in [(a, field, &nb), (b, back, &na)] {
-            let mut v = made[i].draft.get(f).cloned().unwrap_or_default();
+        for (one, f, other) in [(&a, field, &b), (&b, back, &a)] {
             let item = format!("[[{other}]]");
-            if !v.contains(&item) {
-                v.push(item);
+            world.link(one, f, &item)?;
+            if let Some(m) = made.iter_mut().find(|m| m.staged_as == *one) {
+                let mut v = m.draft.get(f).cloned().unwrap_or_default();
+                if !v.contains(&item) {
+                    v.push(item);
+                }
+                m.draft.put(f, v);
             }
-            made[i].draft.put(f, v);
         }
+        done.push((a, b));
     }
     Ok(())
+}
+
+/// A whole number between two, either included.
+fn between(rng: &mut Rng, low: usize, high: usize) -> usize {
+    low + rng.below(high.saturating_sub(low) + 1)
+}
+
+/// Whether this is a draft's key (`folk.2`, `village.0/folk.2`) rather than a note's name.
+pub fn is_key(k: &str) -> bool {
+    k.split('/').all(|part| {
+        let number = part.rsplit_once('.').map(|(_, n)| n);
+        number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    })
 }
 
 /// Reroll one draft: a new seed, and its hand-given name dropped. Other fields given by hand stay.
