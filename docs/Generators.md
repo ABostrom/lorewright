@@ -14,6 +14,7 @@ a house), so what it makes belongs there. From the CLI: `lorewright gen` (see CL
 |---|---|
 | `.lorewright/generators/<name>.toml` | a generator: what it `makes`, what a starting note passes on (`[from.<trait>]`), pickers per field, how it's named |
 | `.lorewright/pipelines/<name>.toml` | generators chained into stages |
+| `.lorewright/threads/<name>.toml` | how to find one kind of loose thread, and what can start from it |
 | `.lorewright/lists/<name>.toml` | a named list of values, optionally in `[axes]` whose members exclude each other |
 | `.lorewright/names/<name>.toml` | a name grammar: parts, patterns per kind, rules (`forbid`, `min`, `max`) |
 | `.types/<trait>.toml` | `gen = { ... }` on a field: how that field is picked whenever that trait is generated |
@@ -182,6 +183,22 @@ optional = true
 Pairs already linked some other way (friends, kin) are skipped. Somebody the `among` stage found
 there already can be in a pair with a new draft, but two of them never are.
 
+A stage can also add to drafts that are there, once there are others for them to link to:
+
+```toml
+[[stage]]
+id = "aims"
+generator = "aim"      # started from each of them; what it picks becomes part of that draft
+to = "households"
+chance = 0.4
+optional = true
+```
+
+This is how somebody gets something to want and a real neighbour in the way: the `aim` generator picks
+`opposed_by` with a query, which finds the people of this run as well as those who lived there. The
+draft keeps its key, so its fields are pinned and rerolled like the rest. Notes that were there
+already are left alone.
+
 Every draft has a key that is its path: `village.0/folk.2`. Pins, rerolls and kept conflicts hang on
 the key, and each draft's seed comes from (run seed, key), so rerolling one villager, or switching a
 stage off, leaves every other draft as it was. A request with the same seed always gives the same
@@ -224,6 +241,27 @@ only = ["smith", "miller"]
 [stage.folk.fields.age]
 range = [20, 40]
 ```
+
+### Loose threads
+
+What is unsettled round a place is in its notes already: two people at odds, a workplace nobody keeps. A
+file in `.lorewright/threads/` says how to find one kind of it:
+
+```toml
+# .lorewright/threads/opposed.toml
+name = "Opposed"
+from = ["settlement"]                       # traits of the notes to look round; any when left out
+query = 'character && location == "{it}"'   # {it} is the note looked round
+each = "opposed_by"                         # one for every link in this field, once for a pair
+says = "{it} wants {its.aim}, and {other} is in the way"   # {it} is now the note found
+run = "job"                                 # what can start from it
+start_from = "{its.location}"               # the note that starts from; the one found when left out
+set = { npcs = ["{it}", "{other}"] }        # fields for the first note it makes
+```
+
+The Generate panel lists them under **Loose threads** for the open note, with a button to start the
+run. `gen threads --from Greyvale` prints them, each with its command. Nothing is stored: one is gone
+when the notes no longer say it.
 
 ## Conflicts and fixers
 

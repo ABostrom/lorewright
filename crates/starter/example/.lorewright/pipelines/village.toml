@@ -20,3 +20,11 @@ ties = "rivals"
 among = "folk"
 n = [0, 1]
 optional = true
+
+# Some of them are after something, with one of the others in the way.
+[[stage]]
+id = "aims"
+generator = "aim"
+to = "folk"
+chance = 0.5
+optional = true

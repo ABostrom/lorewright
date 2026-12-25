@@ -67,8 +67,9 @@ impl Pipeline {
     /// The one stage that starts from the run's own note, when only one does. A note of the kind it makes
     /// can then stand for what it would make, and the other stages add to that.
     pub(crate) fn first(&self) -> Option<&Stage> {
-        let mut all = (self.stage.iter())
-            .filter(|s| !s.generator.is_empty() && s.from.as_deref().is_none_or(|f| f == "start"));
+        let mut all = (self.stage.iter()).filter(|s| {
+            !s.generator.is_empty() && s.to.is_none() && s.from.as_deref().is_none_or(|f| f == "start")
+        });
         all.next().filter(|_| all.next().is_none())
     }
 }

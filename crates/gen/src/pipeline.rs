@@ -60,6 +60,10 @@ pub struct Stage {
     pub among: Option<String>,
     #[serde(default)]
     pub back: Option<String>,
+    /// Instead of making notes, add to those of an earlier stage: `to = "households"` runs the generator
+    /// from each, and gives that note what it picks. It can link to whatever was made in between.
+    #[serde(default)]
+    pub to: Option<String>,
     /// A stage id, or `start` (the note the run starts from). Default: `start`.
     #[serde(default)]
     pub from: Option<String>,
@@ -284,7 +288,7 @@ pub fn stages_of(gens: &Gens, run: &str) -> Vec<Stage> {
 
 /// Run a request: draft every stage, staging each draft so the next stages can start from it.
 pub fn run(reg: &Registry, world: &mut dyn Stager, req: &Request) -> Result<Outcome, String> {
-    run_asking(reg, world, req, &mut |_, _, _, _| Ok(()))
+    run_asking(reg, world, req, &mut |_, _, _, _, _| Ok(()))
 }
 
 /// What `field` of the draft `key` could be instead, with the drafts before it in place.
@@ -297,9 +301,12 @@ pub fn choices(
 ) -> Result<Choices, String> {
     let mut found = None;
     let mut keys = Vec::new();
-    run_asking(reg, world, req, &mut |at, world, ask, draft| {
-        keys.push(at.to_string());
-        if at == key {
+    run_asking(reg, world, req, &mut |at, _, world, ask, draft| {
+        if !keys.iter().any(|k| k == at) {
+            keys.push(at.to_string());
+        }
+        // A stage that adds to the draft says what the fields it picks could be.
+        if at == key && (found.is_none() || draft.picked.iter().any(|f| f == field)) {
             let from = reg.generator(ask.generator);
             found = Some(from.choices(world, ask, draft, field)?);
         }
@@ -316,9 +323,8 @@ pub fn fields(
     stage: &str,
 ) -> Result<Vec<Choices>, String> {
     let mut found = None;
-    run_asking(reg, world, req, &mut |at, world, ask, draft| {
-        let key = at.rsplit('/').next().unwrap_or(at);
-        if found.is_none() && key.rsplit_once('.').is_some_and(|(s, _)| s == stage) {
+    run_asking(reg, world, req, &mut |_, of, world, ask, draft| {
+        if found.is_none() && of == stage {
             let from = reg.generator(ask.generator);
             let all = draft.picked.iter().map(|f| from.choices(world, ask, draft, f));
             found = Some(all.collect::<Result<Vec<_>, _>>()?);
@@ -328,8 +334,8 @@ pub fn fields(
     Ok(found.unwrap_or_default())
 }
 
-/// Told of each draft before it is staged: its key, the world so far, what was asked and what was made.
-type Told<'t> = dyn FnMut(&str, &dyn World, &crate::Request, &Draft) -> Result<(), String> + 't;
+/// Told of each draft before it is staged: its key, its stage, the world so far, what was asked and what was made.
+type Told<'t> = dyn FnMut(&str, &str, &dyn World, &crate::Request, &Draft) -> Result<(), String> + 't;
 
 fn run_asking(
     reg: &Registry,
@@ -349,6 +355,10 @@ fn run_asking(
         }
         if let Some(field) = &st.ties {
             tie(world, req, st, field, &mut made, &there)?;
+            continue;
+        }
+        if let Some(to) = &st.to {
+            noticed.extend(add(reg, world, req, st, to, &mut made, told)?);
             continue;
         }
         let own = req.options.get(&st.id);
@@ -482,12 +492,13 @@ fn run_asking(
                     rolls: req.rolls.get(&key).cloned().unwrap_or_default(),
                     limits: own.map(|o| o.fields.clone()).unwrap_or_default(),
                     surnames,
+                    adds: false,
                 };
                 let d = reg
                     .generator(&st.generator)
                     .generate(&*world, &ask, Rng::new(seed_for(req, &key)))
                     .map_err(|e| format!("{key}: {e}"))?;
-                told(&key, &*world, &ask, &d).map_err(|e| format!("{key}: {e}"))?;
+                told(&key, &st.id, &*world, &ask, &d).map_err(|e| format!("{key}: {e}"))?;
                 let staged_as = if d.name.trim().is_empty() {
                     stand_in(&d, &key)
                 } else {
@@ -520,6 +531,74 @@ fn run_asking(
         changes: Vec::new(),
         moves: Vec::new(),
     })
+}
+
+/// A stage that adds to the drafts of another: what its generator picks from each becomes part of it, and is
+/// pinned and rerolled with the draft's own key.
+fn add(
+    reg: &Registry,
+    world: &mut dyn Stager,
+    req: &Request,
+    st: &Stage,
+    to: &str,
+    made: &mut [Made],
+    told: &mut Told,
+) -> Result<Vec<Conflict>, String> {
+    let own = req.options.get(&st.id);
+    let mut noticed = Vec::new();
+    for m in made.iter_mut().filter(|m| m.stage == to && !m.existing) {
+        if st
+            .when
+            .as_ref()
+            .is_some_and(|w| !passes(&*world, &m.staged_as, w))
+        {
+            continue;
+        }
+        let seed = mix(seed_for(req, &m.key), &st.id);
+        let odds = own.and_then(|o| o.chance).or(st.chance);
+        if odds.is_some_and(|c| Rng::new(mix(seed, "chance")).unit() >= c) {
+            continue;
+        }
+        let pins = req.pins.get(&m.key).into_iter().flatten();
+        let ask = crate::Request {
+            generator: &st.generator,
+            from: Some(&m.staged_as),
+            set: pins.map(|(f, v)| (f.clone(), v.clone())).collect(),
+            name: Some(m.staged_as.clone()),
+            folder: None,
+            at: None,
+            rolls: req.rolls.get(&m.key).cloned().unwrap_or_default(),
+            limits: own.map(|o| o.fields.clone()).unwrap_or_default(),
+            surnames: Default::default(),
+            adds: true,
+        };
+        let at = |e: String| format!("{}, {}: {e}", m.key, st.id);
+        let from = reg.generator(&st.generator);
+        let mut d = from.generate(&*world, &ask, Rng::new(seed)).map_err(at)?;
+        told(&m.key, &st.id, &*world, &ask, &d).map_err(at)?;
+        // Only what it picks: the note has the rest.
+        d.fields.retain(|(f, _)| d.picked.contains(f));
+        noticed.extend(crate::rules::replaced(&*world, &m.key, &m.staged_as, &d));
+        for (field, values) in d.fields {
+            if !field.starts_with('_') {
+                world.put(&m.staged_as, &field, &values).map_err(at)?;
+            }
+            m.draft.put(&field, values);
+        }
+        let new = |all: &[String], more: Vec<String>| -> Vec<String> {
+            more.into_iter().filter(|f| !all.contains(f)).collect()
+        };
+        for (all, more) in [
+            (&mut m.draft.picked, d.picked),
+            (&mut m.draft.blank, d.blank),
+            (&mut m.draft.ask, d.ask),
+            (&mut m.draft.gaps, d.gaps),
+        ] {
+            let more = new(all, more);
+            all.extend(more);
+        }
+    }
+    Ok(noticed)
 }
 
 /// Whether two notes link to each other, either way, in any field.

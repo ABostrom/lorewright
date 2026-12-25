@@ -141,6 +141,8 @@ pub struct Gens {
     pub lists: BTreeMap<String, List>,
     pub names: BTreeMap<String, Grammar>,
     pub pipelines: BTreeMap<String, pipeline::Pipeline>,
+    /// Kinds of loose thread.
+    pub threads: BTreeMap<String, threads::Thread>,
     /// Options kept by name.
     pub saved: BTreeMap<String, Saved>,
 }
@@ -154,7 +156,7 @@ pub struct ConfigFile {
 }
 
 /// The folders generators read.
-pub const CONFIG_DIRS: [&str; 5] = ["generators", "lists", "names", "pipelines", "presets"];
+pub const CONFIG_DIRS: [&str; 6] = ["generators", "lists", "names", "pipelines", "presets", "threads"];
 
 /// Every generator file in the vault (no folder is fine).
 pub fn config_files(root: &Path) -> Result<Vec<ConfigFile>, String> {
@@ -186,7 +188,7 @@ pub(crate) fn id_of(path: &Path) -> String {
 }
 
 impl Gens {
-    /// Read `.lorewright/{generators,lists,names,pipelines,presets}` under the vault root. Missing folders are fine.
+    /// Read `.lorewright/{generators,lists,names,pipelines,presets,threads}` under the vault root. Missing folders are fine.
     pub fn load(root: &Path) -> Result<Self, String> {
         Self::from_files(&config_files(root)?)
     }
@@ -214,6 +216,10 @@ impl Gens {
                     let mut p: pipeline::Pipeline = toml::from_str(&f.text).map_err(at)?;
                     p.id = f.id.clone();
                     g.pipelines.insert(p.id.clone(), p);
+                }
+                "threads" => {
+                    g.threads
+                        .insert(f.id.clone(), toml::from_str(&f.text).map_err(at)?);
                 }
                 "presets" => {
                     g.saved.insert(f.id.clone(), toml::from_str(&f.text).map_err(at)?);

@@ -30,7 +30,8 @@ pub fn commands() -> Vec<Command> {
 )]
 struct GenArgs {
     /// A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name).
-    /// `list` lists them, and the vault's lists; `check` checks the vault's generator files.
+    /// `list` lists them, and the vault's lists; `threads --from <note>` says what is unsettled round a note,
+    /// and what could start from it; `check` checks the vault's generator files.
     run: Option<String>,
     /// After `list`: a list of the vault's (`.lorewright/lists/<name>.toml`), to show its entries.
     #[arg(value_name = "list")]
@@ -178,6 +179,31 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
                     .chain(presets)
                     .chain(lists),
             ));
+        }
+        Some("threads") => {
+            let from = from.ok_or("`gen threads` wants --from: the note to look round")?;
+            let found = g.loose(&Ops::new(cx.vault, cx.schema, "gen threads"), &from)?;
+            if cx.json {
+                return serde_json::to_string(&found).map_err(|e| e.to_string());
+            }
+            if found.is_empty() {
+                return Ok(format!("no loose threads around {from}"));
+            }
+            let mut out = Vec::new();
+            for l in &found {
+                out.push(format!("{:<16} {}", l.name, l.says));
+                if let Some(r) = &l.start {
+                    let pins = r
+                        .pins
+                        .iter()
+                        .flat_map(|(key, p)| p.iter().map(move |(f, v)| (key, f, v)));
+                    let pins = pins.map(|(key, f, v)| format!(" --pin \"{key}.{f}={}\"", v.join("; ")));
+                    let pins: String = pins.collect();
+                    let from = r.from.as_deref().unwrap_or(&l.note);
+                    out.push(format!("{:<16} gen {} --from \"{}\"{pins}", "", r.run, from));
+                }
+            }
+            return Ok(lines(out));
         }
         Some("check") => {
             let problems = g.check(cx.schema)?;

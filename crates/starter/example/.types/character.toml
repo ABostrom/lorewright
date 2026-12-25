@@ -14,6 +14,9 @@ parents = { type = "list<link>", to = ["character"] }
 children = { type = "list<link>", to = ["character"] }
 friends = { type = "list<link>", to = ["character"] }
 rivals = { type = "list<link>", to = ["character"] }
+aim = { type = "text", note = "what they are after" }
+opposed_by = { type = "list<link>", to = ["character"], note = "who stands in the way of it" }
+opposes = { type = "list<link>", to = ["character"] }
 
 # A child names its parents here; their lists are kept in step.
 [relations]
@@ -21,6 +24,7 @@ spouse = { inverse = "character.spouse" }
 parents = { inverse = "character.children" }
 friends = { inverse = "character.friends" }
 rivals = { inverse = "character.rivals" }
+opposed_by = { inverse = "character.opposes" }
 
 # Lists shown under every character, never written in the notes; the Tables plugin draws them. To switch
 # one off, put `off = true` under its title.

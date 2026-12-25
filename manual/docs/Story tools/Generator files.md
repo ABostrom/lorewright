@@ -20,6 +20,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 |---|---|
 | `.lorewright/generators/<name>.toml` | a generator: what it `makes`, what a starting note passes on (`[from.<trait>]`), a picker per field, how it's named |
 | `.lorewright/pipelines/<name>.toml` | generators chained into stages |
+| `.lorewright/threads/<name>.toml` | how to find one kind of loose thread, and what can start from it |
 | `.lorewright/lists/<name>.toml` | a named list of values, optionally in `[axes]` whose members exclude each other |
 | `.lorewright/names/<name>.toml` | a name grammar: `[parts]`, `[patterns]` per kind, `[rules]` |
 | `.types/<trait>.toml` | `gen = { ... }` on a field: how that field is picked whenever that trait is generated |
@@ -48,11 +49,16 @@ starting with `_` steers other picks and is never written.
 **Pipeline stages**: `generator`, `from` (one per parent), `n = [2, 4]`, `optional`, `chance`,
 `when = { field = "profession", is = "smith|miller" }`, `link_back = "leadership"`, `existing = 'character && location == "{it}"'` (a query for what is already there,
 counted towards `n`) with `together = ["spouse"]` (fields that make several count as one); or a stage that
-ties earlier drafts together: `ties = "rivals"`, `among = "households"`.
+ties earlier drafts together: `ties = "rivals"`, `among = "households"`; or one that adds to them:
+`generator = "aim"`, `to = "households"` gives each what that generator picks.
+
+**Loose threads**: `query` finds the notes round the open one (`{it}`), `each` makes one for every link in a
+field, `says` words it, and `run` is what can start from the note found (or from `start_from`), with `set` for
+the fields of what it makes. `from` keeps it to some traits.
 
 ## Example
 
-These four files come with the example world. In a vault with its `settlement`, `character` and `region`
+These files come with the example world. In a vault with its `settlement`, `character` and `region`
 traits, `lorewright gen village --from <a region>` drafts a village and its people. Copy them into
 a vault of your own and change the names.
 
@@ -110,6 +116,22 @@ person = ["{given} {family}"]
 place = ["{start}{end}"]
 ```
 
+What somebody is after:
+
+```toml
+# .lorewright/generators/aim.toml
+# What somebody is after, and who stands in the way. The village pipeline adds it to some of its people.
+description = "What somebody is after, and who stands in the way"
+makes = ["character"]
+
+[from.character]
+location = "its.location"
+
+[fields]
+aim = { table = { "to lease the next salt pan" = 2, "to be made a warden" = 1, "to have the old sluice opened again" = 1, "to buy back the family boat" = 1, "to move the market to the quay" = 1 } }
+opposed_by = { query = 'character && location == "{location}" && living_status == living', not = ["{its.spouse}", "{its.parents}", "{its.children}"], chance = 0.7 }
+```
+
 And the pipeline that chains them:
 
 ```toml
@@ -136,4 +158,24 @@ ties = "rivals"
 among = "folk"
 n = [0, 1]
 optional = true
+
+# Some of them are after something, with one of the others in the way.
+[[stage]]
+id = "aims"
+generator = "aim"
+to = "folk"
+chance = 0.5
+optional = true
+```
+
+And a kind of loose thread, for the Generate panel to list round a settlement:
+
+```toml
+# .lorewright/threads/opposed.toml
+# Somebody in a place who has somebody else in their way.
+name = "Opposed"
+from = ["settlement"]
+query = 'character && location == "{it}" && living_status == living'
+each = "opposed_by"
+says = "{it} wants {its.aim}, and {other} is in the way"
 ```

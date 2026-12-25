@@ -23,7 +23,7 @@ Make notes with the vault's generators and pipelines (the generators plugin). Sh
 
 | Argument | What |
 |---|---|
-| `<run>` | A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name). `list` lists them, and the vault's lists; `check` checks the vault's generator files |
+| `<run>` | A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name). `list` lists them, and the vault's lists; `threads --from <note>` says what is unsettled round a note, and what could start from it; `check` checks the vault's generator files |
 | `<list>` | After `list`: a list of the vault's (`.lorewright/lists/<name>.toml`), to show its entries |
 | `--roll <n>` | With `list <list>`: roll this many of its entries instead of showing them all |
 | `--from <note>` | The note to start from (a city, a house...) |
@@ -66,6 +66,7 @@ lorewright gen --request draft.json --choices village.0.size
 lorewright gen --request draft.json --pin village.0.size=hamlet --save draft.json
 lorewright gen --request draft.json --lock
 lorewright gen village --each region
+lorewright gen threads --from Harrowmouth
 ```
 
 ## Notes

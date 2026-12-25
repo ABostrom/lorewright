@@ -9,6 +9,7 @@ use lorewright_core::vault::Target;
 use lorewright_gen::existing::{self, Found as There};
 use lorewright_gen::pipeline::{self, Made, Outcome, Request};
 use lorewright_gen::service::Entry;
+use lorewright_gen::threads::Loose;
 use lorewright_gen::{Choices, Generators, List, Rng, here};
 use lorewright_map_api::places::{POINT, Spot};
 use lorewright_panel::{
@@ -63,6 +64,8 @@ pub(crate) struct GeneratePanel {
     pub(crate) req: Option<Request>,
     pub(crate) out: Option<Result<Outcome, String>>,
     pub(crate) advanced: Advanced,
+    /// What is unsettled around the open note.
+    pub(crate) loose: Result<Vec<Loose>, String>,
     /// Which run is on show, so that a check of an earlier one is passed over.
     run: usize,
     /// The last run sent to the vault check.
@@ -101,6 +104,7 @@ impl GeneratePanel {
             req: None,
             out: None,
             advanced: Advanced::new(false),
+            loose: Ok(Vec::new()),
             run: 0,
             checked: 0,
             new_errors: 0,
@@ -119,6 +123,7 @@ impl GeneratePanel {
             locking: None,
         };
         p.load();
+        p.find_loose(cx);
         p.look_round(cx);
         if let Some(req) = kept.draft {
             p.draft(req, cx);
@@ -155,7 +160,7 @@ impl GeneratePanel {
         self.from_near.take_if(|n| !self.near.contains(n));
     }
 
-    fn seed(&mut self) -> u64 {
+    pub(crate) fn seed(&mut self) -> u64 {
         let seed = self.next;
         self.next = Rng::new(seed).next_u64();
         seed
@@ -237,7 +242,7 @@ impl GeneratePanel {
     }
 
     /// Show what a request makes, and have the vault check look at it.
-    fn go(&mut self, req: Request, cx: &mut Cx) {
+    pub(crate) fn go(&mut self, req: Request, cx: &mut Cx) {
         self.draft(req, cx);
         self.check(cx);
     }
@@ -261,7 +266,7 @@ impl GeneratePanel {
         }
     }
 
-    fn discard(&mut self) {
+    pub(crate) fn discard(&mut self) {
         self.req = None;
         self.out = None;
         self.advanced.clear();
@@ -337,6 +342,7 @@ impl GeneratePanel {
         let (what, rest) = key.split_once(':').unwrap_or((key, ""));
         match what {
             "run" => self.start(rest, cx),
+            "loose" => self.start_loose(rest, cx),
             "at-point" => self.at_point = !self.at_point,
             "near" => {
                 let on = self.from_near.as_deref() == Some(rest);
@@ -493,6 +499,7 @@ impl Panel for GeneratePanel {
             } if self.told_by(&key, &value, cx) || self.move_told(&key, &value, cx) => {}
             Event::VaultChanged => {
                 self.load();
+                self.find_loose(cx);
                 self.look_round(cx);
                 // The draft was made for the vault as it was: a name may be taken now.
                 if self.locking.is_none()
@@ -523,9 +530,12 @@ impl Panel for GeneratePanel {
                 _ => cx.same(),
             },
             // A draft kept from last time couldn't be checked while the panel was being made.
-            Event::NoteOpened if self.checked != self.run => self.check(cx),
+            Event::NoteOpened if self.checked != self.run => {
+                self.find_loose(cx);
+                self.check(cx);
+            }
             Event::Shared { .. } => self.look_round(cx),
-            Event::NoteOpened => {}
+            Event::NoteOpened => self.find_loose(cx),
             _ => cx.same(),
         }
     }
@@ -590,6 +600,7 @@ impl Panel for GeneratePanel {
                 "This vault has no generators yet: add pipelines and generators under .lorewright/ (see docs/Generators.md).",
             ));
         }
+        page.extend(self.loose_ends());
         // Made at a map point with no note, every one may be tried.
         let near = self.from_near.as_ref();
         page.extend(self.offers(match at_point {

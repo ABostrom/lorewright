@@ -91,6 +91,7 @@ fn npc_from_a_city() {
         rolls: Default::default(),
         limits: Default::default(),
         surnames: Default::default(),
+        adds: false,
     };
     let d = gen_.draft(&req).unwrap();
     assert_eq!(d.get("location").unwrap(), &vec!["[[Millford]]".to_string()]);
@@ -155,6 +156,7 @@ name = { value = "Old Ves" }
         rolls: Default::default(),
         limits: Default::default(),
         surnames: Default::default(),
+        adds: false,
     };
     let d = gen_.draft(&req).unwrap();
     assert_eq!(d.get("status").unwrap(), &vec!["elder".to_string()]);
@@ -219,6 +221,7 @@ fn rejects_starts_it_cant_use() {
         rolls: Default::default(),
         limits: Default::default(),
         surnames: Default::default(),
+        adds: false,
     };
     assert!(gen_.draft(&req).is_err());
     // A bare trait works with no preset, and only fills what has a rule.
@@ -232,6 +235,7 @@ fn rejects_starts_it_cant_use() {
         rolls: Default::default(),
         limits: Default::default(),
         surnames: Default::default(),
+        adds: false,
     };
     let d = gen_.draft(&req).unwrap();
     assert_eq!(d.get("importance").unwrap(), &vec!["minor".to_string()]);
@@ -1086,4 +1090,121 @@ fn a_household_moves_together() {
     assert_eq!(now(&out, "Smithy", "keeper"), one("Wat"));
     assert_eq!(now(&out, "Millford", "leaders"), None);
     assert_eq!(moving::stay(&some, id), req);
+}
+
+#[test]
+fn a_stage_can_add_to_what_was_made() {
+    let root = peopled("adds");
+    let w = |rel: &str, text: &str| std::fs::write(root.join(rel), text).unwrap();
+    let types = std::fs::read_to_string(root.join(".types/character.toml")).unwrap();
+    let types = types
+        .replace(
+            "mood = { type = \"text\" }",
+            "mood = { type = \"text\" }\naim = { type = \"text\" }\nagainst = { type = \"list<link>\" }\nopposes = { type = \"list<link>\" }",
+        )
+        .replace("[relations]", "[relations]\nagainst = { inverse = \"character.opposes\" }");
+    w(".types/character.toml", &types);
+    w(
+        ".lorewright/generators/aim.toml",
+        "makes = [\"character\"]\ncontext = false\n[from.character]\nmood = \"cross\"\n[fields]\n\
+         against = { query = 'character && location == \"{its.location}\"', n = 1 }\n\
+         aim = \"to be rid of {against}\"\n",
+    );
+    w(
+        ".lorewright/pipelines/hamlet.toml",
+        "[[stage]]\nid = \"folk\"\ngenerator = \"person\"\nn = 3\n[[stage]]\nid = \"aims\"\ngenerator = \"aim\"\nto = \"folk\"\n",
+    );
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    assert_eq!(g.check(Some(&s)).unwrap(), Vec::<String>::new());
+    let run = |r: &pipeline::Request| g.run(&mut Ops::new(&v, Some(&s), "t"), r).unwrap();
+    let req = pipeline::Request {
+        run: "hamlet".into(),
+        from: Some("Farhold".into()),
+        seed: 5,
+        ..Default::default()
+    };
+    let out = run(&req);
+    let field = |o: &pipeline::Outcome, i: usize, f: &str| o.drafts[i].draft.get(f).cloned().unwrap();
+    assert_eq!(out.drafts.len(), 3);
+    for i in 0..3 {
+        // One who lives there, new or not, and never themselves.
+        let against = &field(&out, i, "against")[0];
+        assert!(!against.contains(&out.drafts[i].staged_as));
+        assert_eq!(field(&out, i, "aim"), [format!("to be rid of {against}")]);
+        // What the note had already is its own.
+        assert_eq!(field(&out, i, "mood"), ["glad"]);
+    }
+    // Chosen, limited, rerolled and left out like the draft's own.
+    let could = |f: &str| {
+        let mut ops = Ops::new(&v, Some(&s), "t");
+        g.choices(&mut ops, &req, "folk.0", f).unwrap().choices.len()
+    };
+    assert_eq!((could("against"), could("mood")), (3, 1));
+    let odo = pipeline::pin(&req, "folk.0", "against", vec!["[[Odo Vane]]".into()]);
+    let out = run(&odo);
+    assert_eq!(field(&out, 0, "aim"), ["to be rid of [[Odo Vane]]"]);
+    assert!(
+        out.changes
+            .iter()
+            .any(|c| c.note == "Odo Vane" && c.field == "opposes")
+    );
+    let only = options::limit(&req, "aims", "against", |l| l.only = vec!["Odo Vane".into()]);
+    let out = run(&only);
+    assert!((0..3).all(|i| field(&out, i, "against") == ["[[Odo Vane]]"]));
+    let none = options::set(&req, "aims", |o| o.chance = Some(0.0));
+    assert!(run(&none).drafts.iter().all(|m| m.draft.get("aim").is_none()));
+    let again = g.reroll_field(&v, Some(&s), &req, "folk.1", "against").unwrap();
+    assert_ne!(field(&run(&again), 1, "against"), field(&run(&req), 1, "against"));
+}
+
+#[test]
+fn what_is_unsettled_can_start_something() {
+    let root = peopled("threads");
+    let w = |rel: &str, text: &str| {
+        std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(root.join(rel), text).unwrap();
+    };
+    w(
+        "docs/People/Bram.md",
+        "---\ncomponents: [character]\nlocation: \"[[Millford]]\"\nrivals: [\"[[Una]]\", \"[[Odo Vane]]\"]\nmood: sour\n---\n",
+    );
+    w(
+        "docs/People/Una.md",
+        "---\ncomponents: [character]\nlocation: \"[[Millford]]\"\nrivals: [\"[[Bram]]\"]\n---\n",
+    );
+    w(
+        ".lorewright/threads/rivals.toml",
+        "name = \"Rivals\"\nfrom = [\"settlement\"]\nquery = 'character && location == \"{it}\"'\neach = \"rivals\"\n\
+         says = \"{it} and {other} are rivals\"\nrun = \"gen:person\"\nstart_from = \"{its.location}\"\nset = { mood = \"{its.mood}\", rivals = [\"{it}\", \"{other}\"] }\n",
+    );
+    w(
+        ".lorewright/threads/nobody.toml",
+        "name = \"No head\"\nfrom = [\"settlement\"]\nquery = 'character && location == \"{it}\" && mood == \"\"'\nsays = \"{it} is out of sorts\"\n",
+    );
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    assert_eq!(g.check(Some(&s)).unwrap(), Vec::<String>::new());
+    let ops = Ops::new(&v, Some(&s), "t");
+    let found = g.loose(&ops, "Millford").unwrap();
+    let says: Vec<&str> = found.iter().map(|l| l.says.as_str()).collect();
+    assert_eq!(
+        says,
+        [
+            "Una is out of sorts",
+            "Bram and Una are rivals",
+            "Bram and Odo Vane are rivals"
+        ]
+    );
+    assert!(found[0].start.is_none());
+    let start = found[2].start.as_ref().unwrap();
+    assert_eq!(start.from.as_deref(), Some("Millford"));
+    let out = g.run(&mut Ops::new(&v, Some(&s), "t"), start).unwrap();
+    let d = &out.drafts[0].draft;
+    assert_eq!(d.get("location").unwrap(), &["[[Millford]]"]);
+    assert_eq!(d.get("rivals").unwrap(), &["[[Bram]]", "[[Odo Vane]]"]);
+    assert_eq!(d.get("mood").unwrap(), &["sour"]);
+    assert!(g.loose(&ops, "Greyvale").unwrap().is_empty());
 }

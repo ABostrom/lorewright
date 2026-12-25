@@ -680,3 +680,21 @@ fn somebody_can_move_with_their_household() {
     p.click("stay:village.0/folk.0.location");
     assert!(!p.shows("moves from") && !p.shows("Changes to existing notes"));
 }
+
+#[test]
+fn a_loose_thread_can_start_a_run() {
+    let w = World::new();
+    std::fs::create_dir_all(w.dir.path().join(".lorewright/threads")).unwrap();
+    std::fs::write(
+        w.dir.path().join(".lorewright/threads/moodless.toml"),
+        "name = \"No mood\"\nquery = 'character && location == \"{it}\" && mood == \"\"'\nsays = \"{it} has no mood\"\nrun = \"gen:villager\"\n",
+    )
+    .unwrap();
+    let mut p = w.open("Greyvale");
+    assert!(p.find("loose-threads").is_none());
+    p.open_note("Millford");
+    assert!(p.shows("Odo has no mood"));
+    // It starts from Odo, who isn't what that one starts from.
+    p.click("loose:0");
+    assert!(p.shows("'villager' can't start from Odo"), "{:?}", p.words());
+}

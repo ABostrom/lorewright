@@ -70,6 +70,12 @@ card shows what that means:
 
 **Stay in** puts everything back. Nothing moves until you choose **Create notes**, and one undo takes it all back.
 
+## Loose threads
+
+What the notes round the open one leave unsettled, such as somebody with another person in their way. The vault
+says what counts, in its [[Generator files|threads files]]. Where a run can start from one, a button starts it with
+those people in it.
+
 ## Lists
 
 **Lists** shows the vault's lists on their own: read one, **Roll** on it, or copy an entry. Nothing is

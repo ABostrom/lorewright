@@ -1458,7 +1458,7 @@ lorewright gen [<run>] [<list>] [--roll <n>] [--from <note>] [--seed <n>] [--off
 
 Shows the draft and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and --request, changing it with --pin, --reroll, --off and --fix. --choices says what a field could be. --count, --chance, --limit and --between change what a whole stage makes; --preset keeps such changes
 
-- `<run>`: A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name). `list` lists them, and the vault's lists; `check` checks the vault's generator files
+- `<run>`: A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name). `list` lists them, and the vault's lists; `threads --from <note>` says what is unsettled round a note, and what could start from it; `check` checks the vault's generator files
 - `<list>`: After `list`: a list of the vault's (`.lorewright/lists/<name>.toml`), to show its entries
 - `--roll <n>`: With `list <list>`: roll this many of its entries instead of showing them all
 - `--from <note>`: The note to start from (a city, a house...)

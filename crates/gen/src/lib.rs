@@ -55,6 +55,7 @@ mod pick;
 pub mod pipeline;
 pub mod rules;
 pub mod service;
+pub mod threads;
 pub use choices::{Choice, Choices};
 pub use options::{Limit, Options, Saved};
 pub use service::Generators;

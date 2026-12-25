@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::pipeline::{self, Outcome, Request, Stage};
 use crate::rules::Registry;
+use crate::threads::{self, Loose};
 use crate::{Choices, Draft, Gens, List, Saved, existing, moving};
 
 /// How often a field is rerolled for a value it doesn't have.
@@ -97,7 +98,7 @@ impl Generators {
                 for s in p
                     .stage
                     .iter()
-                    .filter(|s| s.from.as_deref().is_none_or(|f| f == "start"))
+                    .filter(|s| s.to.is_none() && s.from.as_deref().is_none_or(|f| f == "start"))
                 {
                     match from(&s.generator) {
                         Some(f) if !f.is_empty() => starts.extend(f),
@@ -119,7 +120,15 @@ impl Generators {
                 }
             })
             .collect();
-        out.extend(g.presets.values().map(|p| Entry {
+        // One that only adds to the notes of a pipeline has nothing to start by itself.
+        let adds = |id: &str| {
+            let mut uses = (g.pipelines.values())
+                .flat_map(|p| &p.stage)
+                .filter(|s| s.generator == id)
+                .peekable();
+            uses.peek().is_some() && uses.all(|s| s.to.is_some())
+        };
+        out.extend(g.presets.values().filter(|p| !adds(&p.id)).map(|p| Entry {
             id: p.id.clone(),
             kind: "generator".into(),
             description: p.description.clone(),
@@ -152,6 +161,11 @@ impl Generators {
     /// `ops` is thrown away after.
     pub fn fields(&self, ops: &mut Ops, req: &Request, stage: &str) -> Result<Vec<Choices>, String> {
         pipeline::fields(&self.registry()?, ops, req, stage)
+    }
+
+    /// What is unsettled around a note.
+    pub fn loose(&self, ops: &Ops, note: &str) -> Result<Vec<Loose>, String> {
+        threads::around(&Gens::load(&self.root)?, ops, note)
     }
 
     /// The presets kept in this vault, by name.
@@ -345,6 +359,18 @@ impl Generators {
                     .map(|e| format!("generators/{id}: {e}")),
             );
         }
+        for (id, t) in &g.threads {
+            if let Err(e) = lorewright_core::query::parse(&t.query) {
+                out.push(format!("threads/{id}: query: {e}"));
+            }
+            let runs = |r: &String| {
+                let name = r.strip_prefix("gen:").unwrap_or(r);
+                g.pipelines.contains_key(r) || g.presets.contains_key(name)
+            };
+            if let Some(run) = t.run.as_ref().filter(|r| !runs(r)) {
+                out.push(format!("threads/{id}: no pipeline or generator called '{run}'"));
+            }
+        }
         for (id, saved) in &g.saved {
             let stages = pipeline::stages_of(&g, &saved.run);
             for s in saved.stage.keys().chain(&saved.off) {
@@ -364,6 +390,18 @@ impl Generators {
                         )),
                     }
                     continue;
+                }
+                if let Some(to) = &st.to {
+                    let earlier = p.stage.iter().take_while(|x| x.id != st.id);
+                    if !earlier
+                        .into_iter()
+                        .any(|x| x.id == *to && x.ties.is_none() && x.to.is_none())
+                    {
+                        out.push(format!(
+                            "pipelines/{}: stage '{}' adds to '{to}', which isn't an earlier stage that makes notes",
+                            p.id, st.id
+                        ));
+                    }
                 }
                 let known = g.presets.contains_key(&st.generator)
                     || schema.is_some_and(|s| s.traits.contains_key(&st.generator));

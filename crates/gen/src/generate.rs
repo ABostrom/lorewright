@@ -77,6 +77,8 @@ pub struct Request<'r> {
     pub limits: BTreeMap<String, Limit>,
     /// Surnames somebody new shouldn't have, being no relation.
     pub surnames: BTreeSet<String>,
+    /// The picks are for a note there is already, so it isn't linked to `from` as a new one would be.
+    pub adds: bool,
 }
 
 /// Runs generators against a vault (through `Ops`, so it sees what's staged).
@@ -210,7 +212,7 @@ impl<'g, 'w> Generator<'g, 'w> {
                     }
                 }
             }
-            if preset.context {
+            if preset.context && !req.adds {
                 let (folder, ctx) = self.world.context(&preset.makes[0], &src.stem)?;
                 d.folder = folder;
                 for (k, v) in ctx {
