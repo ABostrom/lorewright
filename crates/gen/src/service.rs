@@ -1,6 +1,7 @@
 //! What the app and the CLI call: the vault's generators, read fresh from its files each time (they
 //! are small), run inside a transaction the caller owns.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use lorewright_core::Vault;
@@ -10,9 +11,9 @@ use lorewright_map_api::places::{All, MAPS, Map, New, PUT, Put};
 use lorewright_plugin::contract::{Problem, Seat};
 use serde::{Deserialize, Serialize};
 
-use crate::pipeline::{self, Outcome, Request};
+use crate::pipeline::{self, Outcome, Request, Stage};
 use crate::rules::Registry;
-use crate::{Choices, Draft, Gens, List};
+use crate::{Choices, Draft, Gens, List, Saved, existing};
 
 /// How often a field is rerolled for a value it doesn't have.
 const TRIES: usize = 8;
@@ -38,6 +39,31 @@ impl Entry {
     pub fn fits(&self, traits: &[String]) -> bool {
         self.starts_from.is_empty() || self.starts_from.iter().any(|t| traits.contains(t))
     }
+}
+
+/// Transaction paths run from the notes' folder: the way from there to the vault's own.
+fn to_root(v: &Vault) -> &'static str {
+    if v.docs == v.root { "" } else { "../" }
+}
+
+/// Where a preset is kept. Its name is the file's, so it can't hold what a file's can't.
+fn preset_file(v: &Vault, name: &str) -> Result<String, String> {
+    let name = name.trim();
+    let bad = |c: char| c.is_control() || r#"\/:*?"<>|"#.contains(c);
+    if name.is_empty() || name.starts_with('.') || name.ends_with('.') || name.contains(bad) {
+        return Err(format!("'{name}' can't be the name of a preset"));
+    }
+    Ok(format!("{}.lorewright/presets/{name}.toml", to_root(v)))
+}
+
+/// A stage, and what it makes.
+#[derive(Debug, Clone)]
+pub struct Kind {
+    pub stage: Stage,
+    /// The traits of its notes. None for a stage of ties.
+    pub makes: Vec<String>,
+    /// Whether they are people, who can share a surname.
+    pub people: bool,
 }
 
 pub struct Generators {
@@ -79,6 +105,9 @@ impl Generators {
                         _ => any = true,
                     }
                 }
+                // A village can start the run that would make one.
+                let makes = |s: &pipeline::Stage| g.presets.get(&s.generator)?.makes.first().cloned();
+                starts.extend(p.first().and_then(makes));
                 starts.sort();
                 starts.dedup();
                 Entry {
@@ -100,9 +129,58 @@ impl Generators {
         Ok(out)
     }
 
+    /// The stages a run has.
+    pub fn stages(&self, run: &str) -> Result<Vec<Stage>, String> {
+        Ok(pipeline::stages_of(&Gens::load(&self.root)?, run))
+    }
+
+    /// The stages of a run with what each makes.
+    pub fn kinds(&self, run: &str, schema: Option<&Schema>) -> Result<Vec<Kind>, String> {
+        let g = Gens::load(&self.root)?;
+        let kind = |stage: Stage| {
+            let preset = g.preset(&stage.generator, schema).ok();
+            Kind {
+                people: preset.as_ref().is_some_and(crate::options::names_people),
+                makes: preset.map(|p| p.makes).unwrap_or_default(),
+                stage,
+            }
+        };
+        Ok(pipeline::stages_of(&g, run).into_iter().map(kind).collect())
+    }
+
+    /// What the fields of a stage's drafts could be, to limit them. None when it makes nothing new.
+    /// `ops` is thrown away after.
+    pub fn fields(&self, ops: &mut Ops, req: &Request, stage: &str) -> Result<Vec<Choices>, String> {
+        pipeline::fields(&self.registry()?, ops, req, stage)
+    }
+
+    /// The presets kept in this vault, by name.
+    pub fn presets(&self) -> Result<BTreeMap<String, Saved>, String> {
+        Ok(Gens::load(&self.root)?.saved)
+    }
+
+    /// Keep what a request says about its stages as a preset, inside `ops`.
+    pub fn save_preset(&self, ops: &mut Ops, name: &str, req: &Request) -> Result<(), String> {
+        let rel = preset_file(ops.vault(), name)?;
+        let text = toml::to_string(&Saved::of(req)).map_err(|e| e.to_string())?;
+        ops.tx_mut().write(&rel, text);
+        ops.log.push(format!("saved the preset {}", name.trim()));
+        Ok(())
+    }
+
+    /// Delete a preset, inside `ops`.
+    pub fn delete_preset(&self, ops: &mut Ops, name: &str) -> Result<(), String> {
+        let rel = preset_file(ops.vault(), name)?;
+        ops.tx_mut().delete(&rel);
+        ops.log.push(format!("deleted the preset {}", name.trim()));
+        Ok(())
+    }
+
     /// Run a request inside `ops`: its drafts are staged there. Commit the plan to lock it in.
     pub fn run(&self, ops: &mut Ops, req: &Request) -> Result<Outcome, String> {
-        pipeline::run(&self.registry()?, ops, req)
+        let mut out = pipeline::run(&self.registry()?, ops, req)?;
+        out.changes = existing::changes(ops.vault(), &ops.tx_mut().staged());
+        Ok(out)
     }
 
     /// Put what a run made on the maps, inside `ops`, so that it is undone, checked and synced with the
@@ -114,11 +192,12 @@ impl Generators {
         let named = || {
             out.drafts
                 .iter()
+                .filter(|m| !m.existing)
                 .map(|m| &m.draft)
                 .filter(|d| !d.name.trim().is_empty())
         };
         let is_place = |d: &Draft| ops.schema().is_some_and(|s| s.is_place(&d.traits));
-        let first = out.drafts.first().map(|m| &m.draft);
+        let first = out.drafts.first().filter(|m| !m.existing).map(|m| &m.draft);
         let at = req
             .at
             .zip(first.filter(|d| !d.name.trim().is_empty() && is_place(d)));
@@ -177,9 +256,8 @@ impl Generators {
             return Ok(said);
         }
         let change = PUT.ask(&seat, &Put { places: new }).map_err(|e| e.to_string())?;
-        // Transaction paths run from docs/; the maps sit beside it.
-        let v = ops.vault();
-        let up = if v.docs == v.root { "" } else { "../" };
+        // The maps sit beside the notes.
+        let up = to_root(ops.vault());
         for f in change.files {
             ops.tx_mut().write(&format!("{up}{}", f.path), f.text);
         }
@@ -265,6 +343,14 @@ impl Generators {
                     .map(|e| format!("generators/{id}: {e}")),
             );
         }
+        for (id, saved) in &g.saved {
+            let stages = pipeline::stages_of(&g, &saved.run);
+            for s in saved.stage.keys().chain(&saved.off) {
+                if !stages.iter().any(|st| st.id == *s) {
+                    out.push(format!("presets/{id}: {} has no stage called '{s}'", saved.run));
+                }
+            }
+        }
         for p in g.pipelines.values() {
             for st in &p.stage {
                 if st.ties.is_some() {
@@ -284,6 +370,11 @@ impl Generators {
                         "pipelines/{}: stage '{}' uses unknown generator '{}'",
                         p.id, st.id, st.generator
                     ));
+                }
+                if let Some(Err(e)) =
+                    (st.existing.as_deref()).map(|q| lorewright_core::query::parse(&crate::strip_vars(q)))
+                {
+                    out.push(format!("pipelines/{}: stage '{}': existing: {e}", p.id, st.id));
                 }
                 if let Some(f) = st.from.as_deref()
                     && f != "start"

@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Make notes with the vault's generators and pipelines (the generators plugin)"
 area: "[[The command line]]"
-usage: "lorewright gen [<run>] [<list>] [--roll <n>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--unpin <key.field>] [--reroll <key>] [--choices <key.field>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]"
+usage: "lorewright gen [<run>] [<list>] [--roll <n>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--unpin <key.field>] [--reroll <key>] [--choices <key.field>] [--fix <conflict=fixer>] [--use <key=note>] [--count <stage=n>] [--chance <stage=odds>] [--limit <stage.field=values>] [--between <stage=note>] [--surnames <stage=allow>] [--fields <stage>] [--preset <name>] [--save-preset <name>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]"
 group: generate
 writes: "yes"
 in_app: "[[Generate panel]]"
@@ -19,7 +19,7 @@ Make notes with the vault's generators and pipelines (the generators plugin). Sh
 ## Usage
 
 %% help: start %%
-`lorewright gen [<run>] [<list>] [--roll <n>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--unpin <key.field>] [--reroll <key>] [--choices <key.field>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]`
+`lorewright gen [<run>] [<list>] [--roll <n>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--unpin <key.field>] [--reroll <key>] [--choices <key.field>] [--fix <conflict=fixer>] [--use <key=note>] [--count <stage=n>] [--chance <stage=odds>] [--limit <stage.field=values>] [--between <stage=note>] [--surnames <stage=allow>] [--fields <stage>] [--preset <name>] [--save-preset <name>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]`
 
 | Argument | What |
 |---|---|
@@ -34,13 +34,22 @@ Make notes with the vault's generators and pipelines (the generators plugin). Sh
 | `--reroll <key>` | Reroll one draft by key, or one field of it by key.field, leaving the rest (repeatable) |
 | `--choices <key.field>` | Show what a field of the draft could be instead (key.field), to give one with --pin |
 | `--fix <conflict=fixer>` | Apply a conflict's fixer: conflict=fixer (repeatable) |
+| `--use <key=note>` | Fill a place in the draft with a note the vault has: key=note (`folk.0=Edda`). `key=` drafts a new one there again. Repeatable |
+| `--count <stage=n>` | How many new notes a stage makes for each it starts from: stage=2 or stage=1-3. For this and the four after it, nothing after the `=` goes back to what the pipeline says, and all are repeatable |
+| `--chance <stage=odds>` | How often a stage makes each of its notes, or gives a field a value: stage=0.5, stage.field=0.2, stage.field=never, stage=always |
+| `--limit <stage.field=values>` | What a field may be in a stage's notes: stage.field=20-40, or values split on ';' |
+| `--between <stage=note>` | Who a stage of ties is between, by note or key: stage=Edda, or stage=Edda;folk.0 for both ends |
+| `--surnames <stage=allow>` | Whether a stage may give somebody new the surname of people they aren't related to: stage=allow |
+| `--fields <stage>` | Show what the fields of a stage's notes could be, to limit them with --limit and --chance |
+| `--preset <name>` | Use the stages, counts and limits kept as a preset. `gen list` lists them |
+| `--save-preset <name>` | Keep this run's stages, counts and limits as a preset (`.lorewright/presets/<name>.toml`) |
 | `--request <file.json>` | Start from a saved request (JSON) |
 | `--save <file.json>` | Save the request (after the changes above) to a file |
 | `--lock` | Write the drafts as notes, in one transaction |
 | `--at <x,y>` | Make it at a point on the world map ("x,y" fractions): it reads its surroundings there, and locking in places it on the map |
 | `--each <trait>` | Dry-run it from every note with this trait and list the gaps in the lore it ran into |
 
-Shows the draft and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and --request, changing it with --pin, --reroll, --off and --fix. --choices says what a field could be
+Shows the draft and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and --request, changing it with --pin, --reroll, --off and --fix. --choices says what a field could be. --count, --chance, --limit and --between change what a whole stage makes; --preset keeps such changes
 
 *It changes the vault.*
 %% help: end %%

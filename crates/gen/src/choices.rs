@@ -33,6 +33,9 @@ pub struct Choices {
     /// The lowest and highest number, for one too long to write out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<[i64; 2]>,
+    /// The odds it has a value, when it may be left empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chance: Option<f64>,
 }
 
 impl Choices {
@@ -41,6 +44,13 @@ impl Choices {
             field: field.to_string(),
             ..Default::default()
         }
+    }
+
+    /// The lowest and highest, when it is a number that may be any between them.
+    pub fn numbers(&self) -> Option<[i64; 2]> {
+        let all: Option<Vec<i64>> = self.choices.iter().map(|c| c.value.parse().ok()).collect();
+        let all = all.filter(|a| a.len() > 1 && a.windows(2).all(|two| two[0] + 1 == two[1]));
+        self.range.or(all.map(|a| [a[0], a[a.len() - 1]]))
     }
 
     fn offer(&mut self, all: impl IntoIterator<Item = (String, f64)>) {
@@ -88,6 +98,7 @@ impl Generator<'_, '_> {
         });
         out.links = kind.is_some_and(|k| k.kind.contains("link"));
         if let Some(p) = &picker {
+            out.chance = crate::options::odds(p);
             self.offered(p, made, src.as_ref(), &mut out)?;
         }
         // Nothing picks it (it was passed on, or is left to the user): its type may still say.
@@ -109,7 +120,13 @@ impl Generator<'_, '_> {
     }
 
     /// Add what a picker may give. Its `else` is offered too where it might be used.
-    fn offered(&mut self, p: &T, d: &Draft, src: Option<&Note>, out: &mut Choices) -> Result<(), String> {
+    pub(crate) fn offered(
+        &mut self,
+        p: &T,
+        d: &Draft,
+        src: Option<&Note>,
+        out: &mut Choices,
+    ) -> Result<(), String> {
         let before = out.choices.len();
         let mut decided = false;
         self.offered_by(p, d, src, out, &mut decided)?;

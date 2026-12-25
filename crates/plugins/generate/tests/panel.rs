@@ -194,10 +194,11 @@ fn a_draft_can_be_changed_piece_by_piece() {
     assert_eq!(names(&p)[2], "Tamsin Reed");
 
     // Without the people.
-    p.click("stage:folk");
-    assert_eq!(label(&p, "stage:folk"), "folk (off)");
+    p.click("advanced");
+    p.set("stage:folk", false);
+    assert!(p.shows("1 change"));
     assert_eq!(names(&p).len(), 1);
-    p.click("stage:folk");
+    p.set("stage:folk", true);
     assert_eq!(names(&p).len(), 3);
     assert!(
         p.find("stage:village").is_none(),
@@ -499,4 +500,133 @@ fn a_change_to_the_vault_runs_the_draft_again() {
     v.put_many([(rel.as_str(), Some("---\ncomponents: [settlement]\n---\n"))]);
     p.change_vault(v);
     assert_ne!(names(&p)[0], taken);
+}
+
+#[test]
+fn a_place_can_be_filled_by_a_note_there_already() {
+    let w = World::new();
+    let mut p = w.open("Greyvale");
+    p.click("run:village");
+    let drafted = names(&p);
+    let key = "use:village.0/folk.0";
+    let offered = p.node(key).props.get("traits").cloned();
+    assert_eq!(offered, Some(vec!["character".to_string()].into()));
+    p.send(Event::changed(
+        key,
+        lorewright_panel::Value::Text("People/Odo.md".into()),
+        true,
+    ));
+    assert!(p.shows("existing note") && p.shows("Nothing in this note changes."));
+    assert!(p.shows("location stays Millford"), "{:?}", p.words());
+    assert!(
+        p.find("reroll:village.0/folk.0").is_none(),
+        "there is nothing to roll"
+    );
+    p.click("fix:elsewhere:village.0/folk.0.location=change");
+    assert!(p.shows("Changes to existing notes") && p.shows("removes [[Millford]]"));
+    p.click("lock");
+    let Some(Request::Change { change, .. }) = p.asked().pop() else {
+        panic!("no change")
+    };
+    assert_eq!(change.log[0], format!("Made {}, {}", drafted[0], drafted[2]));
+    p.done("lock", Err("not now"));
+    p.click("new:village.0/folk.0");
+    assert_eq!(names(&p), drafted);
+}
+
+#[test]
+fn a_stage_can_be_told_what_to_make() {
+    let w = World::new();
+    std::fs::write(
+        w.dir.path().join(".lorewright/pipelines/village.toml"),
+        "[[stage]]\nid = \"village\"\ngenerator = \"village\"\n\
+         [[stage]]\nid = \"folk\"\ngenerator = \"villager\"\nfrom = \"village\"\nn = [2, 3]\nchance = 1.0\noptional = true\n\
+         [[stage]]\nid = \"quarrel\"\nties = \"rivals\"\namong = \"folk\"\nn = [0, 1]\n",
+    )
+    .unwrap();
+    let mut p = w.open("Greyvale");
+    p.click("run:village");
+    let first = names(&p);
+    assert!(p.find("open-stage:folk").is_none(), "folded to start with");
+    p.click("advanced");
+    p.click("open-stage:folk");
+
+    // How many: the second follows the first up.
+    assert_eq!(p.node("count-low:folk").props.text("value"), Some("2"));
+    p.set("count-low:folk", "2");
+    assert!(p.find("reset-all").is_none(), "leaving a box changes nothing");
+    p.set("count-low:folk", "4");
+    assert_eq!(p.node("count-high:folk").props.text("value"), Some("4"));
+    assert_eq!(names(&p).len(), 5);
+    assert_eq!(names(&p)[..3], first[..3], "the others stay as they were");
+    assert!(p.shows("4 new"));
+
+    // What a field may be.
+    p.set("add-field:folk", "mood");
+    assert!(p.shows("Any value"));
+    p.set("allow:folk.mood", "sly");
+    p.set("allow:folk.mood", "calm; sly");
+    assert!(p.shows("2 of 5 allowed"));
+    let moods = |p: &Driver| -> Vec<String> {
+        let one = |i| row(p, &format!("field:village.0/folk.{i}=mood"));
+        (0..4).map(one).collect()
+    };
+    assert!(moods(&p).iter().all(|m| m == "mood sly" || m == "mood calm"));
+    p.click("disallow:folk.mood=1");
+    assert!(moods(&p).iter().all(|m| m == "mood sly"));
+    // How often it has one.
+    p.set("add-field:folk", "debt");
+    assert_eq!(p.node("odds:folk.debt").props.text("value"), Some("sometimes"));
+    p.set("odds:folk.debt", "always");
+    assert!(!row(&p, "field:village.0/folk.3=debt").contains("Empty"));
+    p.click("reset-field:folk.debt");
+    assert!(p.find("odds:folk.debt").is_none());
+
+    // A note of the vault's in one of its places, and in a quarrel with another.
+    p.set("add-note:folk", "People/Odo.md");
+    assert_eq!(names(&p)[1], "Odo");
+    p.click("open-stage:quarrel");
+    p.set("count-low:quarrel", "1");
+    p.set("between:quarrel", "village.0/folk.0");
+    assert!(p.shows("Odo with anyone"), "{:?}", p.words());
+    assert!(p.shows("Changes to existing notes"));
+    p.click("not-between:quarrel=0");
+    assert!(!p.shows("Odo with anyone"));
+
+    // Kept by name, taken back, and used again.
+    p.click("name-preset");
+    p.asked();
+    p.enter("preset-name", "a/b");
+    assert!(p.shows("can't be the name of a preset"));
+    p.enter("preset-name", "Sly folk");
+    // The files, as the app writes them.
+    let write = |p: &mut Driver| {
+        for r in p.asked() {
+            let Request::Change { change, .. } = r else {
+                continue;
+            };
+            for e in change.edits {
+                let file = w.dir.path().join("docs").join(&e.rel);
+                match e.after {
+                    Some(text) => {
+                        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                        std::fs::write(file, text).unwrap();
+                    }
+                    None => std::fs::remove_file(file).unwrap(),
+                }
+            }
+            p.done("preset", Ok("done"));
+        }
+    };
+    write(&mut p);
+    assert!(p.find("preset-name").is_none() && p.shows("Delete preset"));
+    p.click("reset-all");
+    assert!(p.find("reset-all").is_none());
+    assert!(names(&p).len() < 5);
+    p.set("presets", "Sly folk");
+    assert_eq!(names(&p).len(), 5);
+    assert!(moods(&p).iter().all(|m| m == "mood sly"));
+    p.click("delete-preset");
+    write(&mut p);
+    assert!(p.find("presets").is_none());
 }

@@ -10,6 +10,8 @@ id = "folk"
 generator = "villager"
 from = "village"
 n = [2, 4]
+# Started from a village that has people, it adds only as many as are missing.
+existing = 'character && location == "{it}" && living_status == living'
 optional = true
 
 [[stage]]

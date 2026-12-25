@@ -89,6 +89,8 @@ fn npc_from_a_city() {
         folder: None,
         at: None,
         rolls: Default::default(),
+        limits: Default::default(),
+        surnames: Default::default(),
     };
     let d = gen_.draft(&req).unwrap();
     assert_eq!(d.get("location").unwrap(), &vec!["[[Millford]]".to_string()]);
@@ -151,6 +153,8 @@ name = { value = "Old Ves" }
         folder: None,
         at: None,
         rolls: Default::default(),
+        limits: Default::default(),
+        surnames: Default::default(),
     };
     let d = gen_.draft(&req).unwrap();
     assert_eq!(d.get("status").unwrap(), &vec!["elder".to_string()]);
@@ -217,6 +221,8 @@ fn rejects_starts_it_cant_use() {
         folder: None,
         at: None,
         rolls: Default::default(),
+        limits: Default::default(),
+        surnames: Default::default(),
     };
     assert!(gen_.draft(&req).is_err());
     // A bare trait works with no preset, and only fills what has a rule.
@@ -228,6 +234,8 @@ fn rejects_starts_it_cant_use() {
         folder: None,
         at: None,
         rolls: Default::default(),
+        limits: Default::default(),
+        surnames: Default::default(),
     };
     let d = gen_.draft(&req).unwrap();
     assert_eq!(d.get("importance").unwrap(), &vec!["minor".to_string()]);
@@ -595,4 +603,439 @@ fn a_draft_never_takes_a_place_unasked() {
     assert_eq!(run(&allowed), []);
     allowed.from = Some("Una".into());
     assert_eq!(run(&allowed).len(), 1);
+}
+
+/// A village of three: Bram and Una, married, with Bram its reeve; and Odo, who lives elsewhere.
+fn peopled(name: &str) -> std::path::PathBuf {
+    let root = vault(name);
+    std::fs::remove_file(root.join(".lorewright/generators/npc.toml")).unwrap();
+    let w = |rel: &str, text: &str| {
+        std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(root.join(rel), text).unwrap();
+    };
+    w(
+        ".types/character.toml",
+        r#"name = "character"
+[fields]
+location = { type = "link", to = ["settlement"] }
+spouse = { type = "link", to = ["character"] }
+parents = { type = "list<link>", to = ["character"] }
+children = { type = "list<link>", to = ["character"] }
+rivals = { type = "list<link>", to = ["character"] }
+role = { type = "text" }
+mood = { type = "text" }
+age = { type = "number" }
+[relations]
+spouse = { inverse = "character.spouse" }
+parents = { inverse = "character.children" }
+rivals = { inverse = "character.rivals" }
+"#,
+    );
+    let who = |name: &str, more: &str| {
+        w(
+            &format!("docs/People/{name}.md"),
+            &format!("---\ncomponents: [character]\n{more}---\n"),
+        );
+    };
+    who(
+        "Bram",
+        "location: \"[[Millford]]\"\nspouse: \"[[Una]]\"\nrole: head\nage: 30\n",
+    );
+    who(
+        "Una",
+        "location: \"[[Millford]]\"\nspouse: \"[[Bram]]\"\nage: 31\n",
+    );
+    who("Odo Vane", "location: \"[[Farhold]]\"\nmood: grim\nage: 12\n");
+    w("docs/Cities/Farhold.md", "---\ncomponents: [settlement]\n---\n");
+    w(
+        ".lorewright/generators/village.toml",
+        "makes = [\"settlement\"]\n[from.region]\nprovince = \"it\"\n[fields]\nname = { names = \"lowland\", kind = \"person\" }\n",
+    );
+    w(
+        ".lorewright/generators/person.toml",
+        "makes = [\"character\"]\ncontext = false\n[from.settlement]\nlocation = \"it\"\n[fields]\nmood = { value = \"glad\" }\nname = { names = \"lowland\", kind = \"person\" }\n",
+    );
+    for (kind, field) in [("partner", "spouse"), ("child", "parents")] {
+        w(
+            &format!(".lorewright/generators/{kind}.toml"),
+            &format!(
+                "makes = [\"character\"]\ncontext = false\n[from.character]\n{field} = \"it\"\nlocation = \"its.location\"\n[fields]\nname = {{ names = \"lowland\", kind = \"person\" }}\n"
+            ),
+        );
+    }
+    w(
+        ".lorewright/pipelines/village.toml",
+        r#"[[stage]]
+id = "village"
+generator = "village"
+[[stage]]
+id = "reeve"
+generator = "person"
+from = "village"
+existing = 'character && role == head && location == "{it}"'
+[[stage]]
+id = "folk"
+generator = "person"
+from = "village"
+n = 3
+existing = 'character && location == "{it}"'
+"#,
+    );
+    w(
+        ".lorewright/pipelines/family.toml",
+        "[[stage]]\nid = \"head\"\ngenerator = \"person\"\n[[stage]]\nid = \"partner\"\ngenerator = \"partner\"\nfrom = \"head\"\n[[stage]]\nid = \"children\"\ngenerator = \"child\"\nfrom = \"head\"\nn = 2\n",
+    );
+    root
+}
+
+#[test]
+fn a_run_adds_to_what_is_there() {
+    let root = peopled("there");
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    assert_eq!(g.check(Some(&s)).unwrap(), Vec::<String>::new());
+    let run = |r: &pipeline::Request| g.run(&mut Ops::new(&v, Some(&s), "t"), r).unwrap();
+    let keys = |o: &pipeline::Outcome| o.drafts.iter().map(|m| m.key.clone()).collect::<Vec<_>>();
+    let start = |run: &str, from: &str| pipeline::Request {
+        run: run.into(),
+        from: Some(from.into()),
+        seed: 2,
+        ..Default::default()
+    };
+    let village = g.catalog().unwrap().into_iter().find(|e| e.id == "village");
+    assert_eq!(village.unwrap().starts_from, ["region", "settlement"]);
+
+    // A new village has nobody, though its reeve is made before its folk are counted.
+    let new = run(&start("village", "Greyvale"));
+    assert_eq!(new.drafts.len(), 5);
+    assert!(new.found.is_empty() && new.changes.is_empty());
+
+    // Millford has its reeve, and two of its three folk.
+    let again = run(&start("village", "Millford"));
+    assert_eq!(keys(&again), ["village.0", "village.0/folk.0"]);
+    assert!(again.drafts[0].existing && again.drafts[0].draft.fields.is_empty());
+    assert_eq!(again.drafts[1].draft.get("location").unwrap(), &["[[Millford]]"]);
+    let found: Vec<_> = again
+        .found
+        .iter()
+        .map(|f| (f.stage.as_str(), f.notes.join(", ")))
+        .collect();
+    assert_eq!(
+        found,
+        [("reeve", "Bram".to_string()), ("folk", "Bram, Una".to_string())]
+    );
+    // Those joined by a field are counted as one.
+    let file = root.join(".lorewright/pipelines/village.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("{text}together = [\"spouse\"]\n")).unwrap();
+    let pairs = run(&start("village", "Millford"));
+    assert_eq!((pairs.drafts.len(), pairs.found[1].notes.len()), (3, 1));
+    std::fs::write(&file, text).unwrap();
+    // Asked for more, it makes them.
+    let mut more = start("village", "Millford");
+    more = options::set(&more, "folk", |o| o.count = Some([2, 2]));
+    assert_eq!(run(&more).drafts.len(), 3);
+    more = options::set(&more, "reeve", |o| o.count = Some([1, 1]));
+    assert_eq!(run(&more).drafts.len(), 4);
+
+    // Somebody's family is made round them, and round the spouse they have.
+    let family = run(&start("family", "Bram"));
+    assert_eq!(
+        keys(&family),
+        ["head.0", "head.0/children.0", "head.0/children.1"]
+    );
+    assert_eq!(family.found[0].notes, ["Una"]);
+    assert_eq!(family.changes.len(), 1);
+    assert_eq!(
+        (family.changes[0].note.as_str(), family.changes[0].field.as_str()),
+        ("Bram", "children")
+    );
+    assert_eq!(family.changes[0].now.len(), 2);
+    assert_eq!(family.conflicts, []);
+    // One run alone was asked for another, and says whose place that takes.
+    let second = run(&start("gen:partner", "Bram"));
+    assert_eq!(second.drafts.len(), 1);
+    assert_eq!(second.conflicts[0].rule, "replaces");
+}
+
+#[test]
+fn a_note_of_the_vaults_can_fill_a_place() {
+    let root = peopled("fill");
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    let run = |r: &pipeline::Request| g.run(&mut Ops::new(&v, Some(&s), "t"), r);
+    let req = pipeline::Request {
+        run: "village".into(),
+        from: Some("Greyvale".into()),
+        seed: 2,
+        ..Default::default()
+    };
+    let before = run(&req).unwrap();
+    // What was chosen for the draft doesn't follow it into the note.
+    let req = pipeline::pin(&req, "village.0/folk.1", "mood", vec!["sly".into()]);
+    let used = existing::use_note(&req, "village.0/folk.1", "People/Odo Vane.md");
+    let out = run(&used).unwrap();
+    let odo = out.drafts.iter().find(|m| m.existing).unwrap();
+    assert_eq!(
+        (odo.key.as_str(), odo.draft.name.as_str()),
+        ("village.0/folk.1", "Odo Vane")
+    );
+    // He stays where he lives until told to move, and everybody else is as they were.
+    assert!(odo.draft.fields.is_empty() && out.changes.is_empty());
+    let others = |o: &pipeline::Outcome| {
+        let all = o.drafts.iter().filter(|m| m.key != "village.0/folk.1");
+        all.cloned().collect::<Vec<_>>()
+    };
+    assert_eq!(others(&out), others(&before));
+    let c = &out.conflicts[0];
+    assert_eq!(c.id, "elsewhere:village.0/folk.1.location");
+    assert!(c.refusal().is_none() && c.message.starts_with("Odo Vane: location stays Farhold, not "));
+    let kept = run(&g.fix(&used, &c.id, "keep").unwrap()).unwrap();
+    assert!(kept.conflicts.is_empty() && kept.changes.is_empty());
+    // Moved, he goes wherever the village is, whatever a reroll calls it.
+    let moved = g.fix(&used, &c.id, "change").unwrap();
+    let moved = pipeline::reroll(&moved, "village.0");
+    let out = run(&moved).unwrap();
+    assert_eq!(out.conflicts, []);
+    let home = format!("[[{}]]", out.drafts[0].draft.name);
+    let change = &out.changes[0];
+    assert_eq!(
+        (change.note.as_str(), change.field.as_str()),
+        ("Odo Vane", "location")
+    );
+    assert_eq!(
+        (&change.was, &change.now),
+        (&vec!["[[Farhold]]".to_string()], &vec![home])
+    );
+
+    // Past the end there is room for one more; the wrong kind of note, and the same one twice, are refused.
+    let far = existing::use_note(&req, "village.0/folk.5", "Una");
+    assert_eq!(run(&far).unwrap().drafts.len(), 8);
+    let wrong = existing::use_note(&req, "village.0/folk.0", "Empire");
+    assert!(run(&wrong).unwrap_err().contains("has no character trait"));
+    let twice = existing::use_note(&used, "village.0/folk.0", "Odo Vane");
+    assert!(
+        run(&twice)
+            .unwrap_err()
+            .contains("already used at village.0/folk.0")
+    );
+    // Taking him out drafts who was there before.
+    assert_eq!(
+        others(&run(&existing::make_new(&used, "village.0/folk.1")).unwrap()),
+        others(&before)
+    );
+
+    // A child given to somebody younger is a conflict, as it is between two drafts.
+    let mut family = pipeline::Request {
+        run: "family".into(),
+        from: Some("Odo Vane".into()),
+        ..Default::default()
+    };
+    family = existing::use_note(&family, "head.0/children.0", "Una");
+    let out = run(&family).unwrap();
+    assert!(
+        out.conflicts.iter().any(|c| c.rule == "age-order"),
+        "{:?}",
+        out.conflicts
+    );
+}
+
+#[test]
+fn a_stage_is_told_what_to_make() {
+    let root = peopled("options");
+    std::fs::write(
+        root.join(".lorewright/generators/person.toml"),
+        "makes = [\"character\"]\ncontext = false\n[from.settlement]\nlocation = \"it\"\n[fields]\n\
+         age = { range = [10, 80] }\nmood = { table = [\"glad\", \"grim\", \"sly\"], chance = 0.5 }\n\
+         role = { on = \"{age}\", cases = { \"<18\" = \"child\", _ = \"farmer\" } }\n\
+         name = { names = \"lowland\", kind = \"person\" }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".lorewright/pipelines/hamlet.toml"),
+        "[[stage]]\nid = \"folk\"\ngenerator = \"person\"\nn = 6\nexisting = 'character && location == \"{it}\"'\n\
+         [[stage]]\nid = \"feud\"\nties = \"rivals\"\namong = \"folk\"\nn = 1\n",
+    )
+    .unwrap();
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    let run = |r: &pipeline::Request| g.run(&mut Ops::new(&v, Some(&s), "t"), r).unwrap();
+    let get = |o: &pipeline::Outcome, f: &str| -> Vec<String> {
+        let made = o.drafts.iter().filter(|m| m.stage == "folk");
+        made.map(|m| m.draft.get(f).map(|v| v.join("; ")).unwrap_or_default())
+            .collect()
+    };
+    for seed in 0..8 {
+        let req = pipeline::Request {
+            run: "hamlet".into(),
+            from: Some("Greyvale".into()),
+            seed,
+            ..Default::default()
+        };
+        // Greyvale is a region: start from the town that has nobody of its own but Odo.
+        let req = pipeline::Request {
+            from: Some("Farhold".into()),
+            ..req
+        };
+        let plain = run(&req);
+        assert_eq!(get(&plain, "age").len(), 5);
+
+        // A narrower number changes only those outside it, and what follows from them.
+        let old = options::limit(&req, "folk", "age", |l| l.range = Some([40, 60]));
+        let old = run(&old);
+        for (was, now) in get(&plain, "age").iter().zip(get(&old, "age")) {
+            let (was, now): (i64, i64) = (was.parse().unwrap(), now.parse().unwrap());
+            assert!((40..=60).contains(&now));
+            assert!(was == now || !(40..=60).contains(&was));
+        }
+        assert!(get(&old, "role").iter().all(|r| r == "farmer"));
+        assert_eq!(get(&old, "mood"), get(&plain, "mood"));
+
+        // Always, and one of two.
+        let glum = options::limit(&req, "folk", "mood", |l| {
+            l.chance = Some(1.0);
+            l.only = vec!["grim".into(), "sly".into()];
+        });
+        assert!(get(&run(&glum), "mood").iter().all(|m| m == "grim" || m == "sly"));
+        let never = options::limit(&req, "folk", "mood", |l| l.chance = Some(0.0));
+        assert!(get(&run(&never), "mood").iter().all(String::is_empty));
+        // A value its picker would never give is taken as it is.
+        let odd = options::limit(&req, "folk", "role", |l| l.only = vec!["baker".into()]);
+        assert!(get(&run(&odd), "role").iter().all(|r| r == "baker"));
+
+        // Who a tie is between: Odo, who lives there, with one of the new ones.
+        let feud = options::set(&req, "feud", |o| o.between = vec!["Odo Vane".into()]);
+        let out = run(&feud);
+        assert_eq!(out.changes.len(), 1);
+        assert_eq!(
+            (out.changes[0].note.as_str(), out.changes[0].field.as_str()),
+            ("Odo Vane", "rivals")
+        );
+        let both = options::set(&req, "feud", |o| {
+            o.between = vec!["folk.0".into(), "folk.1".into()]
+        });
+        let out = run(&both);
+        assert_eq!(
+            out.drafts[0].draft.get("rivals").unwrap(),
+            &[format!("[[{}]]", out.drafts[1].staged_as)]
+        );
+        let none = options::set(&req, "folk", |o| o.chance = Some(0.0));
+        assert!(get(&run(&none), "age").is_empty());
+    }
+    // Taking a change back leaves the request as it was.
+    let req = pipeline::Request {
+        run: "hamlet".into(),
+        from: Some("Farhold".into()),
+        ..Default::default()
+    };
+    let there = options::limit(&req, "folk", "age", |l| l.range = Some([40, 60]));
+    assert_eq!(options::limit(&there, "folk", "age", |l| l.range = None), req);
+    // What can be limited.
+    let could = g
+        .fields(&mut Ops::new(&v, Some(&s), "t"), &there, "folk")
+        .unwrap();
+    let said: Vec<_> = (could.iter())
+        .map(|c| (c.field.as_str(), c.numbers(), c.chance))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("age", Some([10, 80]), None),
+            ("mood", None, Some(0.5)),
+            ("role", None, None)
+        ]
+    );
+    let kinds = g.kinds("hamlet", Some(&s)).unwrap();
+    let said: Vec<_> = (kinds.iter())
+        .map(|k| (k.stage.id.as_str(), k.makes.join(" "), k.people))
+        .collect();
+    assert_eq!(
+        said,
+        [("folk", "character".into(), true), ("feud", String::new(), false)]
+    );
+}
+
+#[test]
+fn a_preset_keeps_what_was_told() {
+    let root = peopled("presets");
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    let req = pipeline::Request {
+        run: "village".into(),
+        from: Some("Greyvale".into()),
+        seed: 9,
+        ..Default::default()
+    };
+    let told = options::set(&req, "folk", |o| {
+        o.count = Some([4, 5]);
+        o.between = vec!["village.0/folk.1".into(), "Odo Vane".into()];
+    });
+    let told = options::limit(&told, "folk", "mood", |l| l.only = vec!["sly".into()]);
+    let mut ops = Ops::new(&v, Some(&s), "t");
+    for wrong in ["", "a/b", "..", "what?"] {
+        assert!(g.save_preset(&mut ops, wrong, &told).is_err(), "{wrong}");
+    }
+    g.save_preset(&mut ops, "Sly folk", &told).unwrap();
+    ops.plan().commit(lorewright_core::tx::Gate::Block, None).unwrap();
+    let kept = g.presets().unwrap().remove("Sly folk").unwrap();
+    let again = kept.onto(&req);
+    let folk = &again.options["folk"];
+    assert_eq!((folk.count, folk.changes()), (Some([4, 5]), 3));
+    // A key is a place in one draft: another run has others there.
+    assert_eq!(folk.between, ["Odo Vane"]);
+    assert_eq!((again.seed, again.from), (req.seed, req.from.clone()));
+    assert_eq!(g.check(Some(&s)).unwrap(), Vec::<String>::new());
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let mut ops = Ops::new(&v, Some(&s), "t");
+    g.delete_preset(&mut ops, "Sly folk").unwrap();
+    ops.plan().commit(lorewright_core::tx::Gate::Block, None).unwrap();
+    assert!(g.presets().unwrap().is_empty());
+}
+
+#[test]
+fn strangers_have_surnames_of_their_own() {
+    let root = peopled("surnames");
+    std::fs::write(
+        root.join(".lorewright/names/folk.toml"),
+        "[parts]\na = [\"Ada\", \"Ben\", \"Cass\", \"Dov\", \"Elin\", \"Finn\", \"Gwen\", \"Hob\"]\n\
+         family = [\"Vane\", \"Reed\", \"Marsh\", \"Coombe\", \"Ferrow\"]\n[patterns]\nperson = [\"{a} {family}\"]\n",
+    )
+    .unwrap();
+    let file = root.join(".lorewright/generators/person.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("lowland", "folk")).unwrap();
+    std::fs::write(
+        root.join(".lorewright/pipelines/hamlet.toml"),
+        "[[stage]]\nid = \"folk\"\ngenerator = \"person\"\nn = 5\nexisting = 'character && location == \"{it}\"'\n",
+    )
+    .unwrap();
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    let mut shared = 0;
+    for seed in 0..10 {
+        let req = pipeline::Request {
+            run: "hamlet".into(),
+            from: Some("Farhold".into()),
+            seed,
+            ..Default::default()
+        };
+        let names = |r: &pipeline::Request| -> Vec<String> {
+            let out = g.run(&mut Ops::new(&v, Some(&s), "t"), r).unwrap();
+            let last = |m: &pipeline::Made| m.staged_as.rsplit(' ').next().unwrap().to_string();
+            let mut all: Vec<String> = out.drafts.iter().map(last).collect();
+            all.push("Vane".into());
+            all.sort();
+            all.dedup();
+            all
+        };
+        // Odo Vane and four new people have the five there are between them.
+        assert_eq!(names(&req).len(), 5);
+        shared += usize::from(names(&options::set(&req, "folk", |o| o.same_surnames = true)).len() < 5);
+    }
+    assert!(shared > 0);
 }

@@ -14,7 +14,7 @@
 //!
 //! Code: `config` loads and checks those files, `generate` drafts one note, `pick` holds the
 //! matching helpers pickers share, `choices` what a field could be
-//! instead, `names` the echo check, `here` what the map says about a point,
+//! instead, `options` what a run is told about its stages, `names` the echo check, `here` what the map says about a point,
 //! `pipeline` chains drafts into a run, `rules` the validators and fixers, `service` the API the
 //! app and CLI call.
 //!
@@ -45,13 +45,16 @@ use lorewright_core::note::links;
 
 mod choices;
 mod config;
+pub mod existing;
 mod generate;
 mod names;
+pub mod options;
 mod pick;
 pub mod pipeline;
 pub mod rules;
 pub mod service;
 pub use choices::{Choice, Choices};
+pub use options::{Limit, Options, Saved};
 pub use service::Generators;
 pub mod here;
 pub mod world;
