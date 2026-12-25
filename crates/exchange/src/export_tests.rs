@@ -75,6 +75,58 @@ fn public_json_hides_what_the_wiki_hides() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A Markdown link says a note's name by its path, so one to a hidden note goes too, however it is written.
+#[test]
+fn a_markdown_link_never_names_a_hidden_note() {
+    let (dir, v) = vault(&[
+        (
+            "Mill.md",
+            "---\nowner: \"[him](Sub/Hidden.md)\"\nseen_by: [\"[him](Sub/Hidden.md)\", \"[Bram](Bram.md)\"]\n\
+             met: \"[[Bram]] and [[Hidden]]\"\nties:\n  - \"[[Hidden]]\"\n---\n\
+             See [the stranger](Sub/Hidden.md), [him](Elsewhere/Hidden.md \"a title\"), [the smith](Bram.md) and \
+             [![a](a.png)](Sub/Hidden.md). A [man][r], [r][], [ok][b].\n\n[r]: Sub/Hidden.md\n[b]: https://example.org\n\n\
+             ```mermaid\ngraph TD\n%% his lair\nA-->B\n%% his plan\n```\n",
+        ),
+        ("Bram.md", "A smith.\n"),
+        ("Sub/Hidden.md", "---\npublish: false\n---\nHim.\n"),
+    ]);
+    let sel = Selection::new(&v, None, Trust::Public, None).unwrap();
+    let whole = bundle(&sel);
+    let all = whole.to_string();
+    for gone in ["Hidden", "his lair", "his plan"] {
+        assert!(!all.contains(gone), "{gone} leaked: {all}");
+    }
+    let mill = &whole["notes"][1];
+    assert_eq!(
+        mill["fields"],
+        json!({"seen_by": ["Bram"], "ties": []}),
+        "a field that points at one goes"
+    );
+    assert_eq!(mill["links"], json!({"seen_by": ["Bram"]}));
+    let text = mill["text"].as_str().unwrap();
+    assert!(
+        text.contains("See the stranger, him, [[Bram|the smith]] and "),
+        "{text}"
+    );
+    assert!(text.contains("A man, r, [ok][b]."), "{text}");
+    assert!(
+        text.contains("[b]: https://example.org") && text.contains("A-->B"),
+        "{text}"
+    );
+    let html = mill["html"].as_str().unwrap();
+    assert!(html.contains("href=\"#/n/Bram\""), "{html}");
+
+    // Its keeper has it all.
+    let j = to_json(&Selection::new(&v, None, Trust::Full, None).unwrap());
+    let mill = &j["notes"][2];
+    assert_eq!(mill["fields"]["owner"], json!("Hidden"));
+    assert!(
+        mill["text"].as_str().unwrap().contains("[[Hidden|the stranger]]"),
+        "{mill}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn gm_keeps_everything_but_comments() {
     let (dir, v) = vault(FILES);

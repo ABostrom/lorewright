@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use lorewright_core::fm::list_items;
 use lorewright_core::note::scalar;
 use lorewright_core::vault::Target;
-use lorewright_core::{Schema, Vault, query};
+use lorewright_core::{Schema, Vault, mdlink, query, visibility};
 use lorewright_plugin::clap::{self, CommandFactory, Parser};
 use lorewright_plugin::{Args, Command, CommandCx, Effect, ExportCx, Exporter, OutFile, exporters};
 use lorewright_site::render;
@@ -75,6 +75,18 @@ impl<'a> Selection<'a> {
         self.set.contains(&i)
     }
 
+    /// Text of note `i` with its Markdown links to notes written `[[Note|words]]`, so that they are kept,
+    /// put in words or left out just as those are. A link that leads nowhere stays as it is.
+    fn wikilinked(&self, i: usize, text: &str) -> String {
+        let text = visibility::unlinked(self.vault, i, text, self.audience);
+        mdlink::as_wikilinks(&text, |l| {
+            let to = &self.vault.notes[self.vault.led_to(i, l)?];
+            let path = mdlink::without_md(&to.rel);
+            let by_name = matches!(self.vault.resolve(&to.stem), Some(Target::Note(j)) if self.vault.notes[j].rel == to.rel);
+            Some(if by_name { &to.stem } else { path }.to_string())
+        })
+    }
+
     /// A link target's note, and whether the audience may not see it.
     fn target(&self, name: &str) -> (Option<usize>, bool) {
         match self.vault.resolve(name) {
@@ -89,18 +101,17 @@ fn visible(v: &Vault, audience: Trust, i: usize) -> bool {
     audience == Trust::Full || lorewright_site::is_public(&n.rel, n.field("publish"))
 }
 
-static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)%%.*?%%").unwrap());
 static BLANKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n[ \t]*(\n[ \t]*)+\n").unwrap());
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]]+?)\]\]").unwrap());
 
 /// A note's body with what the audience mustn't see cut out. Links are left as they are.
 pub fn clean_body(md: &str, audience: Trust) -> String {
-    let md = COMMENT.replace_all(md, "");
+    let md = visibility::without_comments(md);
     if audience == Trust::Full {
         return md.trim().to_string();
     }
     // What the switched-on plugins hide, as on the site, so the two never drift.
-    lorewright_core::visibility::cut(&md, audience).trim().to_string()
+    visibility::cut(&md, audience).trim().to_string()
 }
 
 /// `Target#heading|text` split into the target and the words shown.
@@ -116,7 +127,8 @@ fn split_link(inner: &str) -> (&str, &str) {
 
 /// Rewrite every wikilink: `keep(note index, shown)` gives the text for a link to an exported note;
 /// any other link becomes its words, and embeds go.
-fn rewrite_links(md: &str, sel: &Selection, keep: &dyn Fn(usize, &str, &str) -> String) -> String {
+fn rewrite_links(md: &str, i: usize, sel: &Selection, keep: &dyn Fn(usize, &str, &str) -> String) -> String {
+    let md = &sel.wikilinked(i, md);
     let out = LINK.replace_all(md, |c: &regex::Captures| {
         if !c[1].is_empty() {
             return String::new();
@@ -133,7 +145,7 @@ fn rewrite_links(md: &str, sel: &Selection, keep: &dyn Fn(usize, &str, &str) -> 
 
 /// One field as JSON (a string, or an array for a list) plus the exported notes it links to.
 /// Items linking to a note the audience can't see are dropped.
-fn field_value(raw: &str, sel: &Selection) -> Option<(Value, Vec<String>)> {
+fn field_value(raw: &str, i: usize, sel: &Selection) -> Option<(Value, Vec<String>)> {
     let raw = raw.trim();
     let items: Vec<String> = if lorewright_core::fm::is_list(raw) {
         list_items(raw)
@@ -143,6 +155,7 @@ fn field_value(raw: &str, sel: &Selection) -> Option<(Value, Vec<String>)> {
     let mut links = Vec::new();
     let mut out = Vec::new();
     for item in items {
+        let item = sel.wikilinked(i, &item);
         let Some(c) = LINK.captures(&item) else {
             out.push(item);
             continue;
@@ -170,14 +183,13 @@ fn field_value(raw: &str, sel: &Selection) -> Option<(Value, Vec<String>)> {
 
 /// Everything about one note, shared by the formats.
 fn fields(sel: &Selection, i: usize) -> (serde_json::Map<String, Value>, serde_json::Map<String, Value>) {
-    let n = &sel.vault.notes[i];
     let mut fields = serde_json::Map::new();
     let mut links = serde_json::Map::new();
-    for (k, raw) in &n.meta {
+    for (k, raw) in visibility::fields(sel.vault, i, sel.audience) {
         if k == "components" || (sel.audience == Trust::Public && k == "publish") {
             continue;
         }
-        if let Some((v, l)) = field_value(raw, sel) {
+        if let Some((v, l)) = field_value(&raw, i, sel) {
             fields.insert(k.clone(), v);
             if !l.is_empty() {
                 links.insert(k.clone(), json!(l));
@@ -214,6 +226,7 @@ fn document(sel: &Selection) -> Value {
             let (fields, links) = fields(sel, i);
             let text = rewrite_links(
                 &queries.draw(&clean_body(&n.body, sel.audience), Some(i)),
+                i,
                 sel,
                 &|_, name, shown| {
                     if name == shown {

@@ -14,7 +14,6 @@ use lorewright_core::{Note, Vault, vault::Target};
 use regex::Regex;
 
 static CALLOUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*>\s*\[!(\w+)\][-+]?\s*(.*)$").unwrap());
-static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)%%.*?%%").unwrap());
 static EMBED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!\[\[([^\[\]|#^]+)").unwrap());
 
 /// The handout component's name.
@@ -135,7 +134,7 @@ pub(crate) fn field(note: &Note, key: &str) -> String {
 /// switched-on plugins hide from the players ("Behind the Screen" sections and callouts, secret
 /// `[!truth]` callouts, who lies), at any depth of quoting.
 pub fn cut_hidden(md: &str) -> String {
-    let md = COMMENT.replace_all(md, "");
+    let md = lorewright_core::visibility::without_comments(md);
     lorewright_core::visibility::cut(&md, lorewright_core::visibility::Trust::Shared)
 }
 

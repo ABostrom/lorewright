@@ -32,8 +32,9 @@ Left out:
 - claims and handout buttons altogether, and map places, family ties and links that lead to hidden
   notes.
 
-A link to a hidden note becomes plain text, and a field that points at one loses that item, so
-nothing public ever names a hidden note.
+A link to a hidden note becomes plain text, and a field that points at one loses that item, so no
+link or field gives a hidden note away. A name you type as plain words stays. What only a
+`%% comment %%` holds, a link or a `#tag`, counts for nothing in public.
 
 ## Who decides
 
