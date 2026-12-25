@@ -542,6 +542,8 @@ keeper = { query = "character", not = "[[Odo Vane]]" }
             folder: None,
             at: None,
             rolls: Default::default(),
+            limits: Default::default(),
+            surnames: Default::default(),
         };
         let mut gen_ = Generator::new(&g, &ops, Rng::new(seed));
         let d = gen_.draft(&req).unwrap();
