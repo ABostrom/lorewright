@@ -167,6 +167,23 @@ pub fn without_diagram_comments(md: &str) -> String {
     kept.collect::<Vec<_>>().join("\n")
 }
 
+/// The field that lists a note's fields only the vault's keeper may read: `hidden_fields: [curse, location]`.
+pub const HIDDEN_FIELDS: &str = "hidden_fields";
+
+/// The names of the fields a note keeps for the vault's keeper ([`HIDDEN_FIELDS`]), as written.
+pub fn hidden_fields(n: &crate::Note) -> Vec<String> {
+    // However the key's own capitals fell: a slip there mustn't let a secret out.
+    let lists = (n.meta.iter()).filter(|(k, _)| k.eq_ignore_ascii_case(HIDDEN_FIELDS));
+    lists
+        .flat_map(|(_, raw)| match crate::fm::is_list(raw) {
+            true => crate::fm::list_items(raw),
+            false => crate::note::scalar(raw).split(',').map(str::to_string).collect(),
+        })
+        .map(|name| crate::note::scalar(&name).trim().to_string())
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
 /// Whether note `j` is kept from readers trusted this far.
 fn kept_back(vault: &Vault, j: usize, trust: Trust) -> bool {
     let n = &vault.notes[j];
@@ -243,13 +260,16 @@ pub fn unlinked(vault: &Vault, i: usize, text: &str, trust: Trust) -> String {
     )
 }
 
-/// The fields of note `i`, as written, without what links to a note kept from this reader: a list loses
-/// the item, and a field that was only that goes.
+/// The fields of note `i`, as written, without those the note keeps for the vault's keeper
+/// ([`HIDDEN_FIELDS`]) and without what links to a note kept from this reader: a list loses the item, and
+/// a field that was only that goes. The list of hidden fields goes too, since it says there is a secret.
 pub fn fields(vault: &Vault, i: usize, trust: Trust) -> Vec<(String, String)> {
     let meta = &vault.notes[i].meta;
     if trust == Trust::Full {
         return meta.clone();
     }
+    let mut secret = hidden_fields(&vault.notes[i]);
+    secret.push(HIDDEN_FIELDS.to_string());
     let hidden = |text: &str| names_hidden(vault, i, text, trust);
     let left = |raw: &String| -> Option<String> {
         if !hidden(raw) {
@@ -281,8 +301,9 @@ pub fn fields(vault: &Vault, i: usize, trust: Trust) -> Vec<(String, String)> {
         }
         crate::fm::bullet(raw.trim_start()).map(|_| "[]".to_string())
     };
-    let fields = meta.iter().filter_map(|(k, raw)| Some((k.clone(), left(raw)?)));
-    fields.collect()
+    let open = (meta.iter()).filter(|(k, _)| !secret.iter().any(|s| s.eq_ignore_ascii_case(k)));
+    open.filter_map(|(k, raw)| Some((k.clone(), left(raw)?)))
+        .collect()
 }
 
 /// The items of a `[a, "b, c"]` list as they are written, quotes and all.
@@ -806,5 +827,36 @@ mod tests {
             assert!(a.tags().is_empty() && !a.body.contains("Hidden"), "{}", a.body);
         }
         assert_eq!(for_reader(&vault, Trust::Full).notes, vault.notes);
+    }
+
+    /// A field a note hides is gone for its readers, however the list is written, and so is the list.
+    #[test]
+    fn a_hidden_field_is_only_the_keepers() {
+        let _on = crate::snapshot::pin(Default::default());
+        for list in [
+            "[curse, Location]",
+            "\n  - curse\n  - \"location\"",
+            "curse, location",
+        ] {
+            for key in ["hidden_fields", "Hidden_Fields"] {
+                let dir = tempfile::tempdir().unwrap();
+                let lamp =
+                    format!("---\ncurse: drowns\nlocation: \"[[Vault]]\"\nkind: lamp\n{key}: {list}\n---\n");
+                std::fs::write(dir.path().join("Lamp.md"), lamp).unwrap();
+                std::fs::write(dir.path().join("Vault.md"), "").unwrap();
+                let vault = Vault::open(dir.path()).unwrap();
+                for trust in [Trust::Public, Trust::Shared] {
+                    let seen = for_reader(&vault, trust);
+                    let lamp = seen.index_of("Lamp.md").unwrap();
+                    assert_eq!(
+                        seen.notes[lamp].meta,
+                        [("kind".into(), "lamp".into())],
+                        "{key}: {list}"
+                    );
+                    assert!(seen.linked(lamp, "location").is_empty());
+                }
+                assert_eq!(for_reader(&vault, Trust::Full).notes, vault.notes);
+            }
+        }
     }
 }

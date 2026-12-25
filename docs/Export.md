@@ -17,7 +17,9 @@ formats are plugins', two of them from the Export formats plugin (`crates/plugin
      Link fields that point at a hidden note lose that item, so a public export never names a
      hidden note in its data. Body links to a hidden note become plain text, as on the site,
      Markdown links (`[him](Sub/Him.md)`) too, whose paths would name it.
-     Those cuts come from the plugins that keep secrets (GM notes, Knowledge). While one of them
+     Fields a note lists in `hidden_fields` (`hidden_fields: [curse, location]`) are left out, and so is
+     the list itself.
+     The cuts to the text come from the plugins that keep secrets (GM notes, Knowledge). While one of them
      is switched off, a public export that would carry what it hides is refused, naming the
      plugin and the notes; `--allow-unhidden` writes it anyway. `lorewright site --public` and
      `lorewright handout` refuse the same way, and the Handout panel warns.

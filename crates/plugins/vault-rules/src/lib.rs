@@ -15,6 +15,7 @@ use lorewright_core::mdlink::{is_heading, md_links};
 use lorewright_core::note::{folded, links, wikilinks_whole};
 use lorewright_core::ops::headings;
 use lorewright_core::vault::{Names, Target, closest, name_problem};
+use lorewright_core::visibility::{HIDDEN_FIELDS, hidden_fields};
 use lorewright_plugin::{CheckRule, Info, Kind, Plugin};
 use regex::Regex;
 
@@ -34,6 +35,7 @@ pub static RULES: &[&dyn Rule] = &[
     &BrokenFrontmatter,
     &BrokenBody,
     &BrokenHeading,
+    &HiddenField,
 ];
 
 impl Plugin for VaultRules {
@@ -480,6 +482,63 @@ impl Rule for OneWayLink {
                 f.guess = true;
             }
             out.push(f);
+        }
+    }
+}
+
+/// A field a note means to hide and doesn't: `hidden_fields` spells it another way, or the note it links
+/// to says the same from its side.
+pub struct HiddenField;
+impl Rule for HiddenField {
+    fn kind(&self) -> &'static str {
+        "hidden field"
+    }
+    fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+        let (vault, schema) = (cx.vault, cx.schema);
+        let hides = |i: usize, field: &str| {
+            let hidden = hidden_fields(&vault.notes[i]);
+            hidden.iter().any(|h| h.eq_ignore_ascii_case(field))
+        };
+        let two_way = schema.two_way();
+        for (i, n) in vault.notes.iter().enumerate() {
+            for name in hidden_fields(n) {
+                let Some((field, _)) = n.meta.iter().find(|(k, _)| k.eq_ignore_ascii_case(&name)) else {
+                    if schema.field_or_common(&n.traits, &name).is_none() {
+                        let near = closest(&name, n.meta.iter().map(|(k, _)| k.as_str()));
+                        let hint = near.as_ref().map(|k| format!(" (did you mean '{k}'?)"));
+                        let what = format!(
+                            "{HIDDEN_FIELDS} names '{name}', which this note doesn't have{}",
+                            hint.unwrap_or_default()
+                        );
+                        out.push(Finding::new(&n.rel, what));
+                    }
+                    continue;
+                };
+                let mut told = BTreeSet::new();
+                for r in &two_way {
+                    let child = (&r.child, &r.child_field);
+                    let parent = (&r.parent, &r.parent_field);
+                    for ((here, mine), (there, back)) in [(child, parent), (parent, child)] {
+                        if mine != field || !n.traits.contains(here) {
+                            continue;
+                        }
+                        for to in vault.linked(i, mine) {
+                            let other = &vault.notes[to];
+                            if other.traits.contains(there)
+                                && vault.linked(to, back).contains(&i)
+                                && !hides(to, back)
+                                && told.insert((to, back.clone()))
+                            {
+                                let what = format!(
+                                    "{field} is hidden, but {} still shows it in {back}: hide that too",
+                                    other.stem
+                                );
+                                out.push(Finding::new(&n.rel, what));
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

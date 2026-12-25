@@ -11,7 +11,14 @@ use serde_json::{Value, json};
 use crate::store::{State, Store};
 
 /// Fields that are for the tools rather than the reader.
-const UNSHOWN: &[&str] = &["components", "publish", "cssclasses", "aliases", "tags"];
+const UNSHOWN: &[&str] = &[
+    "components",
+    "publish",
+    "hidden_fields",
+    "cssclasses",
+    "aliases",
+    "tags",
+];
 /// Notes with no kind are listed under this.
 const OTHER: &str = "other";
 /// Most notes a search shows.

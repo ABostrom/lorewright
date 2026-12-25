@@ -45,7 +45,15 @@ pub struct LinkCompletions {
 const PLUGIN_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Keys any note may carry.
-const COMMON_KEYS: &[&str] = &["status", "aliases", "tags", "created", "updated", "publish"];
+const COMMON_KEYS: &[&str] = &[
+    "status",
+    "aliases",
+    "tags",
+    "created",
+    "updated",
+    "publish",
+    "hidden_fields",
+];
 
 /// If `offset` is inside the frontmatter, the frontmatter text before it.
 fn frontmatter_before(text: &str, offset: usize) -> Option<&str> {

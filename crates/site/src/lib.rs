@@ -282,9 +282,10 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
         let below = schema.as_ref().map(|s| queries.views(s, i)).unwrap_or_default();
         let h = to_html(&(asked + &below), &links);
         let mut o: Vec<usize> = Vec::new();
-        // What only a comment links to is no link of the page.
+        let fields = visibility::fields(vault, i, reader);
+        // What only a comment or a hidden field links to is no link of the page.
         let read = visibility::without_comments(&body);
-        for text in n.meta.iter().map(|(_, v)| v).chain([&read]) {
+        for text in fields.iter().map(|(_, v)| v).chain([&read]) {
             vault.each_linked_in(i, text, |j| o.extend(shown.get(&j).filter(|_| j != i)));
         }
         o.sort_unstable();
@@ -294,9 +295,9 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
             .nth(1)
             .and_then(|s| s.split('"').next())
             .map(|s| s.to_string());
-        let aliases = n
-            .field("aliases")
-            .map(lorewright_core::fm::list_items)
+        let aliases = (fields.iter())
+            .find(|(k, _)| k == "aliases")
+            .map(|(_, v)| lorewright_core::fm::list_items(v))
             .unwrap_or_default()
             .into_iter()
             .map(|a| lorewright_core::note::scalar(&a).to_string())
@@ -307,7 +308,7 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
             p: n.rel.clone(),
             a: paths.get(&i).cloned(),
             t: n.traits.clone(),
-            fm: frontmatter(&visibility::fields(vault, i, reader)),
+            fm: frontmatter(&fields),
             h,
             o,
             img,
