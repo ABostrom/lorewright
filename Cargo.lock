@@ -4932,6 +4932,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-inventory"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-fields",
+ "lorewright-panel",
+ "lorewright-parts",
+ "lorewright-plugin",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "lorewright-knowledge"
 version = "0.1.0"
 dependencies = [
@@ -5255,6 +5269,7 @@ dependencies = [
  "lorewright-graph",
  "lorewright-handout",
  "lorewright-import",
+ "lorewright-inventory",
  "lorewright-knowledge",
  "lorewright-lineage",
  "lorewright-lore-rules",

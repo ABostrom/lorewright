@@ -38,6 +38,7 @@ PLUGIN_NOTE = {
     "history": "History plugin", "tasks": "Task board",
     "system-map": "System map", "conversations": "Conversations", "whiteboard": "Whiteboard",
     "beliefs": "Beliefs", "continuity": "Continuity",
+    "inventory": "Inventory",
 }
 GROUP = {
     "get": "read", "outline": "read", "context": "read", "stats": "read", "history": "read",
@@ -55,6 +56,7 @@ GROUP = {
     "conversations": "knowledge", "conversation": "knowledge",
     "knowledge": "knowledge", "knows": "knowledge", "stance": "knowledge",
     "whiteboards": "find", "whiteboard": "change",
+    "inventory": "find", "move-item": "change",
     "timeline": "time", "when": "time", "between": "time", "alive": "time", "date": "time",
     "dates": "time", "calendar": "time",
     "maps": "maps", "trace": "maps", "here": "maps",

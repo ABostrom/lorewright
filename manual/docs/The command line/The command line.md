@@ -99,6 +99,8 @@ pages:
   - "[[lorewright tasks]]"
   - "[[lorewright systems]]"
   - "[[lorewright uncovered]]"
+  - "[[lorewright inventory]]"
+  - "[[lorewright move-item]]"
 ---
 # The command line
 

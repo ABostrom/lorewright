@@ -27,6 +27,7 @@ pages:
   - "[[Whiteboard]]"
   - "[[Beliefs]]"
   - "[[Continuity]]"
+  - "[[Inventory]]"
   - "[[Code repository]]"
   - "[[csv-export]]"
   - "[[status-checks]]"
@@ -65,7 +66,8 @@ either on or off.
   [[Ties]], [[Knowledge]], [[Roles]], [[Map plugin]], [[Generate plugin]], [[Handout plugin]],
   [[Print]], [[Export plugin]], [[Git and sync]], [[Publish plugin]], [[Lore rules]],
   [[RPG world pack]], [[Code wiki]], [[Code repository]], [[Task board]], [[Tables]],
-  [[System map]], [[Conversations]], [[Whiteboard]], [[Beliefs]] and [[Continuity]] (experimental).
+  [[System map]], [[Conversations]], [[Whiteboard]], [[Beliefs]], [[Continuity]] and
+  [[Inventory]] (experimental).
 - Your own: [[Packages]], [[Write a package]], [[Write an exporter]], [[Plugin catalogue]], and the
   examples: [[csv-export]], [[status-checks]], [[search-by-meaning]].
 - One that comes with Lorewright: [[Write a plugin in Rust]].
