@@ -2,5 +2,21 @@ name = "item"
 body = ["Description", "Use"]
 
 [fields]
+kind = { type = "text", note = "what it is: ring, lantern, book" }
 rarity = { type = "text", default = "common" }
+condition = { type = "text", note = "worn, mended, as new" }
+owner = { type = "link", to = ["character", "faction", "house", "organisation"], note = "who has it now" }
+location = { type = "link", note = "where it lies now, when nobody has it", place = true }
+properties = { type = "list<text>", note = "what it does" }
+attunement = { type = "text", note = "who can use it, or what that takes" }
+curse = { type = "text", note = "best kept in hidden_fields" }
+price = { type = "text" }
 origin = { type = "text" }
+known_for = { type = "list<text>", note = "what is said of it" }
+maker = { type = "link", to = ["character", "faction", "house", "organisation"] }
+made_for = { type = "link" }
+made_at = { type = "link" }
+seen_at = { type = "list<link>", note = "what it was there for: a battle, a coronation" }
+bearers = { type = "list<link>", note = "who had it before, the earliest first" }
+lost_in = { type = "link", note = "how it was lost, or where" }
+sought_by = { type = "list<link>" }

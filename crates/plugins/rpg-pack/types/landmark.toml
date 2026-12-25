@@ -9,4 +9,5 @@ province = { type = "link", to = ["region"], inherit = true, place = true }
 inside = { type = "link", to = ["feature", "landmark", "settlement"], note = "parent settlement, if this is a district/site within a city", place = true }
 nature = { type = "text", note = "e.g. divine, arcane, ruin, natural" }
 kind = { type = "text", note = "what it is: inn, smithy, chapel, mill, watchtower..." }
+stock = { type = "list<text>", note = "goods kept there: lamp oil, 3 flasks" }
 controlled_by = { type = "link", to = ["character", "faction", "house", "organisation"] }
