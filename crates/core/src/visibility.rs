@@ -77,6 +77,69 @@ pub fn without_comments(md: &str) -> String {
         .into_owned()
 }
 
+/// A body as somebody trusted this far reads it: without its `%% comments %%`, and for anyone but the
+/// vault's keeper without its `<!-- comments -->`, which a page doesn't show but its source does.
+pub fn without_comments_for(md: &str, trust: Trust) -> String {
+    let md = without_comments(md);
+    match trust {
+        Trust::Full => md,
+        _ => without_html_comments(&md),
+    }
+}
+
+/// A body without its `<!-- comments -->`. In code they are an example, and stay. One without an end
+/// runs on as far as a browser would take it: to the end of the note where it starts as HTML, and
+/// nowhere in the middle of a sentence, where it is only text.
+pub fn without_html_comments(md: &str) -> String {
+    use pulldown_cmark::{Event, Options, Parser, Tag};
+    let reads = Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES;
+    const OPEN: &str = "<!--";
+    const CLOSE: &str = "-->";
+    let mut text = md.to_string();
+    let mut from = 0;
+    // Read again after each: what a comment held (a fence, say) may have changed how the rest was read.
+    while text[from..].contains(OPEN) {
+        let (mut code, mut html) = (Vec::new(), Vec::new());
+        for (event, range) in Parser::new_ext(&text, reads).into_offset_iter() {
+            match event {
+                Event::Code(_) | Event::Start(Tag::CodeBlock(_)) => code.push(range),
+                Event::Html(_) | Event::InlineHtml(_) => html.push(range),
+                _ => {}
+            }
+        }
+        let within = |ranges: &[Range<usize>], at: usize| {
+            let after = ranges.partition_point(|r| r.start <= at);
+            after > 0 && ranges[after - 1].contains(&at)
+        };
+        let escaped = |at: usize| (text[..at].bytes().rev().take_while(|b| *b == b'\\').count()) % 2 == 1;
+        let found = (text[from..].match_indices(OPEN)).find_map(|(at, _)| {
+            let start = from + at;
+            if within(&code, start) {
+                return None;
+            }
+            let inside = start + OPEN.len();
+            // `<!-->` and `<!--->` are whole.
+            if let Some(short) = [">", "->"].iter().find(|s| text[inside..].starts_with(**s)) {
+                return Some(start..inside + short.len());
+            }
+            let mut ends = (text[inside..].match_indices(CLOSE)).map(|(i, _)| inside + i);
+            let end = if within(&html, start) {
+                ends.next().map_or(text.len(), |e| e + CLOSE.len())
+            } else {
+                if escaped(start) {
+                    return None;
+                }
+                ends.find(|e| !within(&code, *e))? + CLOSE.len()
+            };
+            Some(start..end)
+        });
+        let Some(found) = found else { break };
+        from = found.start;
+        text.replace_range(found, "");
+    }
+    text
+}
+
 /// The Markdown without the comments in its Mermaid blocks alone. They are notes to whoever wrote it,
 /// and in a block nothing draws they would be there to read.
 pub fn without_diagram_comments(md: &str) -> String {
@@ -295,7 +358,7 @@ pub fn for_reader(vault: &Vault, trust: Trust) -> std::borrow::Cow<'_, Vault> {
         .into_iter()
         .filter_map(|i| {
             let n = &vault.notes[i];
-            let body = cut(&without_comments(&n.body), trust);
+            let body = cut(&without_comments_for(&n.body, trust), trust);
             let meta = fields(vault, i, trust);
             (body != n.body || meta != n.meta).then(|| crate::Note {
                 body,
@@ -674,6 +737,49 @@ mod tests {
         assert_eq!(cut_with("a\nb\nc\nd", Trust::Full, &h), "a\nb\nc\nd");
     }
 
+    #[test]
+    fn html_comments_go_but_not_the_ones_shown_in_code() {
+        for (from, to) in [
+            ("a <!-- b --> c", "a  c"),
+            ("<!-- a\n\nb -->\nc", "\nc"),
+            ("<div>x<!-- a\n\nb --></div>", "<div>x</div>"),
+            ("> <!-- a\n> b -->\n> c", "> \n> c"),
+            (
+                "- <!-- a -->b\n\n| a |\n|---|\n| <!-- b --> |",
+                "- b\n\n| a |\n|---|\n|  |",
+            ),
+            // One that runs over paragraphs, and one that nothing ends.
+            ("a <!-- b\n\nc --> d", "a  d"),
+            ("a\n\n<!-- b\n\nc", "a\n\n"),
+            ("<!--> a <!---> b", " a  b"),
+            // What only looks like code around it.
+            ("a[^1]\n\n[^1]: b\n\n    <!-- c -->d", "a[^1]\n\n[^1]: b\n\n    d"),
+            ("<!-- ```\na\n``` --> b <!-- ` --> c `", " b  c `"),
+            ("\\`<!-- a -->\\`", "\\`\\`"),
+            (
+                "- ```\n  <!-- a -->\n  ```\n\n<!-- b -->c",
+                "- ```\n  <!-- a -->\n  ```\n\nc",
+            ),
+            ("> ```\n> a\n\n<!-- b -->c", "> ```\n> a\n\nc"),
+            ("```\n<!-- a -->\n```\n<!-- b -->", "```\n<!-- a -->\n```\n"),
+        ] {
+            assert_eq!(without_html_comments(from), to, "{from:?}");
+        }
+        for same in [
+            "`<!-- a -->`",
+            "~~~html\n<!-- a -->\n~~~",
+            "> ```\n> <!-- a -->\n> ```",
+            "a\n\n    <!-- a -->",
+            "\\<!-- a -->",
+            "a <!-- b\n\n```mermaid\nA-->B\n```",
+        ] {
+            assert_eq!(without_html_comments(same), same);
+        }
+        let both = "a %% b %% <!-- c -->";
+        assert_eq!(without_comments_for(both, Trust::Full), "a  <!-- c -->");
+        assert_eq!(without_comments_for(both, Trust::Shared), "a  ");
+    }
+
     /// What a plugin is handed for a reader: no field, tag or comment of the notes gives a hidden one away.
     #[test]
     fn a_readers_vault_never_names_a_hidden_note_in_a_field_or_a_comment() {
@@ -681,7 +787,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let note = "---\nin_a_row: [\"[[Hidden]]\", \"a, b\", \"[[Bram|the smith]]\", 3]\nunder:\n  - \"[[Hidden]]\"\n  - \"[[Bram]]\"\n\
                     maps:\n  - who: \"[[Hidden]]\"\n    why: debt\n  - who: \"[[Bram]]\"\n    why: work\n\
-                    alone: \"[him](Hidden.md)\"\nsize: 12\n---\nOpen. %% #traitor [[Hidden]] %%\n";
+                    alone: \"[him](Hidden.md)\"\nsize: 12\n---\nOpen. %% #traitor [[Hidden]] %% <!-- #liar [[Hidden]] -->\n";
         for (name, text) in [
             ("A.md", note),
             ("Bram.md", ""),
