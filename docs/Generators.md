@@ -154,6 +154,20 @@ change the run would make to existing notes. `gen --count households=2` asks for
 what comes after builds on it. It gains the links that belong there and nothing else. If it already
 says something else (a home in another town) that stays, and the draft says so: `change` alters it.
 
+Where the field says where somebody is (`place = true` in `.types`), the fixer is `move`, and they don't go
+alone. Their household comes too: a partner, children under 18 with no family of their own, and a parent
+living without a partner, as long as they live in the same place. The rest of the near family is listed and
+stays. Fields the generator takes from the town (`continent = "its.continent"`) change with the home. Links left
+behind are listed as well: a workplace that names them, or the town's own list of leaders, is left empty unless
+you keep it or give it to somebody. Friends and rivals are kept.
+
+```
+gen village --from Greyvale --use village.0/folk.0=Bram --move village.0/folk.0.location=household
+    --left "The Smithy.controlled_by=Wat"
+```
+
+`--move` also takes `alone`, `stay`, or the names of those who come.
+
 A stage can tie earlier drafts together instead of making notes:
 
 ```toml
@@ -222,7 +236,7 @@ After every change the draft is validated. Built-in rules:
 | `ask` | a generator left fields for you to fill in | `keep` |
 | `on-water` | a place drafted at a point in the sea | `keep` |
 | `replaces` | a draft would take somebody's place in a link that holds only one, kept two-way (a second `spouse`); locking in is refused until it is allowed | `replace` |
-| `elsewhere` | an existing note used here keeps another value where the run would link it | `change`, `keep` |
+| `elsewhere` | an existing note used here keeps another value where the run would link it | `change` (`move` for a home), `keep` |
 | `age-order` | a child older than a parent allows | `reroll`, `keep` |
 
 The vault check also runs on the staged notes: new errors are shown before you lock in. Two-way

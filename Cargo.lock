@@ -4845,6 +4845,7 @@ dependencies = [
  "lorewright-map-api",
  "lorewright-map-data",
  "lorewright-plugin",
+ "lorewright-ties-graph",
  "regex",
  "serde",
  "serde_json",

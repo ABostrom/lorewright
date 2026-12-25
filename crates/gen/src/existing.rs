@@ -33,8 +33,10 @@ pub struct Change {
 pub const ELSEWHERE: &str = "elsewhere";
 /// Its fixer: link it here instead.
 pub const CHANGE: &str = "change";
+/// The same for a field that says where it is, which takes a household along.
+pub const MOVE: &str = "move";
 /// A field given as this on an existing note is the note its stage started from, whatever that is called.
-const HERE: &str = "it";
+pub(crate) const HERE: &str = "it";
 
 /// Fill the place `key` with a note the vault has. What was given by hand for the draft that was there
 /// goes: it was never meant for this note.
@@ -208,6 +210,7 @@ pub(crate) fn cast(
             if asked || now.is_empty() || is_list(world, &note, field) {
                 d.put(field, vec![link.clone()]);
             } else if given(field).is_none() {
+                let place = (world.schema()).is_some_and(|s| s.place_fields().contains(field.as_str()));
                 let plain = |v: &String| links(v).first().cloned().unwrap_or_else(|| scalar(v).to_string());
                 conflicts.push(Conflict {
                     id: format!("{ELSEWHERE}:{key}.{field}"),
@@ -219,7 +222,7 @@ pub(crate) fn cast(
                         now.iter().map(plain).collect::<Vec<_>>().join(", "),
                         parent.stem
                     ),
-                    fixers: vec![CHANGE.into(), "keep".into()],
+                    fixers: vec![(if place { MOVE } else { CHANGE }).into(), "keep".into()],
                 });
             }
         }

@@ -443,7 +443,7 @@ impl GeneratePanel {
                 self.discard();
                 self.note.clear();
             }
-            _ if self.pressed(what, rest, cx) => {}
+            _ if self.pressed(what, rest, cx) || self.move_pressed(what, rest, cx) => {}
             _ => cx.same(),
         }
     }
@@ -490,7 +490,7 @@ impl Panel for GeneratePanel {
                 value,
                 done: true,
                 ..
-            } if self.told_by(&key, &value, cx) => {}
+            } if self.told_by(&key, &value, cx) || self.move_told(&key, &value, cx) => {}
             Event::VaultChanged => {
                 self.load();
                 self.look_round(cx);
@@ -696,6 +696,7 @@ impl GeneratePanel {
         };
         page.extend(there(out));
         page.extend(self.conflicts(out));
+        page.extend(out.moves.iter().map(crate::moves::card));
         page.extend(gaps(out));
         page.extend(surroundings(out));
         page.extend(out.drafts.iter().map(|m| self.made(req, m)));
@@ -713,7 +714,7 @@ impl GeneratePanel {
         }
         let mut list = vec![strong("Conflicts")];
         for c in &out.conflicts {
-            let fixers = (c.fixers.iter()).map(|f| button(format!("fix:{}={f}", c.id), f.as_str()).small());
+            let fixers = (c.fixers.iter()).map(|f| button(format!("fix:{}={f}", c.id), capital(f)).small());
             let said = text(c.message.as_str()).colour("warning");
             list.push(row(std::iter::once(said).chain(fixers)).prop("wrap", true));
         }
@@ -936,6 +937,13 @@ impl GeneratePanel {
         }
         Some(group("lists", "Lists", [column(all).gap(7.)]).prop("folded", true))
     }
+}
+
+fn capital(word: &str) -> String {
+    let mut c = word.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
 }
 
 fn copy(words: Option<String>, cx: &mut Cx) {

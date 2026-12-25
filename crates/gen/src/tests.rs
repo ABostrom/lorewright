@@ -969,3 +969,121 @@ fn strangers_have_surnames_of_their_own() {
     }
     assert!(shared > 0);
 }
+
+#[test]
+fn a_household_moves_together() {
+    let root = peopled("moving");
+    let w = |rel: &str, text: &str| {
+        std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(root.join(rel), text).unwrap();
+    };
+    let types = root.join(".types/character.toml");
+    let text = std::fs::read_to_string(&types).unwrap();
+    let text = text.replace(
+        "location = { type = \"link\", to = [\"settlement\"] }",
+        "location = { type = \"link\", to = [\"settlement\"], place = true }\nregion = { type = \"link\" }\nborn_in = { type = \"link\" }",
+    );
+    std::fs::write(types, text).unwrap();
+    w(
+        ".types/landmark.toml",
+        "name = \"landmark\"\nplace = true\n[fields]\ninside = { type = \"link\", place = true }\nkeeper = { type = \"link\" }\n",
+    );
+    w(
+        ".types/settlement.toml",
+        "name = \"settlement\"\nplace = true\n[fields]\nprovince = { type = \"link\", place = true }\nleaders = { type = \"list<link>\" }\n",
+    );
+    w(
+        ".lorewright/generators/person.toml",
+        "makes = [\"character\"]\ncontext = false\n[from.settlement]\nlocation = \"it\"\nregion = \"its.province\"\n[fields]\nname = { names = \"lowland\", kind = \"person\" }\n",
+    );
+    w("docs/Moor.md", "---\ncomponents: [region]\n---\n");
+    w(
+        "docs/Cities/Farhold.md",
+        "---\ncomponents: [settlement]\nprovince: \"[[Moor]]\"\n---\n",
+    );
+    w(
+        "docs/Cities/Millford.md",
+        "---\ncomponents: [settlement]\nprovince: \"[[Greyvale]]\"\nleaders: [\"[[Bram]]\", \"[[Old Joss]]\", \"[[Una]]\"]\n---\n",
+    );
+    let who = |name: &str, more: &str| {
+        w(
+            &format!("docs/People/{name}.md"),
+            &format!(
+                "---\ncomponents: [character]\nlocation: \"[[Millford]]\"\nregion: \"[[Greyvale]]\"\n{more}---\n"
+            ),
+        );
+    };
+    who(
+        "Bram",
+        "spouse: \"[[Una]]\"\nborn_in: \"[[Millford]]\"\nchildren: [\"[[Nell]]\", \"[[Wat]]\"]\nparents: [\"[[Hazel]]\"]\nrivals: [\"[[Old Joss]]\"]\nage: 45\n",
+    );
+    who("Una", "spouse: \"[[Bram]]\"\nage: 44\n");
+    who("Nell", "parents: [\"[[Bram]]\"]\nage: 8\n");
+    who("Wat", "parents: [\"[[Bram]]\"]\nage: 24\n");
+    who("Hazel", "children: [\"[[Bram]]\"]\nage: 70\n");
+    who("Old Joss", "rivals: [\"[[Bram]]\"]\nage: 60\n");
+    w(
+        "docs/Smithy.md",
+        "---\ncomponents: [landmark]\ninside: \"[[Millford]]\"\nkeeper: \"[[Bram]]\"\n---\n",
+    );
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    let run = |r: &pipeline::Request| g.run(&mut Ops::new(&v, Some(&s), "t"), r).unwrap();
+    let req = pipeline::Request {
+        run: "village".into(),
+        from: Some("Farhold".into()),
+        ..Default::default()
+    };
+    let req = existing::use_note(&req, "village.0/folk.0", "Bram");
+    let stays = run(&req);
+    assert!(stays.moves.is_empty() && stays.changes.is_empty());
+    let c = &stays.conflicts[0];
+    assert_eq!(c.fixers, ["move", "keep"]);
+
+    let moved = g.fix(&req, &c.id, "move").unwrap();
+    let out = run(&moved);
+    let m = &out.moves[0];
+    assert_eq!((m.from.as_str(), m.to.as_str()), ("Millford", "Farhold"));
+    let said = |all: &[moving::Relative]| -> Vec<(String, bool)> {
+        all.iter().map(|r| (r.note.clone(), r.moves)).collect()
+    };
+    let yes = |n: &str| (n.to_string(), true);
+    assert_eq!(said(&m.household), [yes("Una"), yes("Nell"), yes("Hazel")]);
+    assert_eq!(said(&m.family), [("Wat".to_string(), false)]);
+    let left: Vec<_> = m.left.iter().map(|l| (l.id.as_str(), l.fate.clone())).collect();
+    assert_eq!(
+        left,
+        [
+            ("Millford.leaders", moving::Fate::Empty),
+            ("Bram.born_in", moving::Fate::Keep),
+            ("Smithy.keeper", moving::Fate::Empty)
+        ]
+    );
+    let now = |out: &pipeline::Outcome, note: &str, field: &str| -> Option<Vec<String>> {
+        let c = out.changes.iter().find(|c| c.note == note && c.field == field);
+        c.map(|c| c.now.clone())
+    };
+    let one = |n: &str| Some(vec![format!("[[{n}]]")]);
+    for n in ["Bram", "Una", "Nell", "Hazel"] {
+        assert_eq!(now(&out, n, "location"), one("Farhold"), "{n}");
+        assert_eq!(now(&out, n, "region"), one("Moor"), "{n}");
+    }
+    assert_eq!(now(&out, "Wat", "location"), None);
+    assert_eq!(now(&out, "Millford", "leaders"), one("Old Joss"));
+    assert_eq!(now(&out, "Smithy", "keeper"), Some(vec![]));
+    assert_eq!(now(&out, "Bram", "rivals"), None, "ties are kept");
+
+    // Some of them, with the smithy for the son who stays.
+    let id = &m.id;
+    assert_eq!(m.left[2].heirs, ["Wat"]);
+    let some = moving::with(&moved, id, vec!["Nell".into()]);
+    let some = moving::leave(&some, id, "Smithy.keeper", moving::Fate::Give("Wat".into()));
+    let some = moving::leave(&some, id, "Millford.leaders", moving::Fate::Keep);
+    let out = run(&some);
+    assert_eq!(now(&out, "Una", "location"), None);
+    assert_eq!(now(&out, "Nell", "location"), one("Farhold"));
+    assert_eq!(now(&out, "Smithy", "keeper"), one("Wat"));
+    assert_eq!(now(&out, "Millford", "leaders"), None);
+    assert_eq!(moving::stay(&some, id), req);
+}

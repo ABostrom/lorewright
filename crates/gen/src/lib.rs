@@ -14,7 +14,8 @@
 //!
 //! Code: `config` loads and checks those files, `generate` drafts one note, `pick` holds the
 //! matching helpers pickers share, `choices` what a field could be
-//! instead, `options` what a run is told about its stages, `names` the echo check, `here` what the map says about a point,
+//! instead, `options` what a run is told about its stages, `moving` who
+//! comes along with somebody who moves, `names` the echo check, `here` what the map says about a point,
 //! `pipeline` chains drafts into a run, `rules` the validators and fixers, `service` the API the
 //! app and CLI call.
 //!
@@ -47,6 +48,7 @@ mod choices;
 mod config;
 pub mod existing;
 mod generate;
+pub mod moving;
 mod names;
 pub mod options;
 mod pick;

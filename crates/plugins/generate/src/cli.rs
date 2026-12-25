@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use lorewright_core::ops::Ops;
-use lorewright_gen::{Choice, Choices, Generators, Limit, Rng, existing, options, pipeline};
+use lorewright_gen::{Choice, Choices, Generators, Limit, Rng, existing, moving, options, pipeline};
 use lorewright_map_data::map;
 use lorewright_plugin::clap::{self, CommandFactory, Parser};
 use lorewright_plugin::{Args, Command, CommandCx, Effect};
@@ -83,6 +83,14 @@ struct GenArgs {
     /// Whether a stage may give somebody new the surname of people they aren't related to: stage=allow.
     #[arg(long, value_name = "stage=allow")]
     surnames: Vec<String>,
+    /// Move an existing note that --use put here, with whoever lives with them: key.field=household,
+    /// =alone, or =Nell;Una for just those. `key.field=stay` leaves them where they are. Repeatable.
+    #[arg(long = "move", value_name = "key.field=who")]
+    move_: Vec<String>,
+    /// What becomes of a link that somebody who moves leaves behind: note.field=empty, =keep, or the note
+    /// that takes it (repeatable).
+    #[arg(long, value_name = "note.field=who")]
+    left: Vec<String>,
     /// Show what the fields of a stage's notes could be, to limit them with --limit and --chance.
     #[arg(long, value_name = "stage", conflicts_with_all = ["lock", "each", "choices"])]
     fields: Option<String>,
@@ -133,6 +141,8 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
         limit,
         between,
         surnames,
+        move_,
+        left,
         fields,
         preset,
         save_preset,
@@ -264,6 +274,7 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
             .ok_or(format!("--fix wants conflict=fixer: {f}"))?;
         req = g.fix(&req, c, fixer)?;
     }
+    req = moves(req, &move_, &left)?;
     if let Some(p) = &save {
         std::fs::write(p, serde_json::to_string_pretty(&req).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
@@ -297,6 +308,66 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
         return lock_in(cx, &g, &req);
     }
     preview(cx, &g, &req)
+}
+
+/// Who moves with whom, and what becomes of what they leave.
+fn moves(mut req: pipeline::Request, who: &[String], left: &[String]) -> Res<pipeline::Request> {
+    for m in who {
+        let wants = format!("--move wants key.field=household, alone, stay or names: {m}");
+        let (id, who) = m.split_once('=').ok_or(&wants)?;
+        field_of(id).ok_or(&wants)?;
+        if who == "stay" {
+            req = moving::stay(&req, id);
+            continue;
+        }
+        req = moving::start(&req, id)?;
+        req.moves.entry(id.to_string()).or_default().with = match who {
+            "household" => None,
+            "alone" => Some(Vec::new()),
+            names => Some(parts(names)),
+        };
+    }
+    for l in left {
+        let (link, fate) = (l.split_once('=')).ok_or(format!("--left wants note.field=who: {l}"))?;
+        if req.moves.is_empty() {
+            return Err("--left goes with --move: nobody moves in this run".into());
+        }
+        let fate = match fate {
+            "" | "empty" => moving::Fate::Empty,
+            "keep" => moving::Fate::Keep,
+            name => moving::Fate::Give(name.to_string()),
+        };
+        for m in req.moves.values_mut() {
+            m.left.insert(link.to_string(), fate.clone());
+        }
+    }
+    Ok(req)
+}
+
+/// A move in lines: who goes, who stays, and what is left.
+fn moved(m: &moving::Moving) -> Vec<String> {
+    let mut out = vec![format!(
+        "> {} moves from {} to {}  ({})",
+        m.who, m.from, m.to, m.id
+    )];
+    for (r, home) in (m.household.iter().map(|r| (r, true))).chain(m.family.iter().map(|r| (r, false))) {
+        let age = r.age.map(|a| format!(", {a}")).unwrap_or_default();
+        let does = match (r.moves, home, &r.lives) {
+            (true, ..) => "moves too".to_string(),
+            (_, true, _) | (_, _, None) => "stays".into(),
+            (_, _, Some(at)) => format!("stays in {at}"),
+        };
+        out.push(format!("    {} ({}{age}) {does}", r.note, r.relation));
+    }
+    for l in &m.left {
+        let fate = match &l.fate {
+            moving::Fate::Empty => "left empty".to_string(),
+            moving::Fate::Keep => "kept".into(),
+            moving::Fate::Give(to) => format!("goes to {to}"),
+        };
+        out.push(format!("    {} ({}) {fate}", l.id, l.to.join(", ")));
+    }
+    out
 }
 
 /// What the command line says about stages.
@@ -602,7 +673,7 @@ fn preview(cx: &CommandCx, g: &Generators, req: &pipeline::Request) -> Res<Strin
     let plan = cx.try_out(ops)?;
     if cx.json {
         let o = json!({"request": req, "drafts": out.drafts, "conflicts": out.conflicts,
-                       "found": out.found, "changes": out.changes,
+                       "found": out.found, "changes": out.changes, "moves": out.moves,
                        "errors_before": plan.errors_before, "errors_after": plan.errors_after});
         return Ok(o.to_string());
     }
@@ -629,6 +700,7 @@ fn preview(cx: &CommandCx, g: &Generators, req: &pipeline::Request) -> Res<Strin
             }
         }
     }
+    said.extend(out.moves.iter().flat_map(moved));
     for c in &out.changes {
         let was = match c.was.is_empty() {
             true => String::new(),

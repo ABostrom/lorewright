@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::pipeline::{self, Outcome, Request, Stage};
 use crate::rules::Registry;
-use crate::{Choices, Draft, Gens, List, Saved, existing};
+use crate::{Choices, Draft, Gens, List, Saved, existing, moving};
 
 /// How often a field is rerolled for a value it doesn't have.
 const TRIES: usize = 8;
@@ -178,7 +178,9 @@ impl Generators {
 
     /// Run a request inside `ops`: its drafts are staged there. Commit the plan to lock it in.
     pub fn run(&self, ops: &mut Ops, req: &Request) -> Result<Outcome, String> {
-        let mut out = pipeline::run(&self.registry()?, ops, req)?;
+        let reg = self.registry()?;
+        let mut out = pipeline::run(&reg, ops, req)?;
+        out.moves = moving::apply(&reg.gens, ops, req, &out.drafts)?;
         out.changes = existing::changes(ops.vault(), &ops.tx_mut().staged());
         Ok(out)
     }

@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use toml::Value as T;
 
 use crate::existing::{self, Change, Found};
+use crate::moving::{Move, Moving};
 use crate::rules::{REPLACE, REPLACES, Registry};
 use crate::{Choices, Draft, Gens, Options, Rng, World, options};
 use lorewright_core::ops::Fields;
@@ -146,6 +147,9 @@ pub struct Request {
     /// stage -> what is changed about it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub options: BTreeMap<String, Options>,
+    /// `<key>.<field>` -> who comes along with an existing note that moves, and what it leaves behind.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub moves: BTreeMap<String, Move>,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
@@ -194,6 +198,9 @@ pub struct Outcome {
     /// What changes in notes the vault already has.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changes: Vec<Change>,
+    /// Who moves house.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<Moving>,
 }
 
 /// A world the run can stage notes into, so later stages can start from them.
@@ -511,6 +518,7 @@ fn run_asking(
         conflicts,
         found: there,
         changes: Vec::new(),
+        moves: Vec::new(),
     })
 }
 
