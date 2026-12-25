@@ -9,6 +9,8 @@ use lorewright_plugin::{Info, Kind, Plugin};
 mod advanced;
 pub mod cli;
 mod jobs;
+mod loose;
+mod moves;
 mod panel;
 
 pub struct Generate;

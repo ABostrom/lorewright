@@ -58,6 +58,26 @@ place, as a second husband would, the run can't be written until you allow it.
 
 A field that came out empty is shown as **Empty**, so that you can choose for it too.
 
+## Moving somebody
+
+A person you use in a new place stays where they live, and a conflict says so. **Move** takes them there, and a
+card shows what that means:
+
+- **Household**: the partner, young children and lone parent who live with them, ticked. Untick any who stay.
+- **Other family**: grown children, and those who live elsewhere. Tick any who come too.
+- **Left behind**: a workplace or a post that names them. **Leave empty**, **Keep** it theirs, or give it to
+  somebody who stays.
+
+**Stay in** puts everything back. Nothing moves until you choose **Create notes**, and one undo takes it all back.
+
+## Loose threads
+
+What the notes round the open one leave unsettled, such as somebody with another person in their way. The vault
+says what counts, in its [[Generator files|threads files]]. Where a run can start from one, a button starts it with
+those people in it.
+
+## Lists
+
 **Lists** shows the vault's lists on their own: read one, **Roll** on it, or copy an entry. Nothing is
 drafted.
 

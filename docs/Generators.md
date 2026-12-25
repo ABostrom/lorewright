@@ -14,6 +14,7 @@ a house), so what it makes belongs there. From the CLI: `lorewright gen` (see CL
 |---|---|
 | `.lorewright/generators/<name>.toml` | a generator: what it `makes`, what a starting note passes on (`[from.<trait>]`), pickers per field, how it's named |
 | `.lorewright/pipelines/<name>.toml` | generators chained into stages |
+| `.lorewright/threads/<name>.toml` | how to find one kind of loose thread, and what can start from it |
 | `.lorewright/lists/<name>.toml` | a named list of values, optionally in `[axes]` whose members exclude each other |
 | `.lorewright/names/<name>.toml` | a name grammar: parts, patterns per kind, rules (`forbid`, `min`, `max`) |
 | `.types/<trait>.toml` | `gen = { ... }` on a field: how that field is picked whenever that trait is generated |
@@ -162,6 +163,20 @@ change the run would make to existing notes. `gen --count households=2` asks for
 what comes after builds on it. It gains the links that belong there and nothing else. If it already
 says something else (a home in another town) that stays, and the draft says so: `change` alters it.
 
+Where the field says where somebody is (`place = true` in `.types`), the fixer is `move`, and they don't go
+alone. Their household comes too: a partner, children under 18 with no family of their own, and a parent
+living without a partner, as long as they live in the same place. The rest of the near family is listed and
+stays. Fields the generator takes from the town (`continent = "its.continent"`) change with the home. Links left
+behind are listed as well: a workplace that names them, or the town's own list of leaders, is left empty unless
+you keep it or give it to somebody. Friends and rivals are kept.
+
+```
+gen village --from Greyvale --use village.0/folk.0=Bram --move village.0/folk.0.location=household
+    --left "The Smithy.controlled_by=Wat"
+```
+
+`--move` also takes `alone`, `stay`, or the names of those who come.
+
 A stage can tie earlier drafts together instead of making notes:
 
 ```toml
@@ -175,6 +190,22 @@ optional = true
 
 Pairs already linked some other way (friends, kin) are skipped. Somebody the `among` stage found
 there already can be in a pair with a new draft, but two of them never are.
+
+A stage can also add to drafts that are there, once there are others for them to link to:
+
+```toml
+[[stage]]
+id = "aims"
+generator = "aim"      # started from each of them; what it picks becomes part of that draft
+to = "households"
+chance = 0.4
+optional = true
+```
+
+This is how somebody gets something to want and a real neighbour in the way: the `aim` generator picks
+`opposed_by` with a query, which finds the people of this run as well as those who lived there. The
+draft keeps its key, so its fields are pinned and rerolled like the rest. Notes that were there
+already are left alone.
 
 Every draft has a key that is its path: `village.0/folk.2`. Pins, rerolls and kept conflicts hang on
 the key, and each draft's seed comes from (run seed, key), so rerolling one villager, or switching a
@@ -219,6 +250,27 @@ only = ["smith", "miller"]
 range = [20, 40]
 ```
 
+### Loose threads
+
+What is unsettled round a place is in its notes already: two people at odds, a workplace nobody keeps. A
+file in `.lorewright/threads/` says how to find one kind of it:
+
+```toml
+# .lorewright/threads/opposed.toml
+name = "Opposed"
+from = ["settlement"]                       # traits of the notes to look round; any when left out
+query = 'character && location == "{it}"'   # {it} is the note looked round
+each = "opposed_by"                         # one for every link in this field, once for a pair
+says = "{it} wants {its.aim}, and {other} is in the way"   # {it} is now the note found
+run = "job"                                 # what can start from it
+start_from = "{its.location}"               # the note that starts from; the one found when left out
+set = { npcs = ["{it}", "{other}"] }        # fields for the first note it makes
+```
+
+The Generate panel lists them under **Loose threads** for the open note, with a button to start the
+run. `gen threads --from Greyvale` prints them, each with its command. Nothing is stored: one is gone
+when the notes no longer say it.
+
 ## Conflicts and fixers
 
 After every change the draft is validated. Built-in rules:
@@ -230,7 +282,7 @@ After every change the draft is validated. Built-in rules:
 | `ask` | a generator left fields for you to fill in | `keep` |
 | `on-water` | a place drafted at a point in the sea | `keep` |
 | `replaces` | a draft would take somebody's place in a link that holds only one, kept two-way (a second `spouse`); locking in is refused until it is allowed | `replace` |
-| `elsewhere` | an existing note used here keeps another value where the run would link it | `change`, `keep` |
+| `elsewhere` | an existing note used here keeps another value where the run would link it | `change` (`move` for a home), `keep` |
 | `age-order` | a child older than a parent allows | `reroll`, `keep` |
 
 The vault check also runs on the staged notes: new errors are shown before you lock in. Two-way

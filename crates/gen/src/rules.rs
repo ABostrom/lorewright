@@ -301,7 +301,7 @@ impl Fixer for Elsewhere {
         existing::ELSEWHERE
     }
     fn fixers(&self) -> &'static [&'static str] {
-        &[existing::CHANGE]
+        &[existing::CHANGE, existing::MOVE]
     }
     fn fix(&self, req: &Request, which: &str, _: &str) -> Result<Request, String> {
         existing::change(req, which)

@@ -402,6 +402,8 @@ impl GeneratePanel {
                     Some([a, b, ..]) => said.push(format!("{} with {}", called(out, a), called(out, b))),
                     _ => {}
                 }
+            } else if let Some(to) = &k.stage.to {
+                said.push(format!("adds to {to}"));
             } else if !new.is_empty() || used.is_empty() {
                 said.push(format!("{} new", new.len()));
             }
@@ -450,7 +452,9 @@ impl GeneratePanel {
         if own.count.is_some() {
             count.push(reset(format!("reset-count:{id}"), "count"));
         }
-        all.push(line("Count", count));
+        if st.to.is_none() {
+            all.push(line("Count", count));
+        }
 
         if st.chance.is_some() || own.chance.is_some() {
             all.push(line(
@@ -460,6 +464,8 @@ impl GeneratePanel {
         }
         if st.ties.is_some() {
             all.push(self.between(out, k, &own.between));
+        } else if st.to.is_some() {
+            // Only notes that are made are added to.
         } else if let (Some(one), true) = (k.makes.first(), self.only_parent(id).is_some()) {
             let prefix = self.only_parent(id).unwrap_or_default();
             let ours = |key: &&String| {
@@ -482,7 +488,7 @@ impl GeneratePanel {
             }
             all.push(line("Existing notes", notes));
         }
-        if k.people {
+        if k.people && st.to.is_none() {
             let value = if own.same_surnames { "allow" } else { "avoid" };
             let ways = [option("avoid", "Avoid"), option("allow", "Allow")];
             all.push(line(

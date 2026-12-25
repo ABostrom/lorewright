@@ -1453,12 +1453,12 @@ Changes: nothing (read only). From: plugin knowledge.
 Make notes with the vault's generators and pipelines (the generators plugin)
 
 ```
-lorewright gen [<run>] [<list>] [--roll <n>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--unpin <key.field>] [--reroll <key>] [--choices <key.field>] [--fix <conflict=fixer>] [--use <key=note>] [--count <stage=n>] [--chance <stage=odds>] [--limit <stage.field=values>] [--between <stage=note>] [--surnames <stage=allow>] [--fields <stage>] [--preset <name>] [--save-preset <name>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]
+lorewright gen [<run>] [<list>] [--roll <n>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--unpin <key.field>] [--reroll <key>] [--choices <key.field>] [--fix <conflict=fixer>] [--use <key=note>] [--count <stage=n>] [--chance <stage=odds>] [--limit <stage.field=values>] [--between <stage=note>] [--surnames <stage=allow>] [--move <key.field=who>] [--left <note.field=who>] [--fields <stage>] [--preset <name>] [--save-preset <name>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]
 ```
 
 Shows the draft and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and --request, changing it with --pin, --reroll, --off and --fix. --choices says what a field could be. --count, --chance, --limit and --between change what a whole stage makes; --preset keeps such changes
 
-- `<run>`: A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name). `list` lists them, and the vault's lists; `check` checks the vault's generator files
+- `<run>`: A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name). `list` lists them, and the vault's lists; `threads --from <note>` says what is unsettled round a note, and what could start from it; `check` checks the vault's generator files
 - `<list>`: After `list`: a list of the vault's (`.lorewright/lists/<name>.toml`), to show its entries
 - `--roll <n>`: With `list <list>`: roll this many of its entries instead of showing them all
 - `--from <note>`: The note to start from (a city, a house...)
@@ -1475,6 +1475,8 @@ Shows the draft and its conflicts; nothing is written until --lock. Keep a draft
 - `--limit <stage.field=values>`: What a field may be in a stage's notes: stage.field=20-40, or values split on ';' (repeatable)
 - `--between <stage=note>`: Who a stage of ties is between, by note or key: stage=Edda, or stage=Edda;folk.0 for both ends (repeatable)
 - `--surnames <stage=allow>`: Whether a stage may give somebody new the surname of people they aren't related to: stage=allow (repeatable)
+- `--move <key.field=who>`: Move an existing note that --use put here, with whoever lives with them: key.field=household, =alone, or =Nell;Una for just those. `key.field=stay` leaves them where they are. Repeatable (repeatable)
+- `--left <note.field=who>`: What becomes of a link that somebody who moves leaves behind: note.field=empty, =keep, or the note that takes it (repeatable) (repeatable)
 - `--fields <stage>`: Show what the fields of a stage's notes could be, to limit them with --limit and --chance
 - `--preset <name>`: Use the stages, counts and limits kept as a preset. `gen list` lists them
 - `--save-preset <name>`: Keep this run's stages, counts and limits as a preset (`.lorewright/presets/<name>.toml`)

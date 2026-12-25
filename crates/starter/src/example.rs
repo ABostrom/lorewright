@@ -13,6 +13,7 @@ macro_rules! files {
 
 const FILES: &[(&str, &[u8])] = files![
     ".lorewright/calendar.toml",
+    ".lorewright/generators/aim.toml",
     ".lorewright/generators/piece.toml",
     ".lorewright/generators/shop.toml",
     ".lorewright/generators/shopkeeper.toml",
@@ -25,6 +26,7 @@ const FILES: &[(&str, &[u8])] = files![
     ".lorewright/names/saltreach.toml",
     ".lorewright/pipelines/shop.toml",
     ".lorewright/pipelines/village.toml",
+    ".lorewright/threads/opposed.toml",
     ".lorewright/rules.toml",
     ".types/_common.toml",
     ".types/character.toml",

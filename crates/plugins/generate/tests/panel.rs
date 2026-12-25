@@ -522,7 +522,7 @@ fn a_place_can_be_filled_by_a_note_there_already() {
         p.find("reroll:village.0/folk.0").is_none(),
         "there is nothing to roll"
     );
-    p.click("fix:elsewhere:village.0/folk.0.location=change");
+    p.click("fix:elsewhere:village.0/folk.0.location=move");
     assert!(p.shows("Changes to existing notes") && p.shows("removes [[Millford]]"));
     p.click("lock");
     let Some(Request::Change { change, .. }) = p.asked().pop() else {
@@ -629,4 +629,72 @@ fn a_stage_can_be_told_what_to_make() {
     p.click("delete-preset");
     write(&mut p);
     assert!(p.find("presets").is_none());
+}
+
+#[test]
+fn somebody_can_move_with_their_household() {
+    let w = World::new();
+    let write = |rel: &str, text: &str| std::fs::write(w.dir.path().join(rel), text).unwrap();
+    write(
+        ".types/character.toml",
+        "name = \"character\"\n[fields]\nlocation = { type = \"link\", to = [\"settlement\"], place = true }\n\
+         spouse = { type = \"link\" }\nparents = { type = \"list<link>\" }\nage = { type = \"number\" }\n",
+    );
+    write(
+        ".types/shop.toml",
+        "name = \"shop\"\nplace = true\n[fields]\nin = { type = \"link\", place = true }\nkeeper = { type = \"link\" }\n",
+    );
+    let person = |name: &str, more: &str| {
+        write(
+            &format!("docs/People/{name}.md"),
+            &format!("---\ncomponents: [character]\nlocation: \"[[Millford]]\"\n{more}---\n"),
+        );
+    };
+    person("Odo", "spouse: \"[[Una]]\"\n");
+    person("Una", "spouse: \"[[Odo]]\"\n");
+    person("Wat", "parents: [\"[[Odo]]\"]\nage: 24\n");
+    write(
+        "docs/Mill.md",
+        "---\ncomponents: [shop]\nin: \"[[Millford]]\"\nkeeper: \"[[Odo]]\"\n---\n",
+    );
+    let mut p = w.open("Greyvale");
+    p.click("run:village");
+    p.set("use:village.0/folk.0", "People/Odo.md");
+    p.click("fix:elsewhere:village.0/folk.0.location=move");
+    assert!(p.shows("Odo moves from Millford to"), "{:?}", p.words());
+    let on = |p: &Driver, who: &str| {
+        let key = format!("comes:village.0/folk.0.location={who}");
+        p.node(&key).props.flag("on")
+    };
+    assert!(on(&p, "Una") && !on(&p, "Wat"));
+    p.set("comes:village.0/folk.0.location=Wat", true);
+    assert!(on(&p, "Una") && on(&p, "Wat"));
+    p.set("comes:village.0/folk.0.location=Wat", false);
+    let fate = "fate:village.0/folk.0.location=Mill.keeper";
+    assert_eq!(p.node(fate).props.text("value"), Some("empty"));
+    p.set(fate, "Wat");
+    assert_eq!(p.node(fate).props.text("value"), Some("Wat"));
+    p.set("give:village.0/folk.0.location=Mill.keeper", "People/Una.md");
+    assert_eq!(p.node(fate).props.text("value"), Some("Una"));
+    assert!(p.shows("Mill · keeper") && p.shows("Una · location"));
+    p.click("stay:village.0/folk.0.location");
+    assert!(!p.shows("moves from") && !p.shows("Changes to existing notes"));
+}
+
+#[test]
+fn a_loose_thread_can_start_a_run() {
+    let w = World::new();
+    std::fs::create_dir_all(w.dir.path().join(".lorewright/threads")).unwrap();
+    std::fs::write(
+        w.dir.path().join(".lorewright/threads/moodless.toml"),
+        "name = \"No mood\"\nquery = 'character && location == \"{it}\" && mood == \"\"'\nsays = \"{it} has no mood\"\nrun = \"gen:villager\"\n",
+    )
+    .unwrap();
+    let mut p = w.open("Greyvale");
+    assert!(p.find("loose-threads").is_none());
+    p.open_note("Millford");
+    assert!(p.shows("Odo has no mood"));
+    // It starts from Odo, who isn't what that one starts from.
+    p.click("loose:0");
+    assert!(p.shows("'villager' can't start from Odo"), "{:?}", p.words());
 }
