@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use lorewright_core::Vault;
 use lorewright_core::ops::Ops;
 use lorewright_core::types::Schema;
 use lorewright_map_api::places::{All, MAPS, Map, New, PUT, Put};
@@ -11,7 +12,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::pipeline::{self, Outcome, Request};
 use crate::rules::Registry;
-use crate::{Draft, Gens};
+use crate::{Choices, Draft, Gens, List};
+
+/// How often a field is rerolled for a value it doesn't have.
+const TRIES: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Entry {
@@ -188,6 +192,66 @@ impl Generators {
 
     pub fn reroll(&self, req: &Request, key: &str) -> Request {
         pipeline::reroll(req, key)
+    }
+
+    /// What `field` of the draft `key` could be instead. `ops` is thrown away after.
+    pub fn choices(&self, ops: &mut Ops, req: &Request, key: &str, field: &str) -> Result<Choices, String> {
+        pipeline::choices(&self.registry()?, ops, req, key, field)
+    }
+
+    /// Reroll one field, leaving the rest of the draft. A few tries are made for a value it doesn't have
+    /// now.
+    pub fn reroll_field(
+        &self,
+        vault: &Vault,
+        schema: Option<&Schema>,
+        req: &Request,
+        key: &str,
+        field: &str,
+    ) -> Result<Request, String> {
+        let reg = self.registry()?;
+        let value = |req: &Request| -> Result<Vec<String>, String> {
+            let out = pipeline::run(&reg, &mut Ops::new(vault, schema, "generate (reroll)"), req)?;
+            let made = out.drafts.iter().find(|m| m.key == key);
+            let d = &made.ok_or_else(|| format!("no draft called '{key}'"))?.draft;
+            // Rules of a plugin's own may not say what they pick.
+            if field != "name" && !d.picked.is_empty() && !d.picked.iter().any(|f| f == field) {
+                return Err(format!("no picker fills '{field}' of {key}: set it with a pin"));
+            }
+            Ok(match field {
+                "name" => vec![d.name.clone()],
+                _ => d.get(field).cloned().unwrap_or_default(),
+            })
+        };
+        let now = value(req)?;
+        let mut next = pipeline::reroll_field(req, key, field);
+        for _ in 1..TRIES {
+            if value(&next)? != now {
+                break;
+            }
+            next = pipeline::reroll_field(&next, key, field);
+        }
+        Ok(next)
+    }
+
+    /// The vault's lists by name, each with how many entries it has. One that only holds groups has none.
+    pub fn lists(&self) -> Result<Vec<(String, usize)>, String> {
+        let g = Gens::load(&self.root)?;
+        Ok((g.lists.iter())
+            .map(|(name, l)| (name.clone(), l.choices().len()))
+            .collect())
+    }
+
+    /// A list by name, in any case.
+    pub fn list(&self, name: &str) -> Result<List, String> {
+        let mut g = Gens::load(&self.root)?;
+        g.lists.remove(&name.trim().to_lowercase()).ok_or_else(|| {
+            let all: Vec<&str> = g.lists.keys().map(String::as_str).collect();
+            match all.is_empty() {
+                true => format!("no list called '{name}': this vault has none in .lorewright/lists"),
+                false => format!("no list called '{name}' (there is {})", all.join(", ")),
+            }
+        })
     }
 
     /// Problems with the vault's generator files.

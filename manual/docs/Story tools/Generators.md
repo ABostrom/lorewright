@@ -51,6 +51,8 @@ In the example world:
 lorewright gen list
 lorewright gen village --from "Greyfen" --seed 7 --save draft.json
 lorewright gen --request draft.json --reroll village.0/folk.1 --save draft.json
+lorewright gen --request draft.json --choices village.0/folk.1.profession
+lorewright gen --request draft.json --pin "village.0/folk.1.profession=Smith" --save draft.json
 lorewright gen --request draft.json --lock
 lorewright gen village --at 0.42,0.61
 ```

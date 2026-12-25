@@ -35,7 +35,8 @@ const FILES: &[(&str, &str)] = &[
     (
         ".lorewright/generators/villager.toml",
         "makes = [\"character\"]\ndescription = \"Somebody\"\n[from.settlement]\nlocation = \"it\"\n[fields]\n\
-         mood = { list = \"moods\" }\nname = { names = \"people\" }\n",
+         mood = { list = \"moods\" }\nmarks = { pick = [\"a scar\", \"a limp\", \"a ring\"], n = [1, 2] }\n\
+         debt = { table = { small = 1, large = 3 }, chance = 0.0 }\nname = { names = \"people\" }\n",
     ),
     (
         ".lorewright/pipelines/village.toml",
@@ -207,6 +208,135 @@ fn a_draft_can_be_changed_piece_by_piece() {
     assert!(names(&p).is_empty() && p.find("lock").is_none());
 }
 
+/// The words of a field's row.
+fn row(p: &Driver, key: &str) -> String {
+    let texts = p.node(key).walk().filter_map(|n| n.props.text("text"));
+    texts.collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn a_field_can_be_chosen_typed_rerolled_and_let_go() {
+    let w = World::new();
+    let mut p = w.open("Greyvale");
+    p.click("run:village");
+    let field = |f: &str| format!("field:village.0/folk.0={f}");
+    let at = |f: &str| format!("village.0/folk.0={f}");
+    let (first, mood, marks) = (names(&p), row(&p, &field("mood")), row(&p, &field("marks")));
+    let rest = |p: &Driver| {
+        (
+            names(p),
+            row(p, &field("marks")),
+            row(p, "field:village.0/folk.1=mood"),
+        )
+    };
+    let before = rest(&p);
+
+    // Its choices, and one of them taken.
+    assert!(p.find("choose:0").is_none());
+    p.click(&field("mood"));
+    let all: Vec<String> = (0..5).map(|i| row(&p, &format!("choose:{i}"))).collect();
+    assert_eq!(all, ["glad", "grim", "sly", "calm", "wary"]);
+    let other = all.iter().position(|m| !mood.contains(m.as_str())).unwrap();
+    p.click(&format!("choose:{other}"));
+    assert_eq!(row(&p, &field("mood")), format!("mood {} pinned", all[other]));
+    assert!(p.find("own").is_none(), "one is enough");
+    assert_eq!(rest(&p), before);
+
+    // It stays through a reroll of the draft, until it is let go.
+    p.click("reroll:village.0/folk.0");
+    assert!(row(&p, &field("mood")).ends_with("pinned"));
+    p.click("reroll-all");
+    assert_eq!(row(&p, &field("mood")), format!("mood {} pinned", all[other]));
+    p.click(&format!("unpin:{}", at("mood")));
+    assert!(!p.shows("pinned"));
+
+    assert!(p.find(&format!("roll:{}", at("location"))).is_none(), "passed on");
+
+    // One field again, and nothing else.
+    let before = rest(&p);
+    let mood = row(&p, &field("mood"));
+    p.click(&format!("roll:{}", at("mood")));
+    assert_ne!(row(&p, &field("mood")), mood);
+    assert_eq!(rest(&p), before);
+    p.click("rename:village.0/folk.0");
+    p.click(&format!("roll:{}", at("name")));
+    assert_ne!(names(&p)[1], before.0[1]);
+    assert_eq!(names(&p)[2], before.0[2]);
+
+    // A value of one's own; what is typed narrows the list too.
+    p.click(&field("mood"));
+    p.typing("own", "GL");
+    assert!(p.find("choose:0").is_some() && p.find("choose:1").is_none());
+    assert!(p.node("use-own").props.flag("enter"));
+    p.enter("own", " tired ");
+    assert_eq!(row(&p, &field("mood")), "mood tired pinned");
+
+    // One that came out empty, with its weights.
+    assert_eq!(row(&p, &field("debt")), "debt Empty");
+    p.click(&field("debt"));
+    assert_eq!(row(&p, "choose:0"), "large weight 3");
+    p.click("choose:0");
+    assert_eq!(row(&p, &field("debt")), "debt large pinned");
+    p.click(&field("debt"));
+    p.click(&field("debt"));
+    assert!(p.find("own").is_none(), "a second click shuts it");
+
+    // Several, ticked one at a time; with none left its picker decides again.
+    p.click(&field("marks"));
+    let ticked = |p: &Driver| -> Vec<usize> {
+        let on = |i: &usize| p.node(&format!("choose:{i}")).props.flag("on");
+        (0..3).filter(on).collect()
+    };
+    for i in (0..3).filter(|i| !ticked(&p).contains(i)).collect::<Vec<_>>() {
+        p.set(&format!("choose:{i}"), true);
+    }
+    assert_eq!(ticked(&p), [0, 1, 2]);
+    p.enter("own", "a tattoo; a limp");
+    assert!(
+        row(&p, &field("marks")).contains("a tattoo"),
+        "{}",
+        row(&p, &field("marks"))
+    );
+    p.set("drop:3", false);
+    assert!(!row(&p, &field("marks")).contains("a tattoo"));
+    p.enter("own", "a tattoo");
+    p.click("shut-field");
+    assert!(p.find("own").is_none());
+    assert!(!first.is_empty() && !marks.is_empty());
+
+    // What was chosen is what is written.
+    p.asked();
+    p.click("lock");
+    let Some(Request::Change { change, .. }) = p.asked().pop() else {
+        panic!("no change")
+    };
+    let texts: String = change.edits.iter().filter_map(|e| e.after.clone()).collect();
+    assert!(texts.contains("mood: tired") && texts.contains("debt: large") && texts.contains("a tattoo"));
+}
+
+#[test]
+fn a_list_can_be_read_rolled_on_and_copied_from() {
+    let w = World::new();
+    let mut p = w.reopen("{\"next\": 7}");
+    assert_eq!(label(&p, "list:moods"), "moods (5)");
+    p.click("list:moods");
+    assert!(p.shows("1") && p.shows("glad") && p.shows("5") && p.shows("wary"));
+    p.asked();
+    p.click("copy:1");
+    assert!(
+        p.asked()
+            .iter()
+            .any(|r| matches!(r, Request::Copy(t) if t == "grim"))
+    );
+    assert!(p.find("copy-rolled").is_none());
+    p.click("roll-list");
+    p.click("copy-rolled");
+    assert!(p.asked().iter().any(|r| matches!(r, Request::Copy(_))));
+    std::fs::remove_file(w.dir.path().join(".lorewright/lists/moods.toml")).unwrap();
+    p.change_vault(w.vault());
+    assert!(p.find("list:moods").is_none() && p.find("roll-list").is_none());
+}
+
 #[test]
 fn a_draft_outlives_the_panel() {
     let w = World::new();
@@ -323,6 +453,28 @@ fn at_a_point() {
     assert!(map.unwrap().after.as_deref().unwrap().contains(&made[0]));
     p.done("lock", Ok("Written"));
     assert!(p.shows(&format!("Written. On the map: {}", made[0])));
+
+    // A note placed at the point can be what it starts from.
+    let world = "{\"image\": \"images/world.png\", \"features\": {\"Millford\": {\"kind\": \"point\", \"at\": [0.6, 0.6]}, \
+                 \"Greyvale\": {\"kind\": \"area\", \"parts\": [[[0.5, 0.5], [0.9, 0.5], [0.9, 0.9], [0.5, 0.9]]]}}}";
+    std::fs::write(w.dir.path().join("maps/world.json"), world).unwrap();
+    p.change_vault(w.vault());
+    assert!(p.find("near:Millford").is_none(), "that is elsewhere");
+    share(&mut p, "{\"at\": [0.603, 0.6]}");
+    assert!(p.shows("Starts from the map point."));
+    assert!(p.find("near:Greyvale").is_some(), "the area round it");
+    p.click("near:Millford");
+    assert!(
+        p.shows("Starts from Millford, at the map point."),
+        "{:?}",
+        p.words()
+    );
+    assert!(p.node("run:gen:village").props.flag("disabled"));
+    p.click("run:gen:villager");
+    assert!(p.shows("[[Millford]]"));
+    p.click("near:Millford");
+    share(&mut p, "{\"at\": [0.1, 0.1]}");
+    assert!(p.find("near:Greyvale").is_none());
 
     // Somebody made at the point is written, and gets no pin.
     p.click("run:gen:villager");

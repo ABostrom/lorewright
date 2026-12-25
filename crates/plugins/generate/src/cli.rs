@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use lorewright_core::ops::Ops;
-use lorewright_gen::{Generators, Rng, pipeline};
+use lorewright_gen::{Choice, Choices, Generators, Rng, pipeline};
 use lorewright_map_data::map;
 use lorewright_plugin::clap::{self, CommandFactory, Parser};
 use lorewright_plugin::{Args, Command, CommandCx, Effect};
@@ -14,21 +14,27 @@ use serde_json::json;
 type Res<T> = Result<T, String>;
 
 pub fn commands() -> Vec<Command> {
-    vec![Command::new("gen", "<run> [--from note] [--at x,y] [--seed n] [--lock]: make notes with the vault's generators; nothing is written until --lock", &run_gen).effect(Effect::WritesWith("--lock")).group("Generators").args(Args::new(&GenArgs::command))]
+    vec![Command::new("gen", "<run> [--from note] [--at x,y] [--seed n] [--choices key.field] [--lock]: make notes with the vault's generators; nothing is written until --lock", &run_gen).effect(Effect::WritesWith("--lock")).group("Generators").args(Args::new(&GenArgs::command))]
 }
 
 /// Make notes with the vault's generators and pipelines (the generators plugin). Shows the draft
 /// and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and
-/// --request, changing it with --pin, --reroll, --off and --fix.
+/// --request, changing it with --pin, --reroll, --off and --fix. --choices says what a field could be.
 #[derive(Parser)]
 #[command(
     name = "gen",
-    after_help = "Examples:\n  lorewright gen list\n  lorewright gen village --from Greyvale --seed 7 --save draft.json\n  lorewright gen --request draft.json --reroll inn --save draft.json\n  lorewright gen --request draft.json --lock"
+    after_help = "Examples:\n  lorewright gen list\n  lorewright gen village --from Greyvale --seed 7 --save draft.json\n  lorewright gen --request draft.json --choices village.0.trade\n  lorewright gen --request draft.json --reroll inn --save draft.json\n  lorewright gen --request draft.json --lock"
 )]
 struct GenArgs {
     /// A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name).
-    /// `list` lists them; `check` checks the vault's generator files.
+    /// `list` lists them, and the vault's lists; `check` checks the vault's generator files.
     run: Option<String>,
+    /// After `list`: a list of the vault's (`.lorewright/lists/<name>.toml`), to show its entries.
+    #[arg(value_name = "list")]
+    list: Option<String>,
+    /// With `list <list>`: roll this many of its entries instead of showing them all.
+    #[arg(long, value_name = "n", requires = "list")]
+    roll: Option<usize>,
     /// The note to start from (a city, a house...).
     #[arg(long, value_name = "note")]
     from: Option<String>,
@@ -41,9 +47,15 @@ struct GenArgs {
     /// Give a field by hand: key.field=value (values split on ';'). Repeatable.
     #[arg(long, value_name = "key.field=value")]
     pin: Vec<String>,
-    /// Reroll one draft by key (repeatable).
+    /// Take back a field given by hand: key.field. Repeatable.
+    #[arg(long, value_name = "key.field")]
+    unpin: Vec<String>,
+    /// Reroll one draft by key, or one field of it by key.field, leaving the rest (repeatable).
     #[arg(long, value_name = "key")]
     reroll: Vec<String>,
+    /// Show what a field of the draft could be instead (key.field), to give one with --pin.
+    #[arg(long, value_name = "key.field", conflicts_with_all = ["lock", "each"])]
+    choices: Option<String>,
     /// Apply a conflict's fixer: conflict=fixer (repeatable).
     #[arg(long, value_name = "conflict=fixer")]
     fix: Vec<String>,
@@ -72,11 +84,15 @@ fn lines(all: impl IntoIterator<Item = String>) -> String {
 fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
     let GenArgs {
         run,
+        list,
+        roll,
         from,
         seed,
         off,
         pin,
+        unpin,
         reroll,
+        choices,
         fix,
         request,
         save,
@@ -86,14 +102,26 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
     } = cx.parse(args)?;
     let g = Generators::new(cx.root);
     match run.as_deref() {
+        Some("list") if list.is_some() => {
+            let rng = seed.map_or_else(Rng::from_time, Rng::new);
+            return entries(cx, &g, &list.unwrap_or_default(), roll, rng);
+        }
+        _ if list.is_some() => {
+            return Err("only `gen list` takes a second name: the list to show".into());
+        }
         Some("list") => {
             let cat = g.catalog()?;
             if cx.json {
                 return serde_json::to_string(&cat).map_err(|e| e.to_string());
             }
+            let lists = g.lists()?.into_iter().map(|(name, n)| {
+                let entries = if n == 1 { "entry" } else { "entries" };
+                format!("{:<10} {name:<24} {n} {entries}", "list")
+            });
             return Ok(lines(
                 cat.iter()
-                    .map(|e| format!("{:<10} {:<24} {}", e.kind, e.id, e.description)),
+                    .map(|e| format!("{:<10} {:<24} {}", e.kind, e.id, e.description))
+                    .chain(lists),
             ));
         }
         Some("check") => {
@@ -147,8 +175,15 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
             .collect();
         req = pipeline::pin(&req, key, field, values);
     }
+    for p in unpin {
+        let (key, field) = field_of(&p).ok_or(format!("--unpin wants key.field: {p}"))?;
+        req = pipeline::unpin(&req, key, field);
+    }
     for k in reroll {
-        req = g.reroll(&req, &k);
+        req = match field_of(&k) {
+            Some((key, field)) => g.reroll_field(cx.vault, cx.schema, &req, key, field)?,
+            None => g.reroll(&req, &k),
+        };
     }
     for f in fix {
         let (c, fixer) = f
@@ -160,6 +195,15 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
         std::fs::write(p, serde_json::to_string_pretty(&req).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
     }
+    if let Some(c) = &choices {
+        let (key, field) = field_of(c).ok_or(format!("--choices wants key.field: {c}"))?;
+        let mut ops = Ops::new(cx.vault, cx.schema, "gen choices");
+        let found = g.choices(&mut ops, &req, key, field)?;
+        return match cx.json {
+            true => serde_json::to_string(&found).map_err(|e| e.to_string()),
+            false => Ok(offered(&found)),
+        };
+    }
     if let Some(t) = &each {
         return gaps(cx, &g, &req, t);
     }
@@ -167,6 +211,58 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
         return lock_in(cx, &g, &req);
     }
     preview(cx, &g, &req)
+}
+
+/// `village.0/folk.1.mood` as the draft's key and the field. A key alone ends in a number.
+fn field_of(target: &str) -> Option<(&str, &str)> {
+    let (key, field) = target.rsplit_once('.')?;
+    let is_key = |k: &str| {
+        let number = k.rsplit_once('.').map(|(_, n)| n);
+        number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    (!field.is_empty() && is_key(key)).then_some((key, field))
+}
+
+/// What a field could be, a line each.
+fn offered(c: &Choices) -> String {
+    let mut out = numbered(&c.choices);
+    if let Some([low, high]) = c.range {
+        out.push(format!("a number from {low} to {high}"));
+    } else if out.is_empty() {
+        out.push(format!(
+            "nothing says what {} may be: give any value with --pin",
+            c.field
+        ));
+    } else if c.several {
+        out.push("It may have several: --pin key.field=\"a; b\"".into());
+    }
+    lines(out)
+}
+
+/// Entries with their numbers, and their weights where those differ.
+fn numbered(all: &[Choice]) -> Vec<String> {
+    let even = all.windows(2).all(|two| two[0].weight == two[1].weight);
+    let line = |(i, c): (usize, &Choice)| match even {
+        true => format!("{:>3}  {}", i + 1, c.value),
+        false => format!("{:>3}  {}  (weight {})", i + 1, c.value, c.weight),
+    };
+    all.iter().enumerate().map(line).collect()
+}
+
+/// A list on its own: its entries, or `roll` of them drawn by weight.
+fn entries(cx: &CommandCx, g: &Generators, name: &str, roll: Option<usize>, mut rng: Rng) -> Res<String> {
+    let list = g.list(name)?;
+    if let Some(n) = roll {
+        let rolled = list.roll(&mut rng, n);
+        return match cx.json {
+            true => serde_json::to_string(&rolled).map_err(|e| e.to_string()),
+            false => Ok(lines(rolled)),
+        };
+    }
+    match cx.json {
+        true => serde_json::to_string(&list.choices()).map_err(|e| e.to_string()),
+        false => Ok(lines(numbered(&list.choices()))),
+    }
 }
 
 /// Dry-run `req` from every note with trait `t`: every gap, with the notes that ran into it.
@@ -295,6 +391,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_field_is_told_from_a_draft() {
+        assert_eq!(field_of("village.0"), None);
+        assert_eq!(field_of("village.0/folk.12"), None);
+        assert_eq!(
+            field_of("village.0/folk.1.mood"),
+            Some(("village.0/folk.1", "mood"))
+        );
+        assert_eq!(field_of("mood"), None);
+    }
+
+    #[test]
     fn words_it_cant_use_are_errors() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("docs")).unwrap();
@@ -308,6 +415,20 @@ mod tests {
         assert_eq!(
             run(&["village", "--pin", "name"]).unwrap_err(),
             "--pin wants key.field=value: name"
+        );
+        assert_eq!(
+            run(&["village", "--choices", "village.0"]).unwrap_err(),
+            "--choices wants key.field: village.0"
+        );
+        assert!(
+            run(&["village", "moods"])
+                .unwrap_err()
+                .contains("only `gen list`")
+        );
+        assert!(
+            run(&["list", "moods"])
+                .unwrap_err()
+                .contains("this vault has none")
         );
         assert!(run(&["village", "--at", "here"]).is_err());
         assert!(run(&["village", "--seed", "1"]).is_err());
