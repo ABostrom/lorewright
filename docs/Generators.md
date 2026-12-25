@@ -165,12 +165,51 @@ n = [0, 2]
 optional = true
 ```
 
-Pairs already linked some other way (friends, kin) are skipped.
+Pairs already linked some other way (friends, kin) are skipped. Somebody the `among` stage found
+there already can be in a pair with a new draft, but two of them never are.
 
 Every draft has a key that is its path: `village.0/folk.2`. Pins, rerolls and kept conflicts hang on
 the key, and each draft's seed comes from (run seed, key), so rerolling one villager, or switching a
 stage off, leaves every other draft as it was. A request with the same seed always gives the same
 draft. To run a generator that shares a pipeline's name, ask for `gen:<name>`.
+
+### Options and presets
+
+What a run makes can be changed without changing its pipeline: in the panel's **Advanced** section, or
+with `gen`. The options are by stage:
+
+| Option | `gen` | Says |
+|---|---|---|
+| count | `--count folk=2-4` | how many new ones, whatever is there already |
+| chance | `--chance spouse=always` | the odds each is made (`never`, `always` or 0 to 1) |
+| limit | `--limit folk.age=20-40`, `--limit "folk.trade=smith; miller"` | what a field may be |
+| field chance | `--chance folk.affiliation=never` | the odds a field has a value |
+| between | `--between "feuds=Edda; village.0/households.1"` | who a tie is between: one end, or both |
+| surnames | `--surnames folk=allow` | whether strangers may share a surname |
+
+`gen <run> --fields folk` lists what can be limited. A limit doesn't replace a field's picker: what
+it gives stands when it is allowed, and is picked again from what is left when it isn't. So the other
+fields, and the drafts that already fit, stay as they were. A value the picker would never give is taken as it is.
+
+Somebody new isn't given the surname of anybody in the run, or found there, unless a picker gives them that
+family (`parts = { family = ... }`) or the grammar has too few names to avoid it.
+
+Options kept by name are a preset, `.lorewright/presets/<name>.toml` (**Save preset**, or
+`gen --save-preset "Smiths and millers"`; `--preset` uses one):
+
+```toml
+run = "village"
+off = ["elder"]
+
+[stage.folk]
+count = [4, 6]
+
+[stage.folk.fields.trade]
+only = ["smith", "miller"]
+
+[stage.folk.fields.age]
+range = [20, 40]
+```
 
 ## Conflicts and fixers
 

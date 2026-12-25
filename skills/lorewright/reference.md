@@ -1453,10 +1453,10 @@ Changes: nothing (read only). From: plugin knowledge.
 Make notes with the vault's generators and pipelines (the generators plugin)
 
 ```
-lorewright gen [<run>] [<list>] [--roll <n>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--unpin <key.field>] [--reroll <key>] [--choices <key.field>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]
+lorewright gen [<run>] [<list>] [--roll <n>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--unpin <key.field>] [--reroll <key>] [--choices <key.field>] [--fix <conflict=fixer>] [--use <key=note>] [--count <stage=n>] [--chance <stage=odds>] [--limit <stage.field=values>] [--between <stage=note>] [--surnames <stage=allow>] [--fields <stage>] [--preset <name>] [--save-preset <name>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]
 ```
 
-Shows the draft and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and --request, changing it with --pin, --reroll, --off and --fix. --choices says what a field could be
+Shows the draft and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and --request, changing it with --pin, --reroll, --off and --fix. --choices says what a field could be. --count, --chance, --limit and --between change what a whole stage makes; --preset keeps such changes
 
 - `<run>`: A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name). `list` lists them, and the vault's lists; `check` checks the vault's generator files
 - `<list>`: After `list`: a list of the vault's (`.lorewright/lists/<name>.toml`), to show its entries
@@ -1469,6 +1469,15 @@ Shows the draft and its conflicts; nothing is written until --lock. Keep a draft
 - `--reroll <key>`: Reroll one draft by key, or one field of it by key.field, leaving the rest (repeatable) (repeatable)
 - `--choices <key.field>`: Show what a field of the draft could be instead (key.field), to give one with --pin
 - `--fix <conflict=fixer>`: Apply a conflict's fixer: conflict=fixer (repeatable) (repeatable)
+- `--use <key=note>`: Fill a place in the draft with a note the vault has: key=note (`folk.0=Edda`). `key=` drafts a new one there again. Repeatable (repeatable)
+- `--count <stage=n>`: How many new notes a stage makes for each it starts from: stage=2 or stage=1-3. For this and the four after it, nothing after the `=` goes back to what the pipeline says, and all are repeatable (repeatable)
+- `--chance <stage=odds>`: How often a stage makes each of its notes, or gives a field a value: stage=0.5, stage.field=0.2, stage.field=never, stage=always (repeatable)
+- `--limit <stage.field=values>`: What a field may be in a stage's notes: stage.field=20-40, or values split on ';' (repeatable)
+- `--between <stage=note>`: Who a stage of ties is between, by note or key: stage=Edda, or stage=Edda;folk.0 for both ends (repeatable)
+- `--surnames <stage=allow>`: Whether a stage may give somebody new the surname of people they aren't related to: stage=allow (repeatable)
+- `--fields <stage>`: Show what the fields of a stage's notes could be, to limit them with --limit and --chance
+- `--preset <name>`: Use the stages, counts and limits kept as a preset. `gen list` lists them
+- `--save-preset <name>`: Keep this run's stages, counts and limits as a preset (`.lorewright/presets/<name>.toml`)
 - `--request <file.json>`: Start from a saved request (JSON)
 - `--save <file.json>`: Save the request (after the changes above) to a file
 - `--lock`: Write the drafts as notes, in one transaction
@@ -1479,6 +1488,7 @@ Shows the draft and its conflicts; nothing is written until --lock. Keep a draft
 lorewright gen list
 lorewright gen village --from Greyvale --seed 7 --save draft.json
 lorewright gen --request draft.json --choices village.0.trade
+lorewright gen village --from Greyvale --count folk=3 --limit "folk.trade=smith; miller" --save-preset "Smiths and millers"
 lorewright gen --request draft.json --reroll inn --save draft.json
 lorewright gen --request draft.json --lock
 ```

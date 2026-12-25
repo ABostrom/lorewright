@@ -17,6 +17,7 @@ use lorewright_panel::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::advanced::{Advanced, PRESET};
 use crate::jobs::{CHECK, Found};
 
 pub fn spec() -> PanelSpec {
@@ -52,15 +53,16 @@ struct Kept {
     draft: Option<Request>,
 }
 
-struct GeneratePanel {
-    gens: Generators,
+pub(crate) struct GeneratePanel {
+    pub(crate) gens: Generators,
     catalog: Vec<Entry>,
     /// Why there is no catalogue.
     broken: String,
     next: u64,
     /// The run being drafted, and what it gave.
-    req: Option<Request>,
-    out: Option<Result<Outcome, String>>,
+    pub(crate) req: Option<Request>,
+    pub(crate) out: Option<Result<Outcome, String>>,
+    pub(crate) advanced: Advanced,
     /// Which run is on show, so that a check of an earlier one is passed over.
     run: usize,
     /// The last run sent to the vault check.
@@ -78,7 +80,7 @@ struct GeneratePanel {
     lists: Vec<(String, usize)>,
     list: Option<(String, List)>,
     rolled: Option<String>,
-    note: String,
+    pub(crate) note: String,
     /// The notes placed at the point last clicked, and the one of them to start from.
     near: Vec<String>,
     from_near: Option<String>,
@@ -98,6 +100,7 @@ impl GeneratePanel {
             next: kept.next.unwrap_or_else(|| Rng::from_time().next_u64()),
             req: None,
             out: None,
+            advanced: Advanced::new(false),
             run: 0,
             checked: 0,
             new_errors: 0,
@@ -167,6 +170,7 @@ impl GeneratePanel {
         self.new_errors = 0;
         self.note.clear();
         self.offer_choices(cx);
+        self.look_up(cx);
     }
 
     /// Find what the field being chosen could be, now that the draft may have changed round it.
@@ -245,7 +249,11 @@ impl GeneratePanel {
         }
     }
 
-    fn change(&mut self, f: impl FnOnce(&Generators, &Request) -> Result<Request, String>, cx: &mut Cx) {
+    pub(crate) fn change(
+        &mut self,
+        f: impl FnOnce(&Generators, &Request) -> Result<Request, String>,
+        cx: &mut Cx,
+    ) {
         let Some(req) = &self.req else { return };
         match f(&self.gens, req) {
             Ok(req) => self.go(req, cx),
@@ -256,6 +264,7 @@ impl GeneratePanel {
     fn discard(&mut self) {
         self.req = None;
         self.out = None;
+        self.advanced.clear();
         self.picked = None;
         self.typed.clear();
         self.shut_field();
@@ -333,17 +342,6 @@ impl GeneratePanel {
                 let on = self.from_near.as_deref() == Some(rest);
                 self.from_near = (!on).then(|| rest.to_string());
             }
-            "stage" => self.change(
-                |_, r| {
-                    let mut r = r.clone();
-                    match r.off.iter().position(|o| o == rest) {
-                        Some(i) => drop(r.off.remove(i)),
-                        None => r.off.push(rest.into()),
-                    }
-                    Ok(r)
-                },
-                cx,
-            ),
             "reroll-all" => {
                 let seed = self.seed();
                 self.change(
@@ -445,6 +443,7 @@ impl GeneratePanel {
                 self.discard();
                 self.note.clear();
             }
+            _ if self.pressed(what, rest, cx) => {}
             _ => cx.same(),
         }
     }
@@ -486,6 +485,12 @@ impl Panel for GeneratePanel {
                     self.choose(held, cx);
                 }
             }
+            Event::Changed {
+                key,
+                value,
+                done: true,
+                ..
+            } if self.told_by(&key, &value, cx) => {}
             Event::VaultChanged => {
                 self.load();
                 self.look_round(cx);
@@ -499,6 +504,13 @@ impl Panel for GeneratePanel {
                 }
             }
             Event::Done { key, result, .. } if key == LOCK => self.locked(result),
+            Event::Done { key, result, .. } if key == PRESET => {
+                self.note = match result {
+                    Ok(_) => String::new(),
+                    Err(why) => why,
+                };
+                self.look_up(cx);
+            }
             Event::Done { key, result, .. } => match key.strip_prefix(CHECKED) {
                 Some(run) if run == self.run.to_string() => match result.map(|a| a.json) {
                     Ok(Some(json)) => {
@@ -658,7 +670,7 @@ impl GeneratePanel {
             return said.into_iter().collect();
         };
         let mut page = Vec::new();
-        page.extend(self.stages(req));
+        page.push(self.advanced(req));
         page.push(
             row([
                 button("reroll-all", "Reroll everything"),
@@ -693,21 +705,6 @@ impl GeneratePanel {
             req.seed
         )));
         page
-    }
-
-    /// The stages that can be switched off.
-    fn stages(&self, req: &Request) -> Option<Node> {
-        let whole = |e: &&Entry| e.kind == "pipeline" && e.id == req.run;
-        let entry = self.catalog.iter().find(whole)?;
-        let mut all = vec![small("Stages:")];
-        for (stage, _) in entry.stages.iter().filter(|(_, optional)| *optional) {
-            let (label, style) = match req.off.contains(stage) {
-                true => (format!("{stage} (off)"), "ghost"),
-                false => (stage.clone(), "plain"),
-            };
-            all.push(button(format!("stage:{stage}"), label).style(style).small());
-        }
-        (all.len() > 1).then(|| row(all).prop("wrap", true).gap(3.5))
     }
 
     fn conflicts(&self, out: &Outcome) -> Option<Node> {
@@ -1020,15 +1017,15 @@ fn surroundings(out: &Outcome) -> Option<Node> {
     (!here.is_empty()).then(|| small(format!("On the map: {}", parts.join(" · "))))
 }
 
-fn a_an(word: &str) -> String {
+pub(crate) fn a_an(word: &str) -> String {
     let an = word.starts_with(['a', 'e', 'i', 'o', 'u']);
     format!("{} {word}", if an { "an" } else { "a" })
 }
 
-fn small(t: impl Into<String>) -> Node {
+pub(crate) fn small(t: impl Into<String>) -> Node {
     text(t).style("small").muted()
 }
 
-fn strong(t: impl Into<String>) -> Node {
+pub(crate) fn strong(t: impl Into<String>) -> Node {
     text(t).style("strong")
 }

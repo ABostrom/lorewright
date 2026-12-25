@@ -73,6 +73,10 @@ pub struct Request<'r> {
     pub at: Option<[f64; 2]>,
     /// Fields picked again, each from a seed of its own.
     pub rolls: BTreeMap<String, u64>,
+    /// What fields may be.
+    pub limits: BTreeMap<String, Limit>,
+    /// Surnames somebody new shouldn't have, being no relation.
+    pub surnames: BTreeSet<String>,
 }
 
 /// Runs generators against a vault (through `Ops`, so it sees what's staged).
@@ -86,6 +90,8 @@ pub struct Generator<'g, 'w> {
     pub(crate) here: Option<here::Here>,
     /// Where the random numbers stood before each field was picked.
     stood: BTreeMap<String, Rng>,
+    /// Surnames to leave to those who have them.
+    surnames: BTreeSet<String>,
 }
 
 /// A generator ready to pick: what is known before the first picker runs.
@@ -107,21 +113,24 @@ impl<'g, 'w> Generator<'g, 'w> {
             gaps: Vec::new(),
             here: None,
             stood: BTreeMap::new(),
+            surnames: BTreeSet::new(),
         }
     }
 
     /// Make one draft. Writes nothing: pass it to [`write`] for that.
     pub fn draft(&mut self, req: &Request) -> Result<Draft, String> {
         self.look_round(req);
-        // A field given by hand isn't picked, and one picked again draws its own numbers. Neither may
-        // change what the fields after it draw, so those start from where they stand in a draft
-        // without either.
-        if !req.set.is_empty() || !req.rolls.is_empty() {
+        // A field given by hand isn't picked, one picked again draws its own numbers, and one with a limit
+        // may draw more. None may change what the fields after it draw, so those start from where they
+        // stand in a draft without any.
+        if !req.set.is_empty() || !req.rolls.is_empty() || !req.limits.is_empty() {
             let mut plain = Generator::new(self.gens, self.world, self.rng.clone());
             (plain.here, plain.taken) = (self.here.clone(), self.taken.clone());
             let untouched = Request {
                 set: Vec::new(),
                 rolls: BTreeMap::new(),
+                limits: BTreeMap::new(),
+                surnames: BTreeSet::new(),
                 name: None,
                 folder: None,
                 ..*req
@@ -261,7 +270,11 @@ impl<'g, 'w> Generator<'g, 'w> {
                 continue;
             }
             self.stand_at(field, req);
-            match self.pick(picker, &d, src.as_ref(), field)? {
+            let got = match req.limits.get(field) {
+                Some(limit) => self.pick_within(limit, picker, (&d, src.as_ref()), field)?,
+                None => self.pick(picker, &d, src.as_ref(), field)?,
+            };
+            match got {
                 Picked::Values(v) if !v.is_empty() => d.put(field, v),
                 Picked::Ask => d.ask.push(field.clone()),
                 _ => d.blank.push(field.clone()),
@@ -282,6 +295,9 @@ impl<'g, 'w> Generator<'g, 'w> {
             d.name = n.clone();
         } else {
             self.stand_at("name", req);
+            if options::names_people(&preset) {
+                self.surnames = req.surnames.clone();
+            }
             match name_picker(&preset) {
                 Some(p) => match self.pick(&p, &d, src.as_ref(), "name")? {
                     Picked::Values(v) if !v.is_empty() => d.name = v[0].clone(),
@@ -453,7 +469,13 @@ impl<'g, 'w> Generator<'g, 'w> {
         self.fill_with(text, d, src, false)
     }
 
-    fn pick(&mut self, p: &T, d: &Draft, src: Option<&Note>, field: &str) -> Result<Picked, String> {
+    pub(crate) fn pick(
+        &mut self,
+        p: &T,
+        d: &Draft,
+        src: Option<&Note>,
+        field: &str,
+    ) -> Result<Picked, String> {
         // A switch whose case matched has decided, even if the case picks nothing (`"<12" = "blank"`):
         // its `else` is only for values no case covers.
         if let (Some(on), Some(cases)) = (
@@ -859,7 +881,9 @@ impl<'g, 'w> Generator<'g, 'w> {
             .collect();
         let existing = self.existing_names();
         let part_re = Regex::new(r"\{([^{}?]+)(\?)?\}").unwrap();
-        for _ in 0..200 {
+        // One who has a family name already is related to whoever has it.
+        let related = fixed.contains_key("family");
+        for tried in 0..200 {
             let pat = &patterns[self.rng.below(patterns.len())];
             let mut name = String::new();
             let mut last = 0;
@@ -913,6 +937,11 @@ impl<'g, 'w> Generator<'g, 'w> {
             // People may share a given name; a place may not start like another place.
             let first_words = kind.starts_with("place");
             if echoes_with(&name, &existing, first_words) || self.taken.contains(&name.to_lowercase()) {
+                continue;
+            }
+            // Few names to choose from is no reason for none.
+            let theirs = |n: &str| self.surnames.contains(&n.to_lowercase());
+            if tried < 100 && !related && options::surname(&name).is_some_and(theirs) {
                 continue;
             }
             self.taken.insert(name.to_lowercase());

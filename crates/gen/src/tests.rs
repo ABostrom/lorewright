@@ -89,6 +89,8 @@ fn npc_from_a_city() {
         folder: None,
         at: None,
         rolls: Default::default(),
+        limits: Default::default(),
+        surnames: Default::default(),
     };
     let d = gen_.draft(&req).unwrap();
     assert_eq!(d.get("location").unwrap(), &vec!["[[Millford]]".to_string()]);
@@ -151,6 +153,8 @@ name = { value = "Old Ves" }
         folder: None,
         at: None,
         rolls: Default::default(),
+        limits: Default::default(),
+        surnames: Default::default(),
     };
     let d = gen_.draft(&req).unwrap();
     assert_eq!(d.get("status").unwrap(), &vec!["elder".to_string()]);
@@ -213,6 +217,8 @@ fn rejects_starts_it_cant_use() {
         folder: None,
         at: None,
         rolls: Default::default(),
+        limits: Default::default(),
+        surnames: Default::default(),
     };
     assert!(gen_.draft(&req).is_err());
     // A bare trait works with no preset, and only fills what has a rule.
@@ -224,6 +230,8 @@ fn rejects_starts_it_cant_use() {
         folder: None,
         at: None,
         rolls: Default::default(),
+        limits: Default::default(),
+        surnames: Default::default(),
     };
     let d = gen_.draft(&req).unwrap();
     assert_eq!(d.get("importance").unwrap(), &vec!["minor".to_string()]);
@@ -656,9 +664,9 @@ fn a_run_adds_to_what_is_there() {
     std::fs::write(&file, text).unwrap();
     // Asked for more, it makes them.
     let mut more = start("village", "Millford");
-    more.counts.insert("folk".into(), [2, 2]);
+    more = options::set(&more, "folk", |o| o.count = Some([2, 2]));
     assert_eq!(run(&more).drafts.len(), 3);
-    more.counts.insert("reeve".into(), [1, 1]);
+    more = options::set(&more, "reeve", |o| o.count = Some([1, 1]));
     assert_eq!(run(&more).drafts.len(), 4);
 
     // Somebody's family is made round them, and round the spouse they have.
@@ -762,4 +770,202 @@ fn a_note_of_the_vaults_can_fill_a_place() {
         "{:?}",
         out.conflicts
     );
+}
+
+#[test]
+fn a_stage_is_told_what_to_make() {
+    let root = peopled("options");
+    std::fs::write(
+        root.join(".lorewright/generators/person.toml"),
+        "makes = [\"character\"]\ncontext = false\n[from.settlement]\nlocation = \"it\"\n[fields]\n\
+         age = { range = [10, 80] }\nmood = { table = [\"glad\", \"grim\", \"sly\"], chance = 0.5 }\n\
+         role = { on = \"{age}\", cases = { \"<18\" = \"child\", _ = \"farmer\" } }\n\
+         name = { names = \"lowland\", kind = \"person\" }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".lorewright/pipelines/hamlet.toml"),
+        "[[stage]]\nid = \"folk\"\ngenerator = \"person\"\nn = 6\nexisting = 'character && location == \"{it}\"'\n\
+         [[stage]]\nid = \"feud\"\nties = \"rivals\"\namong = \"folk\"\nn = 1\n",
+    )
+    .unwrap();
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    let run = |r: &pipeline::Request| g.run(&mut Ops::new(&v, Some(&s), "t"), r).unwrap();
+    let get = |o: &pipeline::Outcome, f: &str| -> Vec<String> {
+        let made = o.drafts.iter().filter(|m| m.stage == "folk");
+        made.map(|m| m.draft.get(f).map(|v| v.join("; ")).unwrap_or_default())
+            .collect()
+    };
+    for seed in 0..8 {
+        let req = pipeline::Request {
+            run: "hamlet".into(),
+            from: Some("Greyvale".into()),
+            seed,
+            ..Default::default()
+        };
+        // Greyvale is a region: start from the town that has nobody of its own but Odo.
+        let req = pipeline::Request {
+            from: Some("Farhold".into()),
+            ..req
+        };
+        let plain = run(&req);
+        assert_eq!(get(&plain, "age").len(), 5);
+
+        // A narrower number changes only those outside it, and what follows from them.
+        let old = options::limit(&req, "folk", "age", |l| l.range = Some([40, 60]));
+        let old = run(&old);
+        for (was, now) in get(&plain, "age").iter().zip(get(&old, "age")) {
+            let (was, now): (i64, i64) = (was.parse().unwrap(), now.parse().unwrap());
+            assert!((40..=60).contains(&now));
+            assert!(was == now || !(40..=60).contains(&was));
+        }
+        assert!(get(&old, "role").iter().all(|r| r == "farmer"));
+        assert_eq!(get(&old, "mood"), get(&plain, "mood"));
+
+        // Always, and one of two.
+        let glum = options::limit(&req, "folk", "mood", |l| {
+            l.chance = Some(1.0);
+            l.only = vec!["grim".into(), "sly".into()];
+        });
+        assert!(get(&run(&glum), "mood").iter().all(|m| m == "grim" || m == "sly"));
+        let never = options::limit(&req, "folk", "mood", |l| l.chance = Some(0.0));
+        assert!(get(&run(&never), "mood").iter().all(String::is_empty));
+        // A value its picker would never give is taken as it is.
+        let odd = options::limit(&req, "folk", "role", |l| l.only = vec!["baker".into()]);
+        assert!(get(&run(&odd), "role").iter().all(|r| r == "baker"));
+
+        // Who a tie is between: Odo, who lives there, with one of the new ones.
+        let feud = options::set(&req, "feud", |o| o.between = vec!["Odo Vane".into()]);
+        let out = run(&feud);
+        assert_eq!(out.changes.len(), 1);
+        assert_eq!(
+            (out.changes[0].note.as_str(), out.changes[0].field.as_str()),
+            ("Odo Vane", "rivals")
+        );
+        let both = options::set(&req, "feud", |o| {
+            o.between = vec!["folk.0".into(), "folk.1".into()]
+        });
+        let out = run(&both);
+        assert_eq!(
+            out.drafts[0].draft.get("rivals").unwrap(),
+            &[format!("[[{}]]", out.drafts[1].staged_as)]
+        );
+        let none = options::set(&req, "folk", |o| o.chance = Some(0.0));
+        assert!(get(&run(&none), "age").is_empty());
+    }
+    // Taking a change back leaves the request as it was.
+    let req = pipeline::Request {
+        run: "hamlet".into(),
+        from: Some("Farhold".into()),
+        ..Default::default()
+    };
+    let there = options::limit(&req, "folk", "age", |l| l.range = Some([40, 60]));
+    assert_eq!(options::limit(&there, "folk", "age", |l| l.range = None), req);
+    // What can be limited.
+    let could = g
+        .fields(&mut Ops::new(&v, Some(&s), "t"), &there, "folk")
+        .unwrap();
+    let said: Vec<_> = (could.iter())
+        .map(|c| (c.field.as_str(), c.numbers(), c.chance))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("age", Some([10, 80]), None),
+            ("mood", None, Some(0.5)),
+            ("role", None, None)
+        ]
+    );
+    let kinds = g.kinds("hamlet", Some(&s)).unwrap();
+    let said: Vec<_> = (kinds.iter())
+        .map(|k| (k.stage.id.as_str(), k.makes.join(" "), k.people))
+        .collect();
+    assert_eq!(
+        said,
+        [("folk", "character".into(), true), ("feud", String::new(), false)]
+    );
+}
+
+#[test]
+fn a_preset_keeps_what_was_told() {
+    let root = peopled("presets");
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    let req = pipeline::Request {
+        run: "village".into(),
+        from: Some("Greyvale".into()),
+        seed: 9,
+        ..Default::default()
+    };
+    let told = options::set(&req, "folk", |o| {
+        o.count = Some([4, 5]);
+        o.between = vec!["village.0/folk.1".into(), "Odo Vane".into()];
+    });
+    let told = options::limit(&told, "folk", "mood", |l| l.only = vec!["sly".into()]);
+    let mut ops = Ops::new(&v, Some(&s), "t");
+    for wrong in ["", "a/b", "..", "what?"] {
+        assert!(g.save_preset(&mut ops, wrong, &told).is_err(), "{wrong}");
+    }
+    g.save_preset(&mut ops, "Sly folk", &told).unwrap();
+    ops.plan().commit(lorewright_core::tx::Gate::Block, None).unwrap();
+    let kept = g.presets().unwrap().remove("Sly folk").unwrap();
+    let again = kept.onto(&req);
+    let folk = &again.options["folk"];
+    assert_eq!((folk.count, folk.changes()), (Some([4, 5]), 3));
+    // A key is a place in one draft: another run has others there.
+    assert_eq!(folk.between, ["Odo Vane"]);
+    assert_eq!((again.seed, again.from), (req.seed, req.from.clone()));
+    assert_eq!(g.check(Some(&s)).unwrap(), Vec::<String>::new());
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let mut ops = Ops::new(&v, Some(&s), "t");
+    g.delete_preset(&mut ops, "Sly folk").unwrap();
+    ops.plan().commit(lorewright_core::tx::Gate::Block, None).unwrap();
+    assert!(g.presets().unwrap().is_empty());
+}
+
+#[test]
+fn strangers_have_surnames_of_their_own() {
+    let root = peopled("surnames");
+    std::fs::write(
+        root.join(".lorewright/names/folk.toml"),
+        "[parts]\na = [\"Ada\", \"Ben\", \"Cass\", \"Dov\", \"Elin\", \"Finn\", \"Gwen\", \"Hob\"]\n\
+         family = [\"Vane\", \"Reed\", \"Marsh\", \"Coombe\", \"Ferrow\"]\n[patterns]\nperson = [\"{a} {family}\"]\n",
+    )
+    .unwrap();
+    let file = root.join(".lorewright/generators/person.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("lowland", "folk")).unwrap();
+    std::fs::write(
+        root.join(".lorewright/pipelines/hamlet.toml"),
+        "[[stage]]\nid = \"folk\"\ngenerator = \"person\"\nn = 5\nexisting = 'character && location == \"{it}\"'\n",
+    )
+    .unwrap();
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    let mut shared = 0;
+    for seed in 0..10 {
+        let req = pipeline::Request {
+            run: "hamlet".into(),
+            from: Some("Farhold".into()),
+            seed,
+            ..Default::default()
+        };
+        let names = |r: &pipeline::Request| -> Vec<String> {
+            let out = g.run(&mut Ops::new(&v, Some(&s), "t"), r).unwrap();
+            let last = |m: &pipeline::Made| m.staged_as.rsplit(' ').next().unwrap().to_string();
+            let mut all: Vec<String> = out.drafts.iter().map(last).collect();
+            all.push("Vane".into());
+            all.sort();
+            all.dedup();
+            all
+        };
+        // Odo Vane and four new people have the five there are between them.
+        assert_eq!(names(&req).len(), 5);
+        shared += usize::from(names(&options::set(&req, "folk", |o| o.same_surnames = true)).len() < 5);
+    }
+    assert!(shared > 0);
 }

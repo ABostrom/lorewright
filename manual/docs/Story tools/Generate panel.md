@@ -29,7 +29,7 @@ in the lore**.
    it as well, or leave that off to read only the land.
 2. Press a generator. Read the draft.
 3. **Reroll** a piece, or **Reroll everything**. **Set name** to give a name of your own (**Use this
-   name**). Switch optional stages off.
+   name**).
 4. Click a field to choose its value from everything it could be, or type your own. It is then
    **pinned**: rerolls leave it alone until you unpin it. The dice beside a field rerolls only that
    field.
@@ -37,6 +37,19 @@ in the lore**.
    round them. The note only gains links; where it says something else, a conflict offers to change it.
 6. **Create notes** writes every note as one change, and puts places on the map (never people or factions);
    **Discard** drops the draft.
+
+**Advanced** changes what the run makes, a row for each of its stages. Untick a stage to leave it out, and
+click its row for the rest:
+
+- **Count**: how many to make. The new ones come beside those already there.
+- **Existing notes**: notes of yours to use in place of new ones.
+- **Shared surnames**: whether somebody new may have the surname of people they aren't related to.
+- **Add field**: limit what a field may be, such as an age from 20 to 40, or two trades out of thirty. A
+  field that is sometimes empty can be **Never** or **Always** filled.
+- For a stage of feuds or friendships, **Between** says who it is between.
+
+What already fits stays as it is. **Save preset** keeps all of it by name for another run, and **Reset
+all** goes back to what the generator says.
 
 Open a village and run the generator that would make one, and it adds what the village is missing. The same goes
 for a person and the generator of a household. **Already there** lists who and what it found, and
