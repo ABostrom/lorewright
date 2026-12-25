@@ -11,7 +11,8 @@ use std::sync::{Arc, LazyLock, RwLock};
 
 use regex::Regex;
 
-use crate::vault::Vault;
+use crate::mdlink::{MdLink, md_links};
+use crate::vault::{Target, Vault};
 
 /// How far a reader is trusted, least first. What is hidden from one level is hidden from every
 /// level before it too. Who they are is the vault's business: in a game, `Shared` is the players and
@@ -64,6 +65,185 @@ pub fn is_published(rel: &str, publish: Option<&str>) -> bool {
     !rel.starts_with("Story/") && !matches!(p.as_deref(), Some("false" | "no"))
 }
 
+/// A body without its `%% comments %%`, which no reader is shown. In a Mermaid block a comment takes a
+/// line and has no end mark.
+pub fn without_comments(md: &str) -> String {
+    static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)%%.*?%%").unwrap());
+    if !md.contains("%%") {
+        return md.to_string();
+    }
+    COMMENT
+        .replace_all(&without_diagram_comments(md), "")
+        .into_owned()
+}
+
+/// The Markdown without the comments in its Mermaid blocks alone. They are notes to whoever wrote it,
+/// and in a block nothing draws they would be there to read.
+pub fn without_diagram_comments(md: &str) -> String {
+    if !md.contains("mermaid") {
+        return md.to_string();
+    }
+    // The fence of the Mermaid block we are in, or of any other code.
+    let mut fence: Option<(String, bool)> = None;
+    let kept = md.split('\n').filter(|line| {
+        let (_, inner) = unquote(line);
+        let t = inner.trim();
+        let mark = t.chars().next().filter(|c| matches!(c, '`' | '~')).unwrap_or(' ');
+        let marks = t.len() - t.trim_start_matches(mark).len();
+        match &fence {
+            Some((f, _)) if t.starts_with(f.as_str()) && marks == t.len() => fence = None,
+            Some((_, mermaid)) => return !(*mermaid && t.starts_with("%%")),
+            None if marks >= 3 => {
+                let lang = t[marks..].split_whitespace().next().unwrap_or_default();
+                fence = Some((t[..marks].to_string(), lang.eq_ignore_ascii_case("mermaid")));
+            }
+            None => {}
+        }
+        true
+    });
+    kept.collect::<Vec<_>>().join("\n")
+}
+
+/// Whether note `j` is kept from readers trusted this far.
+fn kept_back(vault: &Vault, j: usize, trust: Trust) -> bool {
+    let n = &vault.notes[j];
+    trust != Trust::Full && !is_published(&n.rel, n.field("publish"))
+}
+
+/// Whether a Markdown link in note `i` leads to a note kept from this reader. One whose path is wrong
+/// still says the note's name.
+fn leads_to_hidden(vault: &Vault, i: usize, link: &MdLink, trust: Trust) -> bool {
+    let to = vault.led_to(i, link).or_else(|| match vault.resolve(&link.name) {
+        Some(Target::Note(j)) => Some(j),
+        _ => None,
+    });
+    to.is_some_and(|j| kept_back(vault, j, trust))
+}
+
+/// Whether text in note `i` links to a note kept from this reader, either way of writing a link.
+fn names_hidden(vault: &Vault, i: usize, text: &str, trust: Trust) -> bool {
+    let mut hidden = false;
+    crate::note::each_wikilink(text, |t| {
+        hidden |= matches!(vault.resolve_from(i, t), Some(Target::Note(j)) if kept_back(vault, j, trust));
+    });
+    hidden || (md_links(text).iter()).any(|l| leads_to_hidden(vault, i, l, trust))
+}
+
+/// Text of note `i` with its Markdown links to notes kept from this reader as the words they show, since
+/// their paths name the note. A link's address may also stand on a line of its own (`[ref]: Note.md`).
+/// Links written `[[Note]]` are left for whoever writes the page, who has to know them anyway.
+pub fn unlinked(vault: &Vault, i: usize, text: &str, trust: Trust) -> String {
+    static ADDRESS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?m)^ {0,3}\[([^\[\]\n]+)\]:[ \t]*(\S.*)$\n?").unwrap());
+    let mut text = text.to_string();
+    if trust == Trust::Full {
+        return text;
+    }
+    // One at a time: a link may show a picture that is a link itself.
+    while let Some(l) = (md_links(&text).into_iter()).find(|l| leads_to_hidden(vault, i, l, trust)) {
+        let shown = text[l.text.clone()].to_string();
+        text.replace_range(l.range, &shown);
+    }
+    if !text.contains("]:") {
+        return text;
+    }
+    let mut gone: Vec<String> = Vec::new();
+    let text = crate::note::map_outside_code(
+        &text,
+        |prose| {
+            let kept = ADDRESS.replace_all(prose, |c: &regex::Captures| {
+                let link = md_links(&format!("[x]({})", c[2].trim()));
+                match link.first().is_some_and(|l| leads_to_hidden(vault, i, l, trust)) {
+                    true => {
+                        gone.push(regex::escape(&c[1]));
+                        String::new()
+                    }
+                    false => c[0].to_string(),
+                }
+            });
+            kept.into_owned()
+        },
+        str::to_string,
+    );
+    if gone.is_empty() {
+        return text;
+    }
+    // `[words][ref]` and `[ref][]`.
+    let gone = gone.join("|");
+    let uses = Regex::new(&format!(r"(?i)\[([^\[\]]+)\]\[(?:{gone})\]|\[({gone})\]\[\]"));
+    let Ok(uses) = uses else { return text };
+    let words = |c: &regex::Captures| c.get(1).or(c.get(2)).map_or("", |m| m.as_str()).to_string();
+    crate::note::map_outside_code(
+        &text,
+        |prose| uses.replace_all(prose, words).into_owned(),
+        str::to_string,
+    )
+}
+
+/// The fields of note `i`, as written, without what links to a note kept from this reader: a list loses
+/// the item, and a field that was only that goes.
+pub fn fields(vault: &Vault, i: usize, trust: Trust) -> Vec<(String, String)> {
+    let meta = &vault.notes[i].meta;
+    if trust == Trust::Full {
+        return meta.clone();
+    }
+    let hidden = |text: &str| names_hidden(vault, i, text, trust);
+    let left = |raw: &String| -> Option<String> {
+        if !hidden(raw) {
+            return Some(raw.clone());
+        }
+        let raw = raw.trim_end();
+        if raw.starts_with('[') && !raw.starts_with("[[") {
+            let mut items = in_a_row(&raw[1..raw.len().saturating_sub(1)]);
+            items.retain(|item| !hidden(item));
+            return Some(format!("[{}]", items.join(", ")));
+        }
+        if !raw.starts_with('\n') {
+            return None;
+        }
+        // An item takes the lines set further in below it with it.
+        let mut under: Option<usize> = None;
+        let kept: Vec<&str> = (raw.split('\n'))
+            .filter(|line| {
+                let depth = line.len() - line.trim_start().len();
+                if under.is_some_and(|d| depth > d && !line.trim().is_empty()) {
+                    return false;
+                }
+                under = hidden(line).then_some(depth);
+                under.is_none()
+            })
+            .collect();
+        if kept.iter().any(|l| !l.trim().is_empty()) {
+            return Some(kept.join("\n"));
+        }
+        crate::fm::bullet(raw.trim_start()).map(|_| "[]".to_string())
+    };
+    let fields = meta.iter().filter_map(|(k, raw)| Some((k.clone(), left(raw)?)));
+    fields.collect()
+}
+
+/// The items of a `[a, "b, c"]` list as they are written, quotes and all.
+fn in_a_row(inside: &str) -> Vec<&str> {
+    let (mut out, mut from, mut depth) = (Vec::new(), 0, 0);
+    let mut quote = None;
+    for (at, c) in inside.char_indices() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') if inside[from..at].trim().is_empty() => quote = Some(c),
+            (None, '[' | '{') => depth += 1,
+            (None, ']' | '}') => depth -= 1,
+            (None, ',') if depth == 0 => {
+                out.push(inside[from..at].trim());
+                from = at + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(inside[from..].trim());
+    out
+}
+
 /// The names of the files the notes link or show, lowercase.
 fn files_named(notes: &[crate::Note]) -> std::collections::HashSet<String> {
     let name = |target: &str| {
@@ -87,8 +267,8 @@ fn files_named(notes: &[crate::Note]) -> std::collections::HashSet<String> {
 }
 
 /// The vault as a reader trusted this far may see it: the notes that are published
-/// ([`is_published`]), every body cut, and of the other files' names only those the notes left
-/// mention. The same value for the same vault and plugins, so what is worked out from it can be kept.
+/// ([`is_published`]) without the fields' links to the others, every body cut and without its comments,
+/// and of the other files' names only those the notes left mention. The same value for the same vault and plugins, so what is worked out from it can be kept.
 pub fn for_reader(vault: &Vault, trust: Trust) -> std::borrow::Cow<'_, Vault> {
     use std::borrow::Cow;
     use std::sync::{Arc, Mutex};
@@ -108,14 +288,20 @@ pub fn for_reader(vault: &Vault, trust: Trust) -> std::borrow::Cow<'_, Vault> {
     if let Some(v) = known {
         return Cow::Owned((*v).clone());
     }
-    let (seen, kept_back): (Vec<_>, Vec<_>) =
-        (vault.notes.iter()).partition(|n| is_published(&n.rel, n.field("publish")));
-    let kept_back: Vec<String> = kept_back.iter().map(|n| n.rel.clone()).collect();
+    let (seen, hidden): (Vec<usize>, Vec<usize>) =
+        (0..vault.notes.len()).partition(|&i| !kept_back(vault, i, trust));
+    let kept_back: Vec<String> = hidden.iter().map(|&i| vault.notes[i].rel.clone()).collect();
     let changed: Vec<_> = seen
         .into_iter()
-        .filter_map(|n| {
-            let body = cut(&n.body, trust);
-            (body != n.body).then(|| crate::Note { body, ..n.clone() })
+        .filter_map(|i| {
+            let n = &vault.notes[i];
+            let body = cut(&without_comments(&n.body), trust);
+            let meta = fields(vault, i, trust);
+            (body != n.body || meta != n.meta).then(|| crate::Note {
+                body,
+                meta,
+                ..n.clone()
+            })
         })
         .collect();
     let mut out = vault.clone();
@@ -486,5 +672,33 @@ mod tests {
         assert_eq!(cut_with("a\nb\nc\nd", Trust::Public, &h), "a\nd");
         assert_eq!(cut_with("a\nb\nc\nd", Trust::Shared, &h), "a\nb\nd");
         assert_eq!(cut_with("a\nb\nc\nd", Trust::Full, &h), "a\nb\nc\nd");
+    }
+
+    /// What a plugin is handed for a reader: no field, tag or comment of the notes gives a hidden one away.
+    #[test]
+    fn a_readers_vault_never_names_a_hidden_note_in_a_field_or_a_comment() {
+        let _on = crate::snapshot::pin(Default::default());
+        let dir = tempfile::tempdir().unwrap();
+        let note = "---\nin_a_row: [\"[[Hidden]]\", \"a, b\", \"[[Bram|the smith]]\", 3]\nunder:\n  - \"[[Hidden]]\"\n  - \"[[Bram]]\"\n\
+                    maps:\n  - who: \"[[Hidden]]\"\n    why: debt\n  - who: \"[[Bram]]\"\n    why: work\n\
+                    alone: \"[him](Hidden.md)\"\nsize: 12\n---\nOpen. %% #traitor [[Hidden]] %%\n";
+        for (name, text) in [
+            ("A.md", note),
+            ("Bram.md", ""),
+            ("Hidden.md", "---\npublish: false\n---\n"),
+        ] {
+            std::fs::write(dir.path().join(name), text).unwrap();
+        }
+        let vault = Vault::open(dir.path()).unwrap();
+        for trust in [Trust::Public, Trust::Shared] {
+            let seen = for_reader(&vault, trust);
+            let a = &seen.notes[seen.index_of("A.md").unwrap()];
+            assert_eq!(a.field("in_a_row"), Some("[\"a, b\", \"[[Bram|the smith]]\", 3]"));
+            assert_eq!(a.values("under"), ["[[Bram]]"]);
+            assert_eq!(a.field("maps"), Some("\n  - who: \"[[Bram]]\"\n    why: work"));
+            assert_eq!((a.field("alone"), a.field("size")), (None, Some("12")));
+            assert!(a.tags().is_empty() && !a.body.contains("Hidden"), "{}", a.body);
+        }
+        assert_eq!(for_reader(&vault, Trust::Full).notes, vault.notes);
     }
 }

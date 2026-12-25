@@ -14,7 +14,8 @@ formats are plugins', two of them from the Export formats plugin (`crates/plugin
      none with `publish: false`, no "Behind the screen" callouts, no `%% comments %%`. It also cuts
      `[!truth]` callouts (secrets in the knowledge format) unless they say `secret:: false`.
      Link fields that point at a hidden note lose that item, so a public export never names a
-     hidden note in its data. Body links to a hidden note become plain text, as on the site.
+     hidden note in its data. Body links to a hidden note become plain text, as on the site,
+     Markdown links (`[him](Sub/Him.md)`) too, whose paths would name it.
      Those cuts come from the plugins that keep secrets (GM notes, Knowledge). While one of them
      is switched off, a public export that would carry what it hides is refused, naming the
      plugin and the notes; `--allow-unhidden` writes it anyway. `lorewright site --public` and
@@ -81,7 +82,8 @@ The bundle is `lore.json`'s shape, plus each note's text as HTML:
 }
 ```
 
-- `text` keeps `[[links]]` only to other exported notes; links to anything else are plain words.
+- `text` keeps `[[links]]` only to other exported notes; links to anything else are plain words. A
+  Markdown link to a note (`[the reeve](Reeve%20Aldric.md)`) is given as a `[[link]]`.
 - `html` links exported notes as `<a class="wl" href="#/n/<Name>">`, so an exporter can rewrite
   them to its platform's link form.
 - An exporter returns files as paths inside the `--out` folder; a path that would land outside it

@@ -79,3 +79,29 @@ fn a_hidden_note_takes_no_name() {
     assert_eq!(note(&site, "Hill/Keep.md")["a"], Value::Null);
     assert_eq!(hrefs(&site, "Index.md"), ["Keep"]);
 }
+
+/// A page's fields and links go out as data too, so a hidden note's name is left out of them.
+#[test]
+fn a_public_page_never_names_a_hidden_note() {
+    let files = [
+        (
+            "Mill.md",
+            "---\nowner: \"[[Hidden]]\"\nseen_by: [\"[[Hidden]]\", \"[[Oak]]\"]\n---\n\
+             [him](Hidden.md) [there](Wrong/Hidden.md) [he][r] %% [[Oak]] %%\n\n[r]: Hidden.md\n",
+        ),
+        ("Ash.md", "%% [[Oak]] %%"),
+        ("Oak.md", ""),
+        ("Hidden.md", "---\npublish: false\n---\n"),
+    ];
+    let public = site(&files, true);
+    assert!(!public.to_string().contains("Hidden"), "{public}");
+    assert_eq!(note(&public, "Mill.md")["fm"], "seen_by: [\"[[Oak]]\"]");
+    assert_eq!(note(&public, "Ash.md")["o"], serde_json::json!([]));
+    let whole = site(&files, false);
+    assert!(
+        note(&whole, "Mill.md")["fm"]
+            .as_str()
+            .unwrap()
+            .contains("owner: \"[[Hidden]]\"")
+    );
+}

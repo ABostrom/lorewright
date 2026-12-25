@@ -144,6 +144,8 @@ fn a_site_shows_each_reader_only_their_part() {
     assert_eq!(public.maps.as_array().unwrap().len(), 1);
     assert!(public.maps[0]["features"]["Aldo"].is_object());
     assert!(public.maps[0]["features"]["Esk"].is_null());
+    // Nor does her own page name her husband.
+    assert!(!public.text.contains("Esk"), "{}", public.text);
     for word in ["secret", "Cato's blood", "Come soon", "claims", "handouts/"] {
         assert!(!public.text.contains(word), "{word} is on the public site");
     }
