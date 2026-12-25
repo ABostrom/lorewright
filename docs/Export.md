@@ -11,7 +11,8 @@ formats are plugins', two of them from the Export formats plugin (`crates/plugin
    (`--view "Towns"`). The same query language as the content browser.
 2. **For whom.** `--audience public` (the default) or `--audience gm`.
    - *public* follows the wiki's hiding rules exactly as the site does: no notes under `Story/`,
-     none with `publish: false`, no "Behind the screen" callouts, no `%% comments %%`. It also cuts
+     none with `publish: false`, no "Behind the screen" callouts, no `%% comments %%`
+     and no `<!-- comments -->` outside code. It also cuts
      `[!truth]` callouts (secrets in the knowledge format) unless they say `secret:: false`.
      Link fields that point at a hidden note lose that item, so a public export never names a
      hidden note in its data. Body links to a hidden note become plain text, as on the site,

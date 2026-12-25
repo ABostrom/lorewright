@@ -84,7 +84,7 @@ fn a_markdown_link_never_names_a_hidden_note() {
             "---\nowner: \"[him](Sub/Hidden.md)\"\nseen_by: [\"[him](Sub/Hidden.md)\", \"[Bram](Bram.md)\"]\n\
              met: \"[[Bram]] and [[Hidden]]\"\nties:\n  - \"[[Hidden]]\"\n---\n\
              See [the stranger](Sub/Hidden.md), [him](Elsewhere/Hidden.md \"a title\"), [the smith](Bram.md) and \
-             [![a](a.png)](Sub/Hidden.md). A [man][r], [r][], [ok][b].\n\n[r]: Sub/Hidden.md\n[b]: https://example.org\n\n\
+             [![a](a.png)](Sub/Hidden.md). A [man][r], [r][], [ok][b].<!-- his debt -->\n\n[r]: Sub/Hidden.md\n[b]: https://example.org\n\n\
              ```mermaid\ngraph TD\n%% his lair\nA-->B\n%% his plan\n```\n",
         ),
         ("Bram.md", "A smith.\n"),
@@ -93,7 +93,7 @@ fn a_markdown_link_never_names_a_hidden_note() {
     let sel = Selection::new(&v, None, Trust::Public, None).unwrap();
     let whole = bundle(&sel);
     let all = whole.to_string();
-    for gone in ["Hidden", "his lair", "his plan"] {
+    for gone in ["Hidden", "his lair", "his plan", "his debt"] {
         assert!(!all.contains(gone), "{gone} leaked: {all}");
     }
     let mill = &whole["notes"][1];
@@ -121,7 +121,9 @@ fn a_markdown_link_never_names_a_hidden_note() {
     let mill = &j["notes"][2];
     assert_eq!(mill["fields"]["owner"], json!("Hidden"));
     assert!(
-        mill["text"].as_str().unwrap().contains("[[Hidden|the stranger]]"),
+        ["[[Hidden|the stranger]]", "<!-- his debt -->"]
+            .iter()
+            .all(|t| mill["text"].as_str().unwrap().contains(t)),
         "{mill}"
     );
     let _ = std::fs::remove_dir_all(dir);

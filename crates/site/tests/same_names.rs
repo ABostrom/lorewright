@@ -87,7 +87,7 @@ fn a_public_page_never_names_a_hidden_note() {
         (
             "Mill.md",
             "---\nowner: \"[[Hidden]]\"\nseen_by: [\"[[Hidden]]\", \"[[Oak]]\"]\n---\n\
-             [him](Hidden.md) [there](Wrong/Hidden.md) [he][r] %% [[Oak]] %%\n\n[r]: Hidden.md\n",
+             [him](Hidden.md) [there](Wrong/Hidden.md) [he][r] %% [[Oak]] %% <!-- Hidden --> `<!-- shown -->`\n\n[r]: Hidden.md\n",
         ),
         ("Ash.md", "%% [[Oak]] %%"),
         ("Oak.md", ""),
@@ -96,6 +96,8 @@ fn a_public_page_never_names_a_hidden_note() {
     let public = site(&files, true);
     assert!(!public.to_string().contains("Hidden"), "{public}");
     assert_eq!(note(&public, "Mill.md")["fm"], "seen_by: [\"[[Oak]]\"]");
+    let page = note(&public, "Mill.md")["h"].as_str().unwrap();
+    assert!(page.contains("&lt;!-- shown --&gt;"), "{page}");
     assert_eq!(note(&public, "Ash.md")["o"], serde_json::json!([]));
     let whole = site(&files, false);
     assert!(

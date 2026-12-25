@@ -25,7 +25,8 @@ Left out:
 
 - every note under `Story/`, and any note with `publish: false`;
 - callouts and sections titled "Behind the screen" (`## Behind the Screen` and everything under it,
-  down to the next heading of its level), and `%% comments %%`;
+  down to the next heading of its level);
+- `%% comments %%` and HTML comments (`<!-- like this -->`), but not one shown as an example in code;
 - `[!truth]` callouts unless they say `secret:: false`, and any claim marked `secret:: true`;
 - the `key:: value` lines of `[!claim]` and `[!account]` callouts (the words stay; who lies about
   them doesn't);
@@ -34,7 +35,7 @@ Left out:
 
 A link to a hidden note becomes plain text, and a field that points at one loses that item, so no
 link or field gives a hidden note away. A name you type as plain words stays. What only a
-`%% comment %%` holds, a link or a `#tag`, counts for nothing in public.
+comment holds, a link or a `#tag`, counts for nothing in public.
 
 ## Who decides
 

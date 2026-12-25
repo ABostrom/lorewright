@@ -4747,6 +4747,7 @@ version = "0.1.0"
 dependencies = [
  "aho-corasick",
  "dirs 6.0.0",
+ "pulldown-cmark",
  "regex",
  "serde",
  "serde_json",

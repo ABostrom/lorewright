@@ -268,7 +268,8 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
     for &i in &shown_list {
         let n = &vault.notes[i];
         let body = if opts.public {
-            visibility::unlinked(vault, i, &strip_secrets(&n.body), reader)
+            let read = visibility::without_html_comments(&n.body);
+            visibility::unlinked(vault, i, &strip_secrets(&read), reader)
         } else {
             n.body.clone()
         };

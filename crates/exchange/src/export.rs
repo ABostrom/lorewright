@@ -106,7 +106,7 @@ static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]]+?)
 
 /// A note's body with what the audience mustn't see cut out. Links are left as they are.
 pub fn clean_body(md: &str, audience: Trust) -> String {
-    let md = visibility::without_comments(md);
+    let md = visibility::without_comments_for(md, audience);
     if audience == Trust::Full {
         return md.trim().to_string();
     }

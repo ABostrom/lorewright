@@ -130,12 +130,12 @@ pub(crate) fn field(note: &Note, key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The note with everything the GM keeps back cut out: `%% comments %%`, and whatever the
+/// The note with everything the GM keeps back cut out: comments, and whatever the
 /// switched-on plugins hide from the players ("Behind the Screen" sections and callouts, secret
 /// `[!truth]` callouts, who lies), at any depth of quoting.
 pub fn cut_hidden(md: &str) -> String {
-    let md = lorewright_core::visibility::without_comments(md);
-    lorewright_core::visibility::cut(&md, lorewright_core::visibility::Trust::Shared)
+    use lorewright_core::visibility::{Trust, cut, without_comments_for};
+    cut(&without_comments_for(md, Trust::Shared), Trust::Shared)
 }
 
 /// The paper's text and the lead before it, when the note has a "For the players" callout: the
@@ -200,10 +200,10 @@ mod tests {
     #[test]
     fn cuts_what_the_gm_keeps() {
         hiders();
-        let md = "# Title\n\nOpen.\n%% note to self %%\n> [!warning] Behind the screen\n> Secret.\n\n> [!truth] ^t1\n> The real story.\n\n## Behind the Screen\n- hidden\n### still hidden\n\n## After\nShown.";
+        let md = "# Title\n\nOpen.\n%% note to self %%<!-- another note -->\n> [!warning] Behind the screen\n> Secret.\n\n> [!truth] ^t1\n> The real story.\n\n## Behind the Screen\n- hidden\n### still hidden\n\n## After\nShown.";
         let out = cut_hidden(md);
         assert!(out.contains("Open.") && out.contains("Shown.") && out.contains("## After"));
-        for s in ["note to self", "Secret.", "real story", "hidden"] {
+        for s in ["note to self", "another note", "Secret.", "real story", "hidden"] {
             assert!(!out.contains(s), "{s} leaked: {out}");
         }
     }
