@@ -551,3 +551,48 @@ keeper = { query = "character", not = "[[Odo Vane]]" }
     }
     assert!(prices.len() > 3, "the dice are rolled each time");
 }
+
+#[test]
+fn a_draft_never_takes_a_place_unasked() {
+    let root = vault("replaces");
+    let w = |rel: &str, text: &str| {
+        std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(root.join(rel), text).unwrap();
+    };
+    w(
+        ".types/character.toml",
+        "name = \"character\"\n[fields]\nspouse = { type = \"link\", to = [\"character\"] }\nfriends = { type = \"list<link>\", to = [\"character\"] }\n[relations]\nspouse = { inverse = \"character.spouse\" }\nfriends = { inverse = \"character.friends\" }\n",
+    );
+    w(
+        ".lorewright/generators/partner.toml",
+        "makes = [\"character\"]\ncontext = false\n[from.character]\nspouse = \"it\"\nfriends = \"it\"\n[fields]\nname = { value = \"Zuri\" }\n",
+    );
+    let who = |name: &str, spouse: &str| {
+        let text = format!("---\ncomponents: [character]\nspouse: {spouse}\nfriends: [\"[[Una]]\"]\n---\n");
+        w(&format!("docs/People/{name}.md"), &text);
+    };
+    who("Bram", "\"[[Una]]\"");
+    who("Una", "\"[[Bram]]\"");
+    who("Odo Vane", "''");
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    let run = |r: &pipeline::Request| g.run(&mut Ops::new(&v, Some(&s), "t"), r).unwrap().conflicts;
+    let start = |from: &str| pipeline::Request {
+        run: "partner".into(),
+        from: Some(from.into()),
+        ..Default::default()
+    };
+    // Odo has room for a spouse, and a list always has room for one more.
+    assert_eq!(run(&start("Odo Vane")), []);
+    let found = run(&start("Bram"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].id, "replaces:partner.0.spouse.Bram");
+    assert_eq!(found[0].message, "Zuri would replace Una as spouse of Bram");
+    assert!(found[0].refusal().is_some(), "it can't be written like this");
+    // Allowed for Bram, it is allowed for nobody else.
+    let mut allowed = g.fix(&start("Bram"), &found[0].id, "replace").unwrap();
+    assert_eq!(run(&allowed), []);
+    allowed.from = Some("Una".into());
+    assert_eq!(run(&allowed).len(), 1);
+}

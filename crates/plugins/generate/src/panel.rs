@@ -291,8 +291,8 @@ impl GeneratePanel {
         let mut placed = Vec::new();
         let asked = cx.change(LOCK, &format!("Generate {}", req.run), |ops| {
             let out = self.gens.run(ops, req)?;
-            if let Some(c) = out.conflicts.iter().find(|c| c.rule == "unnamed") {
-                return Err(format!("{}: give it a name or reroll it first", c.message));
+            if let Some(why) = out.conflicts.iter().find_map(|c| c.refusal()) {
+                return Err(why);
             }
             let names: Vec<&str> = out.drafts.iter().map(|m| m.draft.name.as_str()).collect();
             ops.log.insert(0, format!("Made {}", names.join(", ")));

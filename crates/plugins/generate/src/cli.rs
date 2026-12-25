@@ -187,7 +187,7 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
     }
     for f in fix {
         let (c, fixer) = f
-            .split_once('=')
+            .rsplit_once('=')
             .ok_or(format!("--fix wants conflict=fixer: {f}"))?;
         req = g.fix(&req, c, fixer)?;
     }
@@ -309,8 +309,8 @@ fn lock_in(cx: &CommandCx, g: &Generators, req: &pipeline::Request) -> Res<Strin
     let label = format!("gen {}", req.run);
     cx.report_change(&label, |ops| {
         let out = g.run(ops, req)?;
-        if let Some(c) = out.conflicts.iter().find(|c| c.rule == "unnamed") {
-            return Err(format!("{}: name it or reroll it before locking in", c.message));
+        if let Some(why) = out.conflicts.iter().find_map(|c| c.refusal()) {
+            return Err(why);
         }
         ops.log.push(format!(
             "made {}",
