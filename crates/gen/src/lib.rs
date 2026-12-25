@@ -45,6 +45,7 @@ use lorewright_core::note::links;
 
 mod choices;
 mod config;
+pub mod existing;
 mod generate;
 mod names;
 mod pick;

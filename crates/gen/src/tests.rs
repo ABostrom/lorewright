@@ -526,3 +526,240 @@ fn a_draft_never_takes_a_place_unasked() {
     allowed.from = Some("Una".into());
     assert_eq!(run(&allowed).len(), 1);
 }
+
+/// A village of three: Bram and Una, married, with Bram its reeve; and Odo, who lives elsewhere.
+fn peopled(name: &str) -> std::path::PathBuf {
+    let root = vault(name);
+    std::fs::remove_file(root.join(".lorewright/generators/npc.toml")).unwrap();
+    let w = |rel: &str, text: &str| {
+        std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(root.join(rel), text).unwrap();
+    };
+    w(
+        ".types/character.toml",
+        r#"name = "character"
+[fields]
+location = { type = "link", to = ["settlement"] }
+spouse = { type = "link", to = ["character"] }
+parents = { type = "list<link>", to = ["character"] }
+children = { type = "list<link>", to = ["character"] }
+rivals = { type = "list<link>", to = ["character"] }
+role = { type = "text" }
+mood = { type = "text" }
+age = { type = "number" }
+[relations]
+spouse = { inverse = "character.spouse" }
+parents = { inverse = "character.children" }
+rivals = { inverse = "character.rivals" }
+"#,
+    );
+    let who = |name: &str, more: &str| {
+        w(
+            &format!("docs/People/{name}.md"),
+            &format!("---\ncomponents: [character]\n{more}---\n"),
+        );
+    };
+    who(
+        "Bram",
+        "location: \"[[Millford]]\"\nspouse: \"[[Una]]\"\nrole: head\nage: 30\n",
+    );
+    who(
+        "Una",
+        "location: \"[[Millford]]\"\nspouse: \"[[Bram]]\"\nage: 31\n",
+    );
+    who("Odo Vane", "location: \"[[Farhold]]\"\nmood: grim\nage: 12\n");
+    w("docs/Cities/Farhold.md", "---\ncomponents: [settlement]\n---\n");
+    w(
+        ".lorewright/generators/village.toml",
+        "makes = [\"settlement\"]\n[from.region]\nprovince = \"it\"\n[fields]\nname = { names = \"lowland\", kind = \"person\" }\n",
+    );
+    w(
+        ".lorewright/generators/person.toml",
+        "makes = [\"character\"]\ncontext = false\n[from.settlement]\nlocation = \"it\"\n[fields]\nmood = { value = \"glad\" }\nname = { names = \"lowland\", kind = \"person\" }\n",
+    );
+    for (kind, field) in [("partner", "spouse"), ("child", "parents")] {
+        w(
+            &format!(".lorewright/generators/{kind}.toml"),
+            &format!(
+                "makes = [\"character\"]\ncontext = false\n[from.character]\n{field} = \"it\"\nlocation = \"its.location\"\n[fields]\nname = {{ names = \"lowland\", kind = \"person\" }}\n"
+            ),
+        );
+    }
+    w(
+        ".lorewright/pipelines/village.toml",
+        r#"[[stage]]
+id = "village"
+generator = "village"
+[[stage]]
+id = "reeve"
+generator = "person"
+from = "village"
+existing = 'character && role == head && location == "{it}"'
+[[stage]]
+id = "folk"
+generator = "person"
+from = "village"
+n = 3
+existing = 'character && location == "{it}"'
+"#,
+    );
+    w(
+        ".lorewright/pipelines/family.toml",
+        "[[stage]]\nid = \"head\"\ngenerator = \"person\"\n[[stage]]\nid = \"partner\"\ngenerator = \"partner\"\nfrom = \"head\"\n[[stage]]\nid = \"children\"\ngenerator = \"child\"\nfrom = \"head\"\nn = 2\n",
+    );
+    root
+}
+
+#[test]
+fn a_run_adds_to_what_is_there() {
+    let root = peopled("there");
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    assert_eq!(g.check(Some(&s)).unwrap(), Vec::<String>::new());
+    let run = |r: &pipeline::Request| g.run(&mut Ops::new(&v, Some(&s), "t"), r).unwrap();
+    let keys = |o: &pipeline::Outcome| o.drafts.iter().map(|m| m.key.clone()).collect::<Vec<_>>();
+    let start = |run: &str, from: &str| pipeline::Request {
+        run: run.into(),
+        from: Some(from.into()),
+        seed: 2,
+        ..Default::default()
+    };
+    let village = g.catalog().unwrap().into_iter().find(|e| e.id == "village");
+    assert_eq!(village.unwrap().starts_from, ["region", "settlement"]);
+
+    // A new village has nobody, though its reeve is made before its folk are counted.
+    let new = run(&start("village", "Greyvale"));
+    assert_eq!(new.drafts.len(), 5);
+    assert!(new.found.is_empty() && new.changes.is_empty());
+
+    // Millford has its reeve, and two of its three folk.
+    let again = run(&start("village", "Millford"));
+    assert_eq!(keys(&again), ["village.0", "village.0/folk.0"]);
+    assert!(again.drafts[0].existing && again.drafts[0].draft.fields.is_empty());
+    assert_eq!(again.drafts[1].draft.get("location").unwrap(), &["[[Millford]]"]);
+    let found: Vec<_> = again
+        .found
+        .iter()
+        .map(|f| (f.stage.as_str(), f.notes.join(", ")))
+        .collect();
+    assert_eq!(
+        found,
+        [("reeve", "Bram".to_string()), ("folk", "Bram, Una".to_string())]
+    );
+    // Those joined by a field are counted as one.
+    let file = root.join(".lorewright/pipelines/village.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("{text}together = [\"spouse\"]\n")).unwrap();
+    let pairs = run(&start("village", "Millford"));
+    assert_eq!((pairs.drafts.len(), pairs.found[1].notes.len()), (3, 1));
+    std::fs::write(&file, text).unwrap();
+    // Asked for more, it makes them.
+    let mut more = start("village", "Millford");
+    more.counts.insert("folk".into(), [2, 2]);
+    assert_eq!(run(&more).drafts.len(), 3);
+    more.counts.insert("reeve".into(), [1, 1]);
+    assert_eq!(run(&more).drafts.len(), 4);
+
+    // Somebody's family is made round them, and round the spouse they have.
+    let family = run(&start("family", "Bram"));
+    assert_eq!(
+        keys(&family),
+        ["head.0", "head.0/children.0", "head.0/children.1"]
+    );
+    assert_eq!(family.found[0].notes, ["Una"]);
+    assert_eq!(family.changes.len(), 1);
+    assert_eq!(
+        (family.changes[0].note.as_str(), family.changes[0].field.as_str()),
+        ("Bram", "children")
+    );
+    assert_eq!(family.changes[0].now.len(), 2);
+    assert_eq!(family.conflicts, []);
+    // One run alone was asked for another, and says whose place that takes.
+    let second = run(&start("gen:partner", "Bram"));
+    assert_eq!(second.drafts.len(), 1);
+    assert_eq!(second.conflicts[0].rule, "replaces");
+}
+
+#[test]
+fn a_note_of_the_vaults_can_fill_a_place() {
+    let root = peopled("fill");
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    let run = |r: &pipeline::Request| g.run(&mut Ops::new(&v, Some(&s), "t"), r);
+    let req = pipeline::Request {
+        run: "village".into(),
+        from: Some("Greyvale".into()),
+        seed: 2,
+        ..Default::default()
+    };
+    let before = run(&req).unwrap();
+    // What was chosen for the draft doesn't follow it into the note.
+    let req = pipeline::pin(&req, "village.0/folk.1", "mood", vec!["sly".into()]);
+    let used = existing::use_note(&req, "village.0/folk.1", "People/Odo Vane.md");
+    let out = run(&used).unwrap();
+    let odo = out.drafts.iter().find(|m| m.existing).unwrap();
+    assert_eq!(
+        (odo.key.as_str(), odo.draft.name.as_str()),
+        ("village.0/folk.1", "Odo Vane")
+    );
+    // He stays where he lives until told to move, and everybody else is as they were.
+    assert!(odo.draft.fields.is_empty() && out.changes.is_empty());
+    let others = |o: &pipeline::Outcome| {
+        let all = o.drafts.iter().filter(|m| m.key != "village.0/folk.1");
+        all.cloned().collect::<Vec<_>>()
+    };
+    assert_eq!(others(&out), others(&before));
+    let c = &out.conflicts[0];
+    assert_eq!(c.id, "elsewhere:village.0/folk.1.location");
+    assert!(c.refusal().is_none() && c.message.starts_with("Odo Vane: location stays Farhold, not "));
+    let kept = run(&g.fix(&used, &c.id, "keep").unwrap()).unwrap();
+    assert!(kept.conflicts.is_empty() && kept.changes.is_empty());
+    // Moved, he goes wherever the village is, whatever a reroll calls it.
+    let moved = g.fix(&used, &c.id, "change").unwrap();
+    let moved = pipeline::reroll(&moved, "village.0");
+    let out = run(&moved).unwrap();
+    assert_eq!(out.conflicts, []);
+    let home = format!("[[{}]]", out.drafts[0].draft.name);
+    let change = &out.changes[0];
+    assert_eq!(
+        (change.note.as_str(), change.field.as_str()),
+        ("Odo Vane", "location")
+    );
+    assert_eq!(
+        (&change.was, &change.now),
+        (&vec!["[[Farhold]]".to_string()], &vec![home])
+    );
+
+    // Past the end there is room for one more; the wrong kind of note, and the same one twice, are refused.
+    let far = existing::use_note(&req, "village.0/folk.5", "Una");
+    assert_eq!(run(&far).unwrap().drafts.len(), 8);
+    let wrong = existing::use_note(&req, "village.0/folk.0", "Empire");
+    assert!(run(&wrong).unwrap_err().contains("has no character trait"));
+    let twice = existing::use_note(&used, "village.0/folk.0", "Odo Vane");
+    assert!(
+        run(&twice)
+            .unwrap_err()
+            .contains("already used at village.0/folk.0")
+    );
+    // Taking him out drafts who was there before.
+    assert_eq!(
+        others(&run(&existing::make_new(&used, "village.0/folk.1")).unwrap()),
+        others(&before)
+    );
+
+    // A child given to somebody younger is a conflict, as it is between two drafts.
+    let mut family = pipeline::Request {
+        run: "family".into(),
+        from: Some("Odo Vane".into()),
+        ..Default::default()
+    };
+    family = existing::use_note(&family, "head.0/children.0", "Una");
+    let out = run(&family).unwrap();
+    assert!(
+        out.conflicts.iter().any(|c| c.rule == "age-order"),
+        "{:?}",
+        out.conflicts
+    );
+}

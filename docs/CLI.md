@@ -346,6 +346,7 @@ what it names that `reveals:` leaves out. Styles, exports and what prints: [Hand
 | `gen <run> --from <note> [--seed N] [--save r.json]` | draft a run and show it (nothing written) |
 | `gen --request r.json --reroll <key> --pin <key>.<field>=<value> --off <stage> --fix <conflict>=<fixer> --save r.json` | change a saved draft |
 | `gen --request r.json --choices <key>.<field>` | what a field could be instead, to give one with `--pin`; `--unpin <key>.<field>` takes one back, and `--reroll <key>.<field>` rerolls it alone |
+| `gen <run> --use <key>=<note> --count <stage>=1-3` | fill a place with a note the vault has (`key=` drafts a new one again), and set how many new ones a stage makes |
 | `gen --request r.json --lock` | write it, as one transaction (with `--at`, a place goes on the map at that point) |
 | `gen <run> --at x,y` | start at a map point: the run knows the region, rivers and towns there |
 | `gen <run> --each <trait>` | dry-run from every note of a trait, and list the gaps in the lore it hit |

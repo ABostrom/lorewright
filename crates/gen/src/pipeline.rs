@@ -29,6 +29,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use toml::Value as T;
 
+use crate::existing::{self, Change, Found};
 use crate::rules::{REPLACE, REPLACES, Registry};
 use crate::{Choices, Draft, Gens, Rng, World};
 use lorewright_core::ops::Fields;
@@ -78,6 +79,15 @@ pub struct Stage {
     /// link runs both ways even where the vault keeps no two-way rule for it.
     #[serde(default)]
     pub link_back: Option<String>,
+    /// A query for what is already there of this kind, about the starting note (`existing = 'character &&
+    /// role == head && role_of == "{it}"'`). They count towards `n`, so a run for a place that has people
+    /// adds only what is missing.
+    #[serde(default)]
+    pub existing: Option<String>,
+    /// Fields that join several of those into one (`together = ["spouse", "children"]`): a couple and the
+    /// parent who lives with them are one household.
+    #[serde(default)]
+    pub together: Vec<String>,
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -116,6 +126,12 @@ pub struct Request {
     /// (`{here.*}`), and locking in places them there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<[f64; 2]>,
+    /// key -> a note the vault has, that fills this place instead of a new one.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub existing: BTreeMap<String, String>,
+    /// stage -> how many new ones to make per starting note, from and to, whatever is there already.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub counts: BTreeMap<String, [usize; 2]>,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
@@ -125,6 +141,9 @@ pub struct Made {
     /// The name it was staged under (a stand-in when it has none yet).
     pub staged_as: String,
     pub draft: Draft,
+    /// A note the vault has. Its draft holds only what the run gives it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub existing: bool,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
@@ -155,6 +174,12 @@ impl Conflict {
 pub struct Outcome {
     pub drafts: Vec<Made>,
     pub conflicts: Vec<Conflict>,
+    /// What was there already, by stage.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub found: Vec<Found>,
+    /// What changes in notes the vault already has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<Change>,
 }
 
 /// A world the run can stage notes into, so later stages can start from them.
@@ -163,6 +188,17 @@ pub trait Stager: World {
     fn stage(&mut self, d: &Draft, name: &str) -> Result<String, String>;
     /// Add `item` to the list `field` on the note called `on`.
     fn link(&mut self, on: &str, field: &str, item: &str) -> Result<(), String>;
+    /// Set `field`, whatever it held, on the note called `on`.
+    fn put(&mut self, on: &str, field: &str, values: &[String]) -> Result<(), String>;
+    /// Give a note the vault has these values: added to a list, or in place of what a single field held.
+    fn give(&mut self, on: &str, field: &str, values: &[String]) -> Result<(), String> {
+        let note = self.note(&self.resolve(on)?)?;
+        let known = self.schema().and_then(|s| s.field(&note.traits, field));
+        match known.is_some_and(|f| f.kind.starts_with("list")) {
+            true => values.iter().try_for_each(|v| self.link(on, field, v)),
+            false => self.put(on, field, values),
+        }
+    }
 }
 
 /// Whether the note called `name` passes a stage's `when`.
@@ -263,7 +299,9 @@ fn run_asking(
     let stages = stages_of(&reg.gens, &req.run);
     let mut made: Vec<Made> = Vec::new();
     // Found before each draft is staged: afterwards the old link is gone.
-    let mut replaced: Vec<Conflict> = Vec::new();
+    let mut noticed: Vec<Conflict> = Vec::new();
+    let mut there: Vec<Found> = Vec::new();
+    let whole = reg.gens.pipelines.contains_key(&req.run);
     for st in &stages {
         if st.optional && req.off.contains(&st.id) {
             continue;
@@ -290,15 +328,80 @@ fn run_asking(
             }
         };
         for (parent, prefix) in &parents {
+            // Started from what its first stage would make, a run adds to that.
+            let own = (parent.as_deref())
+                .filter(|p| prefix.is_empty() && existing::stands_for(&reg.gens, &*world, &req.run, st, p));
+            if let Some(note) = own {
+                let key = format!("{}.0", st.id);
+                let (draft, _) = existing::cast(&reg.gens, &*world, st, (&key, note), None, req)?;
+                made.push(Made {
+                    key,
+                    stage: st.id.clone(),
+                    staged_as: draft.name.clone(),
+                    draft,
+                    existing: true,
+                });
+                continue;
+            }
             if let (Some(w), Some(p)) = (&st.when, parent)
                 && !passes(&*world, p, w)
             {
                 continue;
             }
             let mut count_rng = Rng::new(mix(req.seed, &format!("{prefix}{}#n", st.id)));
-            let n = crate::count(st.n.as_ref(), &mut count_rng);
+            let mut n = crate::count(st.n.as_ref(), &mut count_rng);
+            if let Some(p) = parent {
+                let notes = existing::found(&reg.gens, &*world, st, p, &made)
+                    .map_err(|e| format!("stage '{}': {e}", st.id))?;
+                // A generator run by itself was asked for one more.
+                if whole {
+                    n = n.saturating_sub(notes.len());
+                }
+                if !notes.is_empty() {
+                    there.push(Found {
+                        stage: st.id.clone(),
+                        of: p.clone(),
+                        notes,
+                    });
+                }
+            }
+            if let Some([low, high]) = req.counts.get(&st.id) {
+                n = low + count_rng.below(high.saturating_sub(*low) + 1);
+            }
+            // Room for every existing note given a place here.
+            let place = |k: &String| {
+                k.strip_prefix(&format!("{prefix}{}.", st.id))?
+                    .parse::<usize>()
+                    .ok()
+            };
+            n = (req.existing.keys().filter_map(place)).fold(n, |n, i| n.max(i + 1));
             for i in 0..n {
                 let key = format!("{prefix}{}.{i}", st.id);
+                if let Some(note) = req.existing.get(&key) {
+                    let (draft, elsewhere) =
+                        existing::cast(&reg.gens, &*world, st, (&key, note), parent.as_deref(), req)
+                            .map_err(|e| format!("{key}: {e}"))?;
+                    let name = draft.name.clone();
+                    if let Some(m) = made.iter().find(|m| m.staged_as == name) {
+                        return Err(format!("{name} is already used at {}", m.key));
+                    }
+                    noticed.extend(elsewhere);
+                    noticed.extend(crate::rules::replaced(&*world, &key, &name, &draft));
+                    for (field, values) in &draft.fields {
+                        world.give(&name, field, values)?;
+                    }
+                    if let (Some(f), Some(p)) = (&st.link_back, parent) {
+                        world.link(p, f, &format!("[[{name}]]"))?;
+                    }
+                    made.push(Made {
+                        key,
+                        stage: st.id.clone(),
+                        staged_as: name,
+                        draft,
+                        existing: true,
+                    });
+                    continue;
+                }
                 // A pin on the key makes it whatever the odds said.
                 if let Some(c) = st.chance
                     && !req.pins.contains_key(&key)
@@ -339,7 +442,7 @@ fn run_asking(
                 } else {
                     d.name.clone()
                 };
-                replaced.extend(crate::rules::replaced(&*world, &key, &staged_as, &d));
+                noticed.extend(crate::rules::replaced(&*world, &key, &staged_as, &d));
                 world.stage(&d, &staged_as).map_err(|e| format!("{key}: {e}"))?;
                 if let (Some(f), Some(p)) = (&st.link_back, parent) {
                     world
@@ -351,17 +454,31 @@ fn run_asking(
                     stage: st.id.clone(),
                     staged_as,
                     draft: d,
+                    existing: false,
                 });
             }
         }
     }
-    replaced.retain(|c| !req.keep.contains(&c.id));
+    noticed.retain(|c| !req.keep.contains(&c.id));
     let mut conflicts = reg.validate(&*world, req, &made);
-    conflicts.extend(replaced);
+    conflicts.extend(noticed);
     Ok(Outcome {
         drafts: made,
         conflicts,
+        found: there,
+        changes: Vec::new(),
     })
+}
+
+/// Whether an existing note links to the other in any field. Its draft wouldn't say.
+fn known(world: &dyn World, a: &Made, b: &Made) -> bool {
+    let note = |m: &Made| world.note(&world.resolve(&m.staged_as).ok()?).ok();
+    let to = |v: &String| {
+        crate::links(v)
+            .iter()
+            .any(|l| l.eq_ignore_ascii_case(&b.staged_as))
+    };
+    a.existing && note(a).is_some_and(|n| n.meta.iter().any(|(_, v)| to(v)))
 }
 
 /// A `ties` stage: pairs of earlier drafts, linked both ways. The pairs follow the run's seed, so a
@@ -398,7 +515,9 @@ fn tie(
                 .draft
                 .fields
                 .iter()
-                .any(|(_, v)| v.iter().any(|x| x == &format!("[[{}]]", made[a].staged_as)));
+                .any(|(_, v)| v.iter().any(|x| x == &format!("[[{}]]", made[a].staged_as)))
+            || known(world, &made[a], &made[b])
+            || known(world, &made[b], &made[a]);
         if a == b || done.contains(&key) || linked {
             continue;
         }

@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Make notes with the vault's generators and pipelines (the generators plugin)"
 area: "[[The command line]]"
-usage: "lorewright gen [<run>] [<list>] [--roll <n>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--unpin <key.field>] [--reroll <key>] [--choices <key.field>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]"
+usage: "lorewright gen [<run>] [<list>] [--roll <n>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--unpin <key.field>] [--reroll <key>] [--choices <key.field>] [--fix <conflict=fixer>] [--use <key=note>] [--count <stage=n>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]"
 group: generate
 writes: "yes"
 in_app: "[[Generate panel]]"
@@ -19,7 +19,7 @@ Make notes with the vault's generators and pipelines (the generators plugin). Sh
 ## Usage
 
 %% help: start %%
-`lorewright gen [<run>] [<list>] [--roll <n>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--unpin <key.field>] [--reroll <key>] [--choices <key.field>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]`
+`lorewright gen [<run>] [<list>] [--roll <n>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--unpin <key.field>] [--reroll <key>] [--choices <key.field>] [--fix <conflict=fixer>] [--use <key=note>] [--count <stage=n>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]`
 
 | Argument | What |
 |---|---|
@@ -34,6 +34,8 @@ Make notes with the vault's generators and pipelines (the generators plugin). Sh
 | `--reroll <key>` | Reroll one draft by key, or one field of it by key.field, leaving the rest (repeatable) |
 | `--choices <key.field>` | Show what a field of the draft could be instead (key.field), to give one with --pin |
 | `--fix <conflict=fixer>` | Apply a conflict's fixer: conflict=fixer (repeatable) |
+| `--use <key=note>` | Fill a place in the draft with a note the vault has: key=note (`folk.0=Edda`). `key=` drafts a new one there again. Repeatable |
+| `--count <stage=n>` | How many new notes a stage makes for each it starts from: stage=2 or stage=1-3 (repeatable) |
 | `--request <file.json>` | Start from a saved request (JSON) |
 | `--save <file.json>` | Save the request (after the changes above) to a file |
 | `--lock` | Write the drafts as notes, in one transaction |

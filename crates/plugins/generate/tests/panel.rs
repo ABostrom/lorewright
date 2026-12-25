@@ -500,3 +500,35 @@ fn a_change_to_the_vault_runs_the_draft_again() {
     p.change_vault(v);
     assert_ne!(names(&p)[0], taken);
 }
+
+#[test]
+fn a_place_can_be_filled_by_a_note_there_already() {
+    let w = World::new();
+    let mut p = w.open("Greyvale");
+    p.click("run:village");
+    let drafted = names(&p);
+    let key = "use:village.0/folk.0";
+    let offered = p.node(key).props.get("traits").cloned();
+    assert_eq!(offered, Some(vec!["character".to_string()].into()));
+    p.send(Event::changed(
+        key,
+        lorewright_panel::Value::Text("People/Odo.md".into()),
+        true,
+    ));
+    assert!(p.shows("existing note") && p.shows("Nothing in this note changes."));
+    assert!(p.shows("location stays Millford"), "{:?}", p.words());
+    assert!(
+        p.find("reroll:village.0/folk.0").is_none(),
+        "there is nothing to roll"
+    );
+    p.click("fix:elsewhere:village.0/folk.0.location=change");
+    assert!(p.shows("Changes to existing notes") && p.shows("removes [[Millford]]"));
+    p.click("lock");
+    let Some(Request::Change { change, .. }) = p.asked().pop() else {
+        panic!("no change")
+    };
+    assert_eq!(change.log[0], format!("Made {}, {}", drafted[0], drafted[2]));
+    p.done("lock", Err("not now"));
+    p.click("new:village.0/folk.0");
+    assert_eq!(names(&p), drafted);
+}

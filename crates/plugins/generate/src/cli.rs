@@ -5,13 +5,16 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use lorewright_core::ops::Ops;
-use lorewright_gen::{Choice, Choices, Generators, Rng, pipeline};
+use lorewright_gen::{Choice, Choices, Generators, Rng, existing, pipeline};
 use lorewright_map_data::map;
 use lorewright_plugin::clap::{self, CommandFactory, Parser};
 use lorewright_plugin::{Args, Command, CommandCx, Effect};
 use serde_json::json;
 
 type Res<T> = Result<T, String>;
+
+/// The most notes a stage may be asked for at once.
+const MOST: usize = 100;
 
 pub fn commands() -> Vec<Command> {
     vec![Command::new("gen", "<run> [--from note] [--at x,y] [--seed n] [--choices key.field] [--lock]: make notes with the vault's generators; nothing is written until --lock", &run_gen).effect(Effect::WritesWith("--lock")).group("Generators").args(Args::new(&GenArgs::command))]
@@ -59,6 +62,13 @@ struct GenArgs {
     /// Apply a conflict's fixer: conflict=fixer (repeatable).
     #[arg(long, value_name = "conflict=fixer")]
     fix: Vec<String>,
+    /// Fill a place in the draft with a note the vault has: key=note (`folk.0=Edda`). `key=` drafts a new
+    /// one there again. Repeatable.
+    #[arg(long = "use", value_name = "key=note")]
+    use_: Vec<String>,
+    /// How many new notes a stage makes for each it starts from: stage=2 or stage=1-3 (repeatable).
+    #[arg(long, value_name = "stage=n")]
+    count: Vec<String>,
     /// Start from a saved request (JSON).
     #[arg(long, value_name = "file.json")]
     request: Option<PathBuf>,
@@ -94,6 +104,8 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
         reroll,
         choices,
         fix,
+        use_,
+        count,
         request,
         save,
         lock,
@@ -161,6 +173,24 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
             req.off.push(o);
         }
     }
+    for u in use_ {
+        let (key, note) = (u.split_once('=')).ok_or(format!("--use wants key=note: {u}"))?;
+        req = match note.trim() {
+            "" => existing::make_new(&req, key),
+            note => existing::use_note(&req, key, note),
+        };
+    }
+    for c in count {
+        let (stage, n) = counted(&c).ok_or(format!("--count wants stage=2 or stage=1-3: {c}"))?;
+        let stages = g.stages(&req.run)?;
+        if !stages.iter().any(|s| s == stage) {
+            return Err(format!(
+                "no stage called '{stage}' (there is {})",
+                stages.join(", ")
+            ));
+        }
+        req.counts.insert(stage.into(), n);
+    }
     for p in pin {
         let (target, value) = p
             .split_once('=')
@@ -211,6 +241,14 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
         return lock_in(cx, &g, &req);
     }
     preview(cx, &g, &req)
+}
+
+/// `folk=2` or `folk=1-3` as the stage and how many.
+fn counted(text: &str) -> Option<(&str, [usize; 2])> {
+    let (stage, n) = text.split_once('=')?;
+    let (low, high) = n.split_once('-').unwrap_or((n, n));
+    let (low, high) = (low.trim().parse().ok()?, high.trim().parse().ok()?);
+    (low <= high && high <= MOST).then_some((stage.trim(), [low, high]))
 }
 
 /// `village.0/folk.1.mood` as the draft's key and the field. A key alone ends in a number.
@@ -316,6 +354,7 @@ fn lock_in(cx: &CommandCx, g: &Generators, req: &pipeline::Request) -> Res<Strin
             "made {}",
             out.drafts
                 .iter()
+                .filter(|m| !m.existing)
                 .map(|m| m.draft.name.as_str())
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -336,10 +375,13 @@ fn preview(cx: &CommandCx, g: &Generators, req: &pipeline::Request) -> Res<Strin
     let plan = cx.try_out(ops)?;
     if cx.json {
         let o = json!({"request": req, "drafts": out.drafts, "conflicts": out.conflicts,
+                       "found": out.found, "changes": out.changes,
                        "errors_before": plan.errors_before, "errors_after": plan.errors_after});
         return Ok(o.to_string());
     }
-    let mut said: Vec<String> = Vec::new();
+    let mut said: Vec<String> = (out.found.iter())
+        .map(|f| format!("= {} of {} already: {}", f.stage, f.of, f.notes.join(", ")))
+        .collect();
     for m in &out.drafts {
         let d = &m.draft;
         let name = if d.name.is_empty() {
@@ -348,16 +390,24 @@ fn preview(cx: &CommandCx, g: &Generators, req: &pipeline::Request) -> Res<Strin
             d.name.as_str()
         };
         said.push(format!(
-            "{:<12} {name}  [{}] in {}",
+            "{:<12} {name}  [{}] in {}{}",
             m.key,
             d.traits.join(", "),
-            d.folder
+            d.folder,
+            if m.existing { "  (existing note)" } else { "" }
         ));
         for (k, v) in &d.fields {
             if k != "status" {
                 said.push(format!("{:<12}   {k}: {}", "", v.join("; ")));
             }
         }
+    }
+    for c in &out.changes {
+        let was = match c.was.is_empty() {
+            true => String::new(),
+            false => format!(" (was {})", c.was.join("; ")),
+        };
+        said.push(format!("~ {}.{}: {}{was}", c.note, c.field, c.now.join("; ")));
     }
     for c in &out.conflicts {
         said.push(format!(
@@ -399,6 +449,15 @@ mod tests {
             Some(("village.0/folk.1", "mood"))
         );
         assert_eq!(field_of("mood"), None);
+    }
+
+    #[test]
+    fn a_count_is_a_number_or_two() {
+        assert_eq!(counted("folk=2"), Some(("folk", [2, 2])));
+        assert_eq!(counted("folk = 0-3"), Some(("folk", [0, 3])));
+        for wrong in ["folk", "folk=", "folk=3-1", "folk=-1", "folk=1000"] {
+            assert_eq!(counted(wrong), None, "{wrong}");
+        }
     }
 
     #[test]

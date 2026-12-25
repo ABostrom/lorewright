@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::pipeline::{self, Outcome, Request};
 use crate::rules::Registry;
-use crate::{Choices, Draft, Gens, List};
+use crate::{Choices, Draft, Gens, List, existing};
 
 /// How often a field is rerolled for a value it doesn't have.
 const TRIES: usize = 8;
@@ -79,6 +79,9 @@ impl Generators {
                         _ => any = true,
                     }
                 }
+                // A village can start the run that would make one.
+                let makes = |s: &pipeline::Stage| g.presets.get(&s.generator)?.makes.first().cloned();
+                starts.extend(p.first().and_then(makes));
                 starts.sort();
                 starts.dedup();
                 Entry {
@@ -100,9 +103,17 @@ impl Generators {
         Ok(out)
     }
 
+    /// The ids of the stages a run has.
+    pub fn stages(&self, run: &str) -> Result<Vec<String>, String> {
+        let stages = pipeline::stages_of(&Gens::load(&self.root)?, run);
+        Ok(stages.into_iter().map(|s| s.id).collect())
+    }
+
     /// Run a request inside `ops`: its drafts are staged there. Commit the plan to lock it in.
     pub fn run(&self, ops: &mut Ops, req: &Request) -> Result<Outcome, String> {
-        pipeline::run(&self.registry()?, ops, req)
+        let mut out = pipeline::run(&self.registry()?, ops, req)?;
+        out.changes = existing::changes(ops.vault(), &ops.tx_mut().staged());
+        Ok(out)
     }
 
     /// Put what a run made on the maps, inside `ops`, so that it is undone, checked and synced with the
@@ -114,11 +125,12 @@ impl Generators {
         let named = || {
             out.drafts
                 .iter()
+                .filter(|m| !m.existing)
                 .map(|m| &m.draft)
                 .filter(|d| !d.name.trim().is_empty())
         };
         let is_place = |d: &Draft| ops.schema().is_some_and(|s| s.is_place(&d.traits));
-        let first = out.drafts.first().map(|m| &m.draft);
+        let first = out.drafts.first().filter(|m| !m.existing).map(|m| &m.draft);
         let at = req
             .at
             .zip(first.filter(|d| !d.name.trim().is_empty() && is_place(d)));
@@ -284,6 +296,11 @@ impl Generators {
                         "pipelines/{}: stage '{}' uses unknown generator '{}'",
                         p.id, st.id, st.generator
                     ));
+                }
+                if let Some(Err(e)) =
+                    (st.existing.as_deref()).map(|q| lorewright_core::query::parse(&crate::strip_vars(q)))
+                {
+                    out.push(format!("pipelines/{}: stage '{}': existing: {e}", p.id, st.id));
                 }
                 if let Some(f) = st.from.as_deref()
                     && f != "start"

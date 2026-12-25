@@ -33,8 +33,15 @@ in the lore**.
 4. Click a field to choose its value from everything it could be, or type your own. It is then
    **pinned**: rerolls leave it alone until you unpin it. The dice beside a field rerolls only that
    field.
-5. **Create notes** writes every note as one change, and puts places on the map (never people or factions);
+5. **Use existing note** puts somebody or somewhere you already have in that place, and the rest is made
+   round them. The note only gains links; where it says something else, a conflict offers to change it.
+6. **Create notes** writes every note as one change, and puts places on the map (never people or factions);
    **Discard** drops the draft.
+
+Open a village and run the generator that would make one, and it adds what the village is missing. The same goes
+for a person and the generator of a household. **Already there** lists who and what it found, and
+**Changes to existing notes** lists every change to a note you have. If a new note would take somebody's
+place, as a second husband would, the run can't be written until you allow it.
 
 A field that came out empty is shown as **Empty**, so that you can choose for it too.
 

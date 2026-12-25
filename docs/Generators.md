@@ -130,6 +130,30 @@ A stage can also have `chance = 0.25` (only sometimes, per parent), `when = { fi
 is = "smith|miller" }` (only for parents whose field matches; `not` for the reverse) and
 `link_back = "leadership"` (add each new note to that list on its parent).
 
+### Adding to what is there
+
+A run can start from a note its first stage would have made: the `village` pipeline from a village, or
+a household round somebody. That note is kept, and the other stages add to it. So that they add only what
+is missing, say how to find what is there:
+
+```toml
+[[stage]]
+id = "households"
+generator = "householder"
+from = "village"
+n = [3, 6]
+existing = 'character && location == "{it}" && children'   # {it} is the village
+together = ["spouse", "children"]                          # a couple, and a parent of theirs, are one
+```
+
+Those found count towards `n`. A stage that fills the one place in a two-way link (a spouse) needs no
+`existing`: whoever has the place is found. The panel shows what is **Already there**, and every
+change the run would make to existing notes. `gen --count households=2` asks for two new ones whatever is there.
+
+**Use existing note** on a draft (`gen --use village.0/folk.1=Edda`) puts a note of yours in that place, and
+what comes after builds on it. It gains the links that belong there and nothing else. If it already
+says something else (a home in another town) that stays, and the draft says so: `change` alters it.
+
 A stage can tie earlier drafts together instead of making notes:
 
 ```toml
@@ -159,6 +183,7 @@ After every change the draft is validated. Built-in rules:
 | `ask` | a generator left fields for you to fill in | `keep` |
 | `on-water` | a place drafted at a point in the sea | `keep` |
 | `replaces` | a draft would take somebody's place in a link that holds only one, kept two-way (a second `spouse`); locking in is refused until it is allowed | `replace` |
+| `elsewhere` | an existing note used here keeps another value where the run would link it | `change`, `keep` |
 | `age-order` | a child older than a parent allows | `reroll`, `keep` |
 
 The vault check also runs on the staged notes: new errors are shown before you lock in. Two-way
