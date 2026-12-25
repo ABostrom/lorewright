@@ -24,6 +24,13 @@ pub struct Draft {
     pub fields: Fields,
     /// Fields left for the user to fill in.
     pub ask: Vec<String>,
+    /// Fields a picker decides, in the order they are picked, those given by hand instead too. The rest
+    /// were passed on by the starting note.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub picked: Vec<String>,
+    /// Fields whose picker gave nothing: its `chance` failed, or there was nothing to pick from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blank: Vec<String>,
     /// Notes about what couldn't be picked.
     pub notes: Vec<String>,
     /// Holes in the world this draft ran into (a picker's `gap` when it came up empty): lore to write.
@@ -64,6 +71,8 @@ pub struct Request<'r> {
     pub folder: Option<String>,
     /// A point on the world map it is made at (`{here.*}` reads its surroundings).
     pub at: Option<[f64; 2]>,
+    /// Fields picked again, each from a seed of its own.
+    pub rolls: BTreeMap<String, u64>,
 }
 
 /// Runs generators against a vault (through `Ops`, so it sees what's staged).
@@ -74,7 +83,18 @@ pub struct Generator<'g, 'w> {
     /// Names taken so far in this run (so a batch never repeats itself).
     taken: BTreeSet<String>,
     gaps: Vec<String>,
-    here: Option<here::Here>,
+    pub(crate) here: Option<here::Here>,
+    /// Where the random numbers stood before each field was picked.
+    stood: BTreeMap<String, Rng>,
+}
+
+/// A generator ready to pick: what is known before the first picker runs.
+pub(crate) struct Start {
+    pub draft: Draft,
+    pub src: Option<Note>,
+    pub preset: Preset,
+    /// Each field's picker, in the order they run.
+    pub pickers: Vec<(String, T)>,
 }
 
 impl<'g, 'w> Generator<'g, 'w> {
@@ -86,16 +106,35 @@ impl<'g, 'w> Generator<'g, 'w> {
             taken: BTreeSet::new(),
             gaps: Vec::new(),
             here: None,
+            stood: BTreeMap::new(),
         }
     }
 
     /// Make one draft. Writes nothing: pass it to [`write`] for that.
     pub fn draft(&mut self, req: &Request) -> Result<Draft, String> {
-        let schema = self.world.schema();
-        let preset = self.gens.preset(req.generator, schema)?;
-        if preset.makes.is_empty() {
-            return Err(format!("generator '{}' makes nothing (set `makes`)", preset.id));
+        self.look_round(req);
+        // A field given by hand isn't picked, and one picked again draws its own numbers. Neither may
+        // change what the fields after it draw, so those start from where they stand in a draft
+        // without either.
+        if !req.set.is_empty() || !req.rolls.is_empty() {
+            let mut plain = Generator::new(self.gens, self.world, self.rng.clone());
+            (plain.here, plain.taken) = (self.here.clone(), self.taken.clone());
+            let untouched = Request {
+                set: Vec::new(),
+                rolls: BTreeMap::new(),
+                name: None,
+                folder: None,
+                ..*req
+            };
+            if plain.drafted(&untouched).is_ok() {
+                self.stood = plain.stood;
+            }
         }
+        self.drafted(req)
+    }
+
+    /// Read the map at the point it is made at.
+    pub(crate) fn look_round(&mut self, req: &Request) {
         self.here = req.at.and_then(|at| {
             let map = self.world.world_map()?;
             let img = (self.world.root()).and_then(|r| image::open(r.join(&map.image)).ok());
@@ -107,6 +146,27 @@ impl<'g, 'w> Generator<'g, 'w> {
                 at,
             ))
         });
+    }
+
+    /// Before `field` is picked: put the random numbers where they belong for it.
+    fn stand_at(&mut self, field: &str, req: &Request) {
+        if let Some(rng) = self.stood.get(field) {
+            self.rng = rng.clone();
+        }
+        self.stood.insert(field.to_string(), self.rng.clone());
+        if let Some(seed) = req.rolls.get(field) {
+            self.rng = Rng::new(*seed);
+        }
+    }
+
+    /// What a draft starts with: what its starting note passes on, what is given outright, and the
+    /// pickers for the rest.
+    pub(crate) fn start(&self, req: &Request) -> Result<Start, String> {
+        let schema = self.world.schema();
+        let preset = self.gens.preset(req.generator, schema)?;
+        if preset.makes.is_empty() {
+            return Err(format!("generator '{}' makes nothing (set `makes`)", preset.id));
+        }
         let mut d = Draft {
             generator: preset.id.clone(),
             traits: preset.makes.clone(),
@@ -154,6 +214,7 @@ impl<'g, 'w> Generator<'g, 'w> {
         if d.folder.is_empty() {
             d.folder = self.home_of(&preset.makes[0]);
         }
+        let passed_on: Vec<String> = d.fields.iter().map(|(k, _)| k.clone()).collect();
         // 2. Fields given outright.
         for (k, v) in &req.set {
             d.put(k, v.clone());
@@ -178,16 +239,38 @@ impl<'g, 'w> Generator<'g, 'w> {
             }
         }
         let pickers = in_order(pickers);
+        let mine = |f: &&String| *f != "name" && !passed_on.contains(f);
+        d.picked = pickers.iter().map(|(f, _)| f).filter(mine).cloned().collect();
+        Ok(Start {
+            draft: d,
+            src,
+            preset,
+            pickers,
+        })
+    }
+
+    fn drafted(&mut self, req: &Request) -> Result<Draft, String> {
+        let Start {
+            draft: mut d,
+            src,
+            preset,
+            pickers,
+        } = self.start(req)?;
         for (field, picker) in &pickers {
             if d.has(field) || field == "name" {
                 continue;
             }
+            self.stand_at(field, req);
             match self.pick(picker, &d, src.as_ref(), field)? {
                 Picked::Values(v) if !v.is_empty() => d.put(field, v),
                 Picked::Ask => d.ask.push(field.clone()),
-                _ => {}
+                _ => d.blank.push(field.clone()),
             }
         }
+        // One given by hand stands where its picker would have put it.
+        let picked = std::mem::take(&mut d.picked);
+        (d.fields).sort_by_key(|(f, _)| picked.iter().position(|p| p == f).map_or(0, |at| at + 1));
+        d.picked = picked;
         if let Some(status) = preset.status.clone().or(Some("draft".into()))
             && !d.has("status")
             && !status.is_empty()
@@ -198,8 +281,8 @@ impl<'g, 'w> Generator<'g, 'w> {
         if let Some(n) = &req.name {
             d.name = n.clone();
         } else {
-            let picker = preset.name.clone().or_else(|| preset.fields.get("name").cloned());
-            match picker {
+            self.stand_at("name", req);
+            match name_picker(&preset) {
                 Some(p) => match self.pick(&p, &d, src.as_ref(), "name")? {
                     Picked::Values(v) if !v.is_empty() => d.name = v[0].clone(),
                     _ => d.ask.push("name".into()),
@@ -251,7 +334,7 @@ impl<'g, 'w> Generator<'g, 'w> {
     }
 
     /// A field of `src`, following links: `province.continent` is the continent of its province.
-    fn follow(&self, src: &Note, path: &str) -> Vec<String> {
+    pub(crate) fn follow(&self, src: &Note, path: &str) -> Vec<String> {
         let mut parts = path.split('.');
         let Some(first) = parts.next() else {
             return vec![];
@@ -282,7 +365,7 @@ impl<'g, 'w> Generator<'g, 'w> {
 
     /// Fill `{field}` (from the draft) and `{its.field}` (from the starting note). With `bare`, links
     /// lose their brackets (for grammar names).
-    fn fill_with(&self, text: &str, d: &Draft, src: Option<&Note>, bare: bool) -> String {
+    pub(crate) fn fill_with(&self, text: &str, d: &Draft, src: Option<&Note>, bare: bool) -> String {
         let re = Regex::new(r"\{([^{}]+)\}").unwrap();
         re.replace_all(text, |c: &regex::Captures| {
             // `{key:last}` / `{key:first}`: the last or first word of the value (a family name).
@@ -327,7 +410,7 @@ impl<'g, 'w> Generator<'g, 'w> {
     }
 
     /// `{origin.controlled_by}`: follow a link the draft already holds, then fields of that note.
-    fn through_draft(&self, d: &Draft, field: &str, rest: &str) -> Vec<String> {
+    pub(crate) fn through_draft(&self, d: &Draft, field: &str, rest: &str) -> Vec<String> {
         let Some(v) = d.get(field).and_then(|v| v.first()) else {
             return Vec::new();
         };
@@ -342,7 +425,7 @@ impl<'g, 'w> Generator<'g, 'w> {
     }
 
     /// Every value `{field}` / `{its.path}` stands for (a list field gives all its items, bare).
-    fn values_of(&self, on: &str, d: &Draft, src: Option<&Note>) -> Vec<String> {
+    pub(crate) fn values_of(&self, on: &str, d: &Draft, src: Option<&Note>) -> Vec<String> {
         let key = on.trim().trim_start_matches('{').trim_end_matches('}').trim();
         let raw: Vec<String> = if key.starts_with("here.") && !key.contains('{') {
             self.here.as_ref().map(|h| h.get(key)).unwrap_or_default()
@@ -366,7 +449,7 @@ impl<'g, 'w> Generator<'g, 'w> {
             .collect()
     }
 
-    fn fill(&self, text: &str, d: &Draft, src: Option<&Note>) -> String {
+    pub(crate) fn fill(&self, text: &str, d: &Draft, src: Option<&Note>) -> String {
         self.fill_with(text, d, src, false)
     }
 
@@ -424,7 +507,13 @@ impl<'g, 'w> Generator<'g, 'w> {
         }
     }
 
-    fn pick_one(&mut self, p: &T, d: &Draft, src: Option<&Note>, field: &str) -> Result<Picked, String> {
+    pub(crate) fn pick_one(
+        &mut self,
+        p: &T,
+        d: &Draft,
+        src: Option<&Note>,
+        field: &str,
+    ) -> Result<Picked, String> {
         match p {
             T::String(s) => {
                 return Ok(match s.as_str() {
@@ -464,28 +553,14 @@ impl<'g, 'w> Generator<'g, 'w> {
                 None => Ok(Picked::Blank),
             };
         }
-        if let Some(r) = p.get("range").and_then(T::as_array) {
-            if r.len() != 2 {
-                return Err(format!("{field}: `range` needs [low, high]"));
-            }
-            let bound = |v: &T| -> Option<i64> {
-                match v {
-                    T::Integer(i) => Some(*i),
-                    T::Float(f) => Some(*f as i64),
-                    T::String(s) => eval_int(&self.fill_with(s, d, src, true)),
-                    _ => None,
+        if p.get("range").is_some() {
+            return Ok(match self.bounds(p, d, src, field)? {
+                Some((lo, hi)) => {
+                    let n = lo + self.rng.below((hi - lo + 1) as usize) as i64;
+                    Picked::Values(vec![n.to_string()])
                 }
-            };
-            let (Some(lo), Some(hi)) = (bound(&r[0]), bound(&r[1])) else {
-                return Ok(Picked::Blank);
-            };
-            let lo = p.get("min").and_then(T::as_integer).map_or(lo, |m| lo.max(m));
-            let hi = p.get("max").and_then(T::as_integer).map_or(hi, |m| hi.min(m));
-            if lo > hi {
-                return Ok(Picked::Blank);
-            }
-            let n = lo + self.rng.below((hi - lo + 1) as usize) as i64;
-            return Ok(Picked::Values(vec![n.to_string()]));
+                None => Picked::Blank,
+            });
         }
         if p.get("blank").and_then(T::as_bool) == Some(true) {
             return Ok(Picked::Blank);
@@ -536,48 +611,9 @@ impl<'g, 'w> Generator<'g, 'w> {
             return Ok(Picked::Values(v));
         }
         if let Some(q) = p.get("query").and_then(T::as_str) {
-            let q = self.fill(q, d, src);
-            let notes = self
-                .world
-                .query(&q)
-                .map_err(|e| format!("{field}: query '{q}': {e}"))?;
-            let mut opts: Vec<(String, f64)> = Vec::new();
-            match p.get("field").and_then(T::as_str) {
-                Some(f) => {
-                    for n in &notes {
-                        for v in query::values(n, f) {
-                            let v = scalar(&v).to_string();
-                            if v.trim().is_empty() {
-                                continue;
-                            }
-                            match opts.iter_mut().find(|(o, _)| query::norm(o) == query::norm(&v)) {
-                                Some(o) => o.1 += 1.0,
-                                None => opts.push((v, 1.0)),
-                            }
-                        }
-                    }
-                }
-                None => {
-                    // Never the draft itself, nor anyone `not` names (`not = ["{spouse}", "{friends}"]`:
-                    // a rival who isn't already a friend or a wife).
-                    let mut skip: Vec<String> = vec![query::norm(&d.name)];
-                    let nots: Vec<String> = match p.get("not") {
-                        Some(T::Array(a)) => a.iter().filter_map(T::as_str).map(str::to_string).collect(),
-                        Some(T::String(s)) => vec![s.clone()],
-                        _ => Vec::new(),
-                    };
-                    for x in nots {
-                        skip.extend(self.values_of(&x, d, src).iter().map(|v| query::norm(v)));
-                    }
-                    opts = notes
-                        .iter()
-                        .filter(|n| !skip.contains(&query::norm(&n.stem)))
-                        .map(|n| (format!("[[{}]]", n.stem), 1.0))
-                        .collect()
-                }
-            }
+            let opts = self.found(p, q, d, src, field)?;
             let n = count(p.get("n"), &mut self.rng);
-            return Ok(Picked::Values(self.several(&opts, n, &[])));
+            return Ok(Picked::Values(several(&mut self.rng, &opts, n, &[])));
         }
         // `group = "cultures", of = ["{controlled_by}", "{continent}"]`: the first of these values
         // that is, or belongs to, one of the list's groups names the group.
@@ -614,30 +650,13 @@ impl<'g, 'w> Generator<'g, 'w> {
                 })
                 .unwrap_or_default();
             let n = count(p.get("n"), &mut self.rng);
-            let got = self.several(&opts, n, &groups);
+            let got = several(&mut self.rng, &opts, n, &groups);
             return Ok(Picked::Values(got.iter().map(|v| self.fill(v, d, src)).collect()));
         }
         if let Some(l) = p.get("list").and_then(T::as_str) {
-            // `customs+customs-{culture}`: several lists drawn from as one. A list named by the draft
-            // that this world hasn't written is skipped.
-            let mut opts: Vec<(String, f64)> = Vec::new();
-            let mut groups: Vec<Vec<String>> = Vec::new();
-            for one in l.split('+') {
-                let name = self.fill_with(one.trim(), d, src, true).to_lowercase();
-                let Some(list) = self.gens.lists.get(&name) else {
-                    if one.contains('{') {
-                        continue;
-                    }
-                    return Err(format!("{field}: no list called '{name}'"));
-                };
-                for (v, _) in list.entries() {
-                    let w = list.weights.get(&v).copied().unwrap_or(1.0);
-                    opts.push((v, w));
-                }
-                groups.extend(list.axes.values().cloned());
-            }
+            let (opts, groups) = self.listed(l, d, src, field)?;
             let n = count(p.get("n"), &mut self.rng);
-            let got = self.several(&opts, n, &groups);
+            let got = several(&mut self.rng, &opts, n, &groups);
             return Ok(Picked::Values(got.iter().map(|v| self.fill(v, d, src)).collect()));
         }
         if let Some(n) = p.get("names").and_then(T::as_str) {
@@ -681,6 +700,114 @@ impl<'g, 'w> Generator<'g, 'w> {
         Ok(Picked::Blank)
     }
 
+    /// The lowest and highest number of a `range` picker; None when there are none between.
+    pub(crate) fn bounds(
+        &self,
+        p: &T,
+        d: &Draft,
+        src: Option<&Note>,
+        field: &str,
+    ) -> Result<Option<(i64, i64)>, String> {
+        let Some(r) = p.get("range").and_then(T::as_array).filter(|r| r.len() == 2) else {
+            return Err(format!("{field}: `range` needs [low, high]"));
+        };
+        let bound = |v: &T| -> Option<i64> {
+            match v {
+                T::Integer(i) => Some(*i),
+                T::Float(f) => Some(*f as i64),
+                T::String(s) => eval_int(&self.fill_with(s, d, src, true)),
+                _ => None,
+            }
+        };
+        let (Some(lo), Some(hi)) = (bound(&r[0]), bound(&r[1])) else {
+            return Ok(None);
+        };
+        let lo = p.get("min").and_then(T::as_integer).map_or(lo, |m| lo.max(m));
+        let hi = p.get("max").and_then(T::as_integer).map_or(hi, |m| hi.min(m));
+        Ok((lo <= hi).then_some((lo, hi)))
+    }
+
+    /// What a `query` picker picks from, by weight: the notes it finds, or the values of their `field`.
+    pub(crate) fn found(
+        &self,
+        p: &T,
+        q: &str,
+        d: &Draft,
+        src: Option<&Note>,
+        field: &str,
+    ) -> Result<Vec<(String, f64)>, String> {
+        let q = self.fill(q, d, src);
+        let notes = self
+            .world
+            .query(&q)
+            .map_err(|e| format!("{field}: query '{q}': {e}"))?;
+        let mut opts: Vec<(String, f64)> = Vec::new();
+        match p.get("field").and_then(T::as_str) {
+            Some(f) => {
+                for n in &notes {
+                    for v in query::values(n, f) {
+                        let v = scalar(&v).to_string();
+                        if v.trim().is_empty() {
+                            continue;
+                        }
+                        match opts.iter_mut().find(|(o, _)| query::norm(o) == query::norm(&v)) {
+                            Some(o) => o.1 += 1.0,
+                            None => opts.push((v, 1.0)),
+                        }
+                    }
+                }
+            }
+            None => {
+                // Never the draft itself, nor anyone `not` names (`not = ["{spouse}", "{friends}"]`:
+                // a rival who isn't already a friend or a wife).
+                let mut skip: Vec<String> = vec![query::norm(&d.name)];
+                let nots: Vec<String> = match p.get("not") {
+                    Some(T::Array(a)) => a.iter().filter_map(T::as_str).map(str::to_string).collect(),
+                    Some(T::String(s)) => vec![s.clone()],
+                    _ => Vec::new(),
+                };
+                for x in nots {
+                    skip.extend(self.values_of(&x, d, src).iter().map(|v| query::norm(v)));
+                }
+                opts = notes
+                    .iter()
+                    .filter(|n| !skip.contains(&query::norm(&n.stem)))
+                    .map(|n| (format!("[[{}]]", n.stem), 1.0))
+                    .collect()
+            }
+        }
+        Ok(opts)
+    }
+
+    /// What a `list` picker picks from, by weight, and the groups it takes one of at most.
+    pub(crate) fn listed(
+        &self,
+        l: &str,
+        d: &Draft,
+        src: Option<&Note>,
+        field: &str,
+    ) -> Result<Weighted, String> {
+        // `customs+customs-{culture}`: several lists drawn from as one. A list named by the draft
+        // that this world hasn't written is skipped.
+        let mut opts: Vec<(String, f64)> = Vec::new();
+        let mut groups: Vec<Vec<String>> = Vec::new();
+        for one in l.split('+') {
+            let name = self.fill_with(one.trim(), d, src, true).to_lowercase();
+            let Some(list) = self.gens.lists.get(&name) else {
+                if one.contains('{') {
+                    continue;
+                }
+                return Err(format!("{field}: no list called '{name}'"));
+            };
+            for (v, _) in list.entries() {
+                let w = list.weights.get(&v).copied().unwrap_or(1.0);
+                opts.push((v, w));
+            }
+            groups.extend(list.axes.values().cloned());
+        }
+        Ok((opts, groups))
+    }
+
     /// One option by weight; options may hold `{field}` placeholders.
     fn one_of(&mut self, opts: &[(String, f64)], d: &Draft, src: Option<&Note>) -> Picked {
         let w: Vec<f64> = opts.iter().map(|o| o.1).collect();
@@ -688,24 +815,6 @@ impl<'g, 'w> Generator<'g, 'w> {
             Some(i) => Picked::Values(vec![self.fill(&opts[i].0, d, src)]),
             None => Picked::Blank,
         }
-    }
-
-    /// `n` distinct options by weight, never two from one group.
-    fn several(&mut self, opts: &[(String, f64)], n: usize, groups: &[Vec<String>]) -> Vec<String> {
-        let mut left: Vec<(String, f64)> = opts.to_vec();
-        let mut out = Vec::new();
-        while out.len() < n {
-            let w: Vec<f64> = left.iter().map(|o| o.1).collect();
-            let Some(i) = self.rng.weighted(&w) else {
-                break;
-            };
-            let chosen = left.remove(i).0;
-            for g in groups.iter().filter(|g| g.contains(&chosen)) {
-                left.retain(|(o, _)| !g.contains(o));
-            }
-            out.push(chosen);
-        }
-        out
     }
 
     /// A name from a grammar that follows its rules and doesn't echo any note in the vault.
@@ -817,6 +926,37 @@ impl<'g, 'w> Generator<'g, 'w> {
     fn existing_names(&self) -> Vec<String> {
         self.world.existing_names()
     }
+}
+
+/// `n` distinct options by weight, never two from one group.
+pub(crate) fn several(
+    rng: &mut Rng,
+    opts: &[(String, f64)],
+    n: usize,
+    groups: &[Vec<String>],
+) -> Vec<String> {
+    let mut left: Vec<(String, f64)> = opts.to_vec();
+    let mut out = Vec::new();
+    while out.len() < n {
+        let w: Vec<f64> = left.iter().map(|o| o.1).collect();
+        let Some(i) = rng.weighted(&w) else {
+            break;
+        };
+        let chosen = left.remove(i).0;
+        for g in groups.iter().filter(|g| g.contains(&chosen)) {
+            left.retain(|(o, _)| !g.contains(o));
+        }
+        out.push(chosen);
+    }
+    out
+}
+
+/// Options by weight, and groups of which one at most is picked.
+pub(crate) type Weighted = (Vec<(String, f64)>, Vec<Vec<String>>);
+
+/// How a note is named.
+pub(crate) fn name_picker(preset: &Preset) -> Option<T> {
+    preset.name.clone().or_else(|| preset.fields.get("name").cloned())
 }
 
 pub(crate) enum Picked {

@@ -1453,17 +1453,21 @@ Changes: nothing (read only). From: plugin knowledge.
 Make notes with the vault's generators and pipelines (the generators plugin)
 
 ```
-lorewright gen [<run>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--reroll <key>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]
+lorewright gen [<run>] [<list>] [--roll <n>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--unpin <key.field>] [--reroll <key>] [--choices <key.field>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]
 ```
 
-Shows the draft and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and --request, changing it with --pin, --reroll, --off and --fix
+Shows the draft and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and --request, changing it with --pin, --reroll, --off and --fix. --choices says what a field could be
 
-- `<run>`: A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name). `list` lists them; `check` checks the vault's generator files
+- `<run>`: A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name). `list` lists them, and the vault's lists; `check` checks the vault's generator files
+- `<list>`: After `list`: a list of the vault's (`.lorewright/lists/<name>.toml`), to show its entries
+- `--roll <n>`: With `list <list>`: roll this many of its entries instead of showing them all
 - `--from <note>`: The note to start from (a city, a house...)
 - `--seed <n>`: Random seed, for a draft you can make again
 - `--off <stage>`: Switch an optional stage off (repeatable) (repeatable)
 - `--pin <key.field=value>`: Give a field by hand: key.field=value (values split on ';'). Repeatable (repeatable)
-- `--reroll <key>`: Reroll one draft by key (repeatable) (repeatable)
+- `--unpin <key.field>`: Take back a field given by hand: key.field. Repeatable (repeatable)
+- `--reroll <key>`: Reroll one draft by key, or one field of it by key.field, leaving the rest (repeatable) (repeatable)
+- `--choices <key.field>`: Show what a field of the draft could be instead (key.field), to give one with --pin
 - `--fix <conflict=fixer>`: Apply a conflict's fixer: conflict=fixer (repeatable) (repeatable)
 - `--request <file.json>`: Start from a saved request (JSON)
 - `--save <file.json>`: Save the request (after the changes above) to a file
@@ -1474,6 +1478,7 @@ Shows the draft and its conflicts; nothing is written until --lock. Keep a draft
 ```
 lorewright gen list
 lorewright gen village --from Greyvale --seed 7 --save draft.json
+lorewright gen --request draft.json --choices village.0.trade
 lorewright gen --request draft.json --reroll inn --save draft.json
 lorewright gen --request draft.json --lock
 ```

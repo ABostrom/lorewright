@@ -340,10 +340,12 @@ what it names that `reveals:` leaves out. Styles, exports and what prints: [Hand
 
 | Command | What |
 |---|---|
-| `gen list` | the vault's pipelines and generators |
+| `gen list` | the vault's pipelines, generators and lists |
+| `gen list <name> [--roll N]` | a list's entries with their weights, or N of them rolled |
 | `gen check` | problems in the generator files |
 | `gen <run> --from <note> [--seed N] [--save r.json]` | draft a run and show it (nothing written) |
 | `gen --request r.json --reroll <key> --pin <key>.<field>=<value> --off <stage> --fix <conflict>=<fixer> --save r.json` | change a saved draft |
+| `gen --request r.json --choices <key>.<field>` | what a field could be instead, to give one with `--pin`; `--unpin <key>.<field>` takes one back, and `--reroll <key>.<field>` rerolls it alone |
 | `gen --request r.json --lock` | write it, as one transaction (with `--at`, a place goes on the map at that point) |
 | `gen <run> --at x,y` | start at a map point: the run knows the region, rivers and towns there |
 | `gen <run> --each <trait>` | dry-run from every note of a trait, and list the gaps in the lore it hit |

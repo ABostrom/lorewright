@@ -1,7 +1,8 @@
 # Generators
 
 Generators make new notes from rules kept in the vault. A run builds a **draft** first: you can
-reroll any piece, give names by hand, switch stages off and apply fixes, and nothing is written
+reroll any piece or one field of it, choose a field's value, give names by hand, switch stages off and
+apply fixes, and nothing is written
 until you **lock it in**, as one change that a single undo takes back.
 
 In the app: **Generate** in the top bar's Views menu. It starts from the note that is open (a province, a city,
@@ -55,6 +56,22 @@ A field whose name starts with `_` steers other picks and is never written to th
 Preset options: `context = false` skips the trait's built-in `[from]` context; `folder = "same"` files
 the note beside its starting note, or `folder = "Places/{continent}/Locations"` builds a path.
 
+## Choosing instead of rolling
+
+Any field of a draft can be given by hand (**pinned**). It stays through every reroll until it is
+unpinned, and the other fields stay as they are, but for those that read it.
+
+- **In the Generate panel**, click a field to see what it could be: the entries of its list, table or
+  `pick` with their weights, or the notes its query finds, going by the rest of the draft. A field its
+  picker left empty is there too. Choose one (or tick several where the picker has `n` above 1), or type
+  your own. A field with no picker of its own offers what its type allows: its `values`, or the notes
+  it may link `to`. The dice beside a field rerolls it alone.
+- **From the CLI**, `gen ... --choices <key.field>` lists the same, `--pin <key.field=value>` gives one,
+  `--unpin <key.field>` takes it back, and `--reroll <key.field>` rerolls that field alone.
+
+A list is also a table to roll on by itself: **Lists** in the panel, or `gen list <name>` and
+`gen list <name> --roll 1`.
+
 ## Names
 
 A grammar in `.lorewright/names/` has `[parts]`, `[patterns]` keyed by `kind` or `kind.subtype`
@@ -83,6 +100,9 @@ ground there, as `here.*`:
 Locking in puts the first draft on the world map at that point if it is a place (its type has
 `place = true`). A person or a faction made there gets no pin. `lorewright here x,y` prints the
 facts for a point.
+
+When a note has a pin at the point, or a region drawn around it, the Generate panel offers to start
+from that note instead ("Placed here: Start from ...").
 
 ## Pipelines
 

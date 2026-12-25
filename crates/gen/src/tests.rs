@@ -88,6 +88,7 @@ fn npc_from_a_city() {
         name: None,
         folder: None,
         at: None,
+        rolls: Default::default(),
     };
     let d = gen_.draft(&req).unwrap();
     assert_eq!(d.get("location").unwrap(), &vec!["[[Millford]]".to_string()]);
@@ -149,6 +150,7 @@ name = { value = "Old Ves" }
         name: None,
         folder: None,
         at: None,
+        rolls: Default::default(),
     };
     let d = gen_.draft(&req).unwrap();
     assert_eq!(d.get("status").unwrap(), &vec!["elder".to_string()]);
@@ -210,6 +212,7 @@ fn rejects_starts_it_cant_use() {
         name: None,
         folder: None,
         at: None,
+        rolls: Default::default(),
     };
     assert!(gen_.draft(&req).is_err());
     // A bare trait works with no preset, and only fills what has a rule.
@@ -220,6 +223,7 @@ fn rejects_starts_it_cant_use() {
         name: Some("Ada".into()),
         folder: None,
         at: None,
+        rolls: Default::default(),
     };
     let d = gen_.draft(&req).unwrap();
     assert_eq!(d.get("importance").unwrap(), &vec!["minor".to_string()]);
@@ -311,4 +315,169 @@ fn a_village_pipeline_pins_rerolls_and_fixes() {
     assert!(!kept.conflicts.iter().any(|x| x.rule == "name-echo"));
     let rerolled = go(&reg.fix(&pinned, "name-echo:village.0/folk.0", "reroll").unwrap());
     assert_ne!(rerolled.drafts[1].draft.name, "Odo Vale");
+}
+
+#[test]
+fn a_field_can_be_chosen_or_rerolled_and_the_rest_stays() {
+    let root = vault("choose");
+    let w = |rel: &str, text: &str| {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    w(
+        ".lorewright/lists/moods.toml",
+        "values = [\"glad\", \"grim\", \"sly\", \"calm\", \"never\"]\n[weights]\ngrim = 3\nnever = 0\n",
+    );
+    w(
+        ".lorewright/lists/moods-old.toml",
+        "values = [\"weary\", \"like {its.controlled_by}\"]\n",
+    );
+    w(
+        ".lorewright/generators/smith.toml",
+        r#"makes = ["character"]
+[from.settlement]
+location = "it"
+[fields]
+mood = { list = "moods+moods-{band}" }
+band = { on = "{age}", cases = { ">=60" = "old", _ = "young" } }
+age = { range = [16, 80] }
+height = { range = [150, 160] }
+trade = { table = { smith = 3, miller = 1 } }
+ally = { query = "character" }
+people = { query = "character", field = "race" }
+marks = { pick = ["a scar", "a limp", "a ring"], n = [1, 2] }
+luck = { table = ["good", "bad"], chance = 0.0, else = { value = "none" } }
+debt = { list = "moods", chance = 0.0 }
+home = { copy = "its.province" }
+name = { names = "lowland" }
+"#,
+    );
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    let run = |r: &pipeline::Request| {
+        g.run(&mut Ops::new(&v, Some(&s), "t"), r)
+            .unwrap()
+            .drafts
+            .remove(0)
+            .draft
+    };
+    let ask = |r: &pipeline::Request, field: &str| {
+        g.choices(&mut Ops::new(&v, Some(&s), "t"), r, "smith.0", field)
+            .unwrap()
+    };
+    let values = |c: &Choices| c.choices.iter().map(|c| c.value.clone()).collect::<Vec<_>>();
+    let start = |seed: u64| pipeline::Request {
+        run: "smith".into(),
+        from: Some("Millford".into()),
+        seed,
+        ..Default::default()
+    };
+    let req = pipeline::pin(&start(4), "smith.0", "age", vec!["70".into()]);
+    let first = run(&req);
+    assert_eq!(first.blank, ["debt"]);
+    for not_rolled in ["location", "nothing"] {
+        let e = g.reroll_field(&v, Some(&s), &req, "smith.0", not_rolled);
+        assert!(e.unwrap_err().contains("no picker fills"));
+    }
+
+    // Joined lists with their weights, placeholders filled, and nothing that is never rolled.
+    let moods = ask(&req, "mood");
+    assert_eq!(
+        values(&moods),
+        ["glad", "grim", "sly", "calm", "weary", "like [[Empire]]"]
+    );
+    assert_eq!(moods.choices[1].weight, 3.0);
+    assert!(!moods.several && !moods.links);
+    assert_eq!(values(&ask(&req, "trade")), ["miller", "smith"]);
+    assert_eq!(values(&ask(&req, "band")), ["old"], "the case that fits decides");
+    assert_eq!(ask(&req, "age").range, Some([16, 80]));
+    assert_eq!(ask(&req, "height").choices.len(), 11);
+    assert_eq!(values(&ask(&req, "ally")), ["[[Odo Vane]]"]);
+    assert_eq!(values(&ask(&req, "people")), ["[[Dwarf]]"]);
+    assert!(ask(&req, "marks").several);
+    assert_eq!(values(&ask(&req, "luck")), ["good", "bad", "none"]);
+    assert_eq!(
+        values(&ask(&req, "debt")),
+        ["glad", "grim", "sly", "calm"],
+        "one that came out empty"
+    );
+    assert_eq!(values(&ask(&req, "home")), ["[[Greyvale]]"]);
+    assert!(ask(&req, "name").choices.is_empty());
+    // With no picker its type says: the notes it links to, or its values.
+    let race = ask(&req, "race");
+    assert_eq!(values(&race), ["[[Dwarf]]", "[[Human]]"]);
+    assert_eq!(race.typed("Human; [[Elf]]"), ["[[Human]]", "[[Elf]]"]);
+    assert!(
+        g.choices(&mut Ops::new(&v, Some(&s), "t"), &req, "smith.9", "mood")
+            .is_err()
+    );
+
+    // Whatever is rolled is among the choices.
+    for seed in 0..12 {
+        let r = start(seed);
+        let d = run(&r);
+        for f in [
+            "mood", "band", "height", "trade", "ally", "people", "marks", "luck", "home",
+        ] {
+            let all = values(&ask(&r, f));
+            for got in d.get(f).unwrap_or_else(|| panic!("{f} is empty")) {
+                assert!(all.contains(got), "{f}: {got} is not in {all:?}");
+            }
+        }
+    }
+
+    // Everything but the field itself, and what is picked by it, stays as it was.
+    let but = |d: &Draft, gone: &[&str]| {
+        let mut d = d.clone();
+        d.fields.retain(|(k, _)| !gone.contains(&k.as_str()));
+        d
+    };
+    for field in ["mood", "height", "marks", "luck", "ally"] {
+        let chosen = run(&pipeline::pin(&req, "smith.0", field, vec!["x".into()]));
+        assert_eq!(chosen.get(field).unwrap(), &["x"]);
+        assert_eq!(but(&chosen, &[field]), but(&first, &[field]), "choosing {field}");
+        let order = |d: &Draft| d.fields.iter().map(|(f, _)| f.clone()).collect::<Vec<_>>();
+        assert_eq!(order(&chosen), order(&first), "it keeps its place");
+        let next = g.reroll_field(&v, Some(&s), &req, "smith.0", field).unwrap();
+        assert_eq!(
+            but(&run(&next), &[field]),
+            but(&first, &[field]),
+            "rerolling {field}"
+        );
+    }
+    let mood = |r: &pipeline::Request| run(r).get("mood").unwrap()[0].clone();
+    let next = g.reroll_field(&v, Some(&s), &req, "smith.0", "mood").unwrap();
+    assert_ne!(mood(&next), mood(&req));
+    let name = g.reroll_field(&v, Some(&s), &req, "smith.0", "name").unwrap();
+    assert_ne!(run(&name).name, first.name);
+    assert_eq!(but(&run(&name), &[]).fields, first.fields);
+
+    // Letting it go gives back what the draft had; a reroll of the draft forgets a field's own reroll.
+    let pinned = pipeline::pin(&next, "smith.0", "mood", vec!["sly".into()]);
+    assert_eq!(pipeline::unpin(&pinned, "smith.0", "mood"), req);
+    let whole = pipeline::reroll(&next, "smith.0");
+    assert!(whole.rolls.is_empty() && whole.pins.contains_key("smith.0"));
+    // A request saved before fields had seeds of their own still reads, and one without any looks the same.
+    let json = serde_json::to_string(&req).unwrap();
+    assert!(!json.contains("rolls"));
+    assert_eq!(serde_json::from_str::<pipeline::Request>(&json).unwrap(), req);
+
+    // A list on its own.
+    let moods = g.list("Moods").unwrap();
+    assert_eq!(moods.choices().len(), 5);
+    let mut rolled = moods.roll(&mut Rng::new(2), 9);
+    rolled.sort();
+    assert_eq!(rolled, ["calm", "glad", "grim", "sly"]);
+    assert_eq!(
+        g.list("qualities").unwrap().roll(&mut Rng::new(2), 9).len(),
+        2,
+        "one of each axis"
+    );
+    assert!(
+        g.list("tunes")
+            .unwrap_err()
+            .contains("moods, moods-old, qualities")
+    );
 }

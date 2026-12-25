@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use toml::Value as T;
 
 use crate::rules::Registry;
-use crate::{Draft, Gens, Rng, World};
+use crate::{Choices, Draft, Gens, Rng, World};
 use lorewright_core::ops::Fields;
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -106,6 +106,9 @@ pub struct Request {
     /// key -> its own seed (a reroll).
     #[serde(default)]
     pub seeds: BTreeMap<String, u64>,
+    /// key -> field -> its own seed (a reroll of that field alone).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rolls: BTreeMap<String, BTreeMap<String, u64>>,
     /// Conflict ids accepted as they are.
     #[serde(default)]
     pub keep: Vec<String>,
@@ -210,6 +213,39 @@ pub fn stages_of(gens: &Gens, run: &str) -> Vec<Stage> {
 
 /// Run a request: draft every stage, staging each draft so the next stages can start from it.
 pub fn run(reg: &Registry, world: &mut dyn Stager, req: &Request) -> Result<Outcome, String> {
+    run_asking(reg, world, req, &mut |_, _, _, _| Ok(()))
+}
+
+/// What `field` of the draft `key` could be instead, with the drafts before it in place.
+pub fn choices(
+    reg: &Registry,
+    world: &mut dyn Stager,
+    req: &Request,
+    key: &str,
+    field: &str,
+) -> Result<Choices, String> {
+    let mut found = None;
+    let mut keys = Vec::new();
+    run_asking(reg, world, req, &mut |at, world, ask, draft| {
+        keys.push(at.to_string());
+        if at == key {
+            let from = reg.generator(ask.generator);
+            found = Some(from.choices(world, ask, draft, field)?);
+        }
+        Ok(())
+    })?;
+    found.ok_or_else(|| format!("no draft called '{key}' (there is {})", keys.join(", ")))
+}
+
+/// Told of each draft before it is staged: its key, the world so far, what was asked and what was made.
+type Told<'t> = dyn FnMut(&str, &dyn World, &crate::Request, &Draft) -> Result<(), String> + 't;
+
+fn run_asking(
+    reg: &Registry,
+    world: &mut dyn Stager,
+    req: &Request,
+    told: &mut Told,
+) -> Result<Outcome, String> {
     let stages = stages_of(&reg.gens, &req.run);
     let mut made: Vec<Made> = Vec::new();
     for st in &stages {
@@ -275,11 +311,13 @@ pub fn run(reg: &Registry, world: &mut dyn Stager, req: &Request) -> Result<Outc
                     } else {
                         None
                     },
+                    rolls: req.rolls.get(&key).cloned().unwrap_or_default(),
                 };
                 let d = reg
                     .generator(&st.generator)
                     .generate(&*world, &ask, Rng::new(seed_for(req, &key)))
                     .map_err(|e| format!("{key}: {e}"))?;
+                told(&key, &*world, &ask, &d).map_err(|e| format!("{key}: {e}"))?;
                 let staged_as = if d.name.trim().is_empty() {
                     stand_in(&d, &key)
                 } else {
@@ -361,11 +399,12 @@ fn tie(
     Ok(())
 }
 
-/// Reroll one draft: a new seed, and its hand-given name dropped.
+/// Reroll one draft: a new seed, and its hand-given name dropped. Other fields given by hand stay.
 pub fn reroll(req: &Request, key: &str) -> Request {
     let mut r = req.clone();
     let next = mix(seed_for(req, key), "reroll");
     r.seeds.insert(key.to_string(), next);
+    r.rolls.remove(key);
     if let Some(p) = r.pins.get_mut(key) {
         p.remove("name");
         if p.is_empty() {
@@ -382,5 +421,33 @@ pub fn pin(req: &Request, key: &str, field: &str, values: Vec<String>) -> Reques
         .entry(key.to_string())
         .or_default()
         .insert(field.to_string(), values);
+    r
+}
+
+/// Take back a field given by hand, or rerolled alone: its picker decides again.
+pub fn unpin(req: &Request, key: &str, field: &str) -> Request {
+    let mut r = req.clone();
+    if let Some(p) = r.pins.get_mut(key) {
+        p.remove(field);
+        if p.is_empty() {
+            r.pins.remove(key);
+        }
+    }
+    if let Some(p) = r.rolls.get_mut(key) {
+        p.remove(field);
+        if p.is_empty() {
+            r.rolls.remove(key);
+        }
+    }
+    r
+}
+
+/// Reroll one field of a draft, leaving the rest: a seed of its own, and its hand-given value dropped.
+pub fn reroll_field(req: &Request, key: &str, field: &str) -> Request {
+    let last = req.rolls.get(key).and_then(|f| f.get(field)).copied();
+    let last = last.unwrap_or_else(|| mix(seed_for(req, key), field));
+    let mut r = unpin(req, key, field);
+    let next = mix(last, "reroll");
+    (r.rolls.entry(key.to_string()).or_default()).insert(field.to_string(), next);
     r
 }

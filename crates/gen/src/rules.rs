@@ -6,17 +6,39 @@
 use std::collections::BTreeMap;
 
 use crate::pipeline::{Conflict, Made, Request, reroll};
-use crate::{Draft, Gens, Rng, World, echoes};
+use crate::{Choices, Draft, Gens, Rng, World, echoes};
 
 /// Makes one draft. `req.generator` names what to make; `rng` is already seeded for this draft.
 pub trait Generator {
     fn generate(&self, world: &dyn World, req: &crate::Request, rng: Rng) -> Result<Draft, String>;
+
+    /// What `field` of a draft it made could be instead. One written in code that doesn't say leaves
+    /// the user to type a value.
+    fn choices(
+        &self,
+        _world: &dyn World,
+        _req: &crate::Request,
+        _made: &Draft,
+        field: &str,
+    ) -> Result<Choices, String> {
+        Ok(Choices::none(field))
+    }
 }
 
 /// The vault's own generator files: presets, lists and name grammars.
 impl Generator for Gens {
     fn generate(&self, world: &dyn World, req: &crate::Request, rng: Rng) -> Result<Draft, String> {
         crate::Generator::new(self, world, rng).draft(req)
+    }
+
+    fn choices(
+        &self,
+        world: &dyn World,
+        req: &crate::Request,
+        made: &Draft,
+        field: &str,
+    ) -> Result<Choices, String> {
+        crate::Generator::new(self, world, Rng::new(0)).choices(req, made, field)
     }
 }
 

@@ -26,6 +26,8 @@ pub const WATER: f64 = 0.015;
 pub const MOUNTAINS: f64 = 0.02;
 pub const FOOTHILLS: f64 = 0.045;
 pub const NEIGHBOURS: f64 = 0.06;
+/// A click this near a mark on the map is a click on it.
+pub const MARK: f64 = 0.01;
 
 #[derive(Debug, Default, Clone)]
 pub struct Here {
@@ -112,6 +114,28 @@ pub fn water_around(img: &image::RgbImage, at: Pt) -> (bool, bool) {
         }
     }
     (on, wet >= 3)
+}
+
+/// The notes a run made at `at` could start from: the place marked there, and the smallest area that holds
+/// it.
+pub fn placed_at(world: &dyn World, at: Pt) -> Vec<String> {
+    let Some(map) = world.world_map() else {
+        return Vec::new();
+    };
+    let has_note = |name: &String| world.resolve(name).is_ok();
+    let all = features(&map);
+    let marked = (all.iter())
+        .filter(|(name, f)| matches!(f, Feature::Point { .. }) && distance(f, at) <= MARK && has_note(name))
+        .min_by(|a, b| distance(a.1, at).total_cmp(&distance(b.1, at)));
+    let size = |f: &Feature| {
+        let (x0, y0, x1, y1) = f.bbox();
+        (x1 - x0) * (y1 - y0)
+    };
+    let holds = (all.iter())
+        .filter(|(name, f)| matches!(f, Feature::Area { .. }) && f.contains(at) && has_note(name))
+        .min_by(|a, b| size(a.1).total_cmp(&size(b.1)));
+    let found = marked.into_iter().chain(holds);
+    found.map(|(name, _)| name.clone()).collect()
 }
 
 /// The facts about `at`, read from the map and the notes its places point to.
