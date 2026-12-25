@@ -27,7 +27,7 @@ Each field in `[fields]` has one picker:
 
 | Picker | What it gives |
 |---|---|
-| `table = { a = 3, b = 1 }` | one value, weighted |
+| `table = { a = 3, b = 1 }` | one value, weighted. `not = ["{_have}"]` leaves out what another field holds |
 | `pick = [...]` | one value; `exclude = "{field}"` leaves out what another field holds |
 | `list = "name"`, `n = 2` | values from `.lorewright/lists/name.toml`. `list = "customs+customs-{culture}"` joins lists; a list whose name holds a placeholder that has no value is skipped |
 | `copy = "its.province"` | from the starting note (`its`), the map point (`here.region`), or a note this draft links to (`spouse.surname`). `one = true` takes one of many |
@@ -44,10 +44,18 @@ Switch cases match exactly, with `a|b` for either, `*` globs, number tests (`>60
 Any picker also takes:
 
 - `chance = 0.3`: only sometimes;
+- `not = ["{spouse}", "[[Millford]]"]` (on `table`, `pick`, `list` and `query`): options never to give, as
+  fields that hold them or as names. With `_have = { query = 'shop && location == "{location}"', field =
+  "kind", n = 20 }`, `not = ["{_have}"]` keeps a town from getting the same kind of shop twice;
 - `else = { ... }`: a picker to use when this one gives nothing (no case matched, or chance failed);
 - `gap = "no surnames for {culture}"`: recorded when this picker comes up empty. Gaps are shown beside
   the draft ("Missing information") and by `gen ... --each`: they are the lore's to-do list. A gap that
   names something itself still missing is left out: the earlier gap already says so.
+
+An entry can hold numbers for the dice: `"nails, {8-12} copper"` picks one from 8 to 12 when the entry is
+picked. With a star, `{8-12*}`, the number is multiplied by the picker's `times`, a number or a field:
+`stock = { list = "stock-{kind}", n = [4, 7], times = "{_rate}" }` makes everything in a dear shop dear. Lists
+show such a number as its range.
 
 Placeholders: `{field}`, `{field:first}` / `{field:last}` (a word of it), `{it}` (the starting note),
 `{its.path}`, `{here.key}`, `{field.sub}` (a field of the note a link points to, even one still in the
@@ -107,8 +115,8 @@ from that note instead ("Placed here: Start from ...").
 
 ## Pipelines
 
-The example world has a small, complete set to start from: a village, its people, their names and the
-pipeline that chains them (`crates/starter/example/.lorewright`).
+The example world has two small, complete sets to start from: a village and its people, and a shop with its
+keeper, priced stock and best pieces (their names and the pipelines that chain them are there too: `crates/starter/example/.lorewright`).
 
 ```toml
 description = "A village, its headperson and a few villagers"

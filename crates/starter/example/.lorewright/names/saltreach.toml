@@ -1,10 +1,27 @@
-# How the Saltreach names its people and places.
+# How the Saltreach names its people, places, shops and what is sold in them.
+given = ["thing"]
 [parts]
 given = ["Alder", "Bram", "Cass", "Dunstan", "Elsie", "Fenn", "Greta", "Hesper", "Ivo", "Jory", "Kit", "Lark", "Maud", "Nell", "Osric", "Petra", "Rafe", "Sable", "Tilda", "Wat"]
 family = ["Carter", "Dyker", "Eeler", "Fowler", "Heron", "Mercer", "Oakes", "Panner", "Reed", "Rusk", "Teal", "Withy"]
 start = ["Eel", "Gull", "Heron", "Marsh", "Mud", "Reed", "Salt", "Sluice", "Tern", "Willow"]
 end = ["by", "ford", "gate", "ham", "holm", "mere", "pans", "stead", "wick"]
+adjective = ["Bright", "Crooked", "Drowned", "Last", "Patient", "Salted", "Second", "Quiet"]
+sign = ["Anchor", "Bell", "Eel", "Heron", "Lantern", "Oar"]
 
 [patterns]
 person = ["{given} {family}"]
 place = ["{start}{end}"]
+shop = ["The {adjective} {sign}", "{family}'s"]
+piece = ["The {adjective} {thing}"]
+
+# What a piece is called after, going by its kind.
+[lookup.thing]
+"eel spear" = ["Spear"]
+"gate key" = ["Key"]
+"boat knife" = ["Knife"]
+"storm lantern" = ["Lantern"]
+"ship's candle" = ["Candle"]
+"coil of rope" = ["Coil"]
+"sea chest" = ["Chest"]
+"tide-clock" = ["Clock"]
+"drinking cup" = ["Cup"]

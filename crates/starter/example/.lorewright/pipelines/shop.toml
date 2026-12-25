@@ -1,0 +1,19 @@
+# A shop, whoever keeps it and one or two pieces worth asking about.
+description = "A shop, its keeper and its best pieces"
+
+[[stage]]
+id = "shop"
+generator = "shop"
+
+[[stage]]
+id = "keeper"
+generator = "shopkeeper"
+from = "shop"
+link_back = "keeper"
+
+[[stage]]
+id = "pieces"
+generator = "piece"
+from = "shop"
+n = [1, 2]
+optional = true

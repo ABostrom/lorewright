@@ -252,7 +252,7 @@ pub fn stand_in(d: &Draft, key: &str) -> String {
     format!("Unnamed {t} {}", key.replace('/', " "))
 }
 
-fn mix(seed: u64, key: &str) -> u64 {
+pub(crate) fn mix(seed: u64, key: &str) -> u64 {
     // FNV-1a over the key, folded into the seed and stirred once.
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in key.bytes() {
