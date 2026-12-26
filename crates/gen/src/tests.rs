@@ -1318,11 +1318,11 @@ fn a_stage_can_add_to_what_was_made() {
 fn a_stage_can_fill_what_a_note_leaves_blank() {
     let root = peopled("blanks");
     let w = |rel: &str, text: &str| std::fs::write(root.join(rel), text).unwrap();
-    // Una has no mood; Odo is grim, and stays so.
+    // Una has no mood; Odo is grim, and stays so. A switch reads the two together, blank or not.
     w(
         ".lorewright/generators/mood.toml",
         "makes = [\"character\"]\ncontext = false\n[from.character]\n[fields]\nmood = \"{role}\"\n\
-         role = { on = \"{it}\", cases = { Una = \"weaver\" }, else = \"stranger\" }\nage = \"99\"\n",
+         role = { on = \"{its.mood}/{it}\", cases = { \"/Una\" = \"weaver\" }, else = \"stranger\" }\nage = \"99\"\n",
     );
     let stages = |fill: &str| {
         let text = format!(

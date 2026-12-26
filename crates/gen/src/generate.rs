@@ -445,7 +445,12 @@ impl<'g, 'w> Generator<'g, 'w> {
     /// Every value `{field}` / `{its.path}` stands for (a list field gives all its items, bare).
     pub(crate) fn values_of(&self, on: &str, d: &Draft, src: Option<&Note>) -> Vec<String> {
         let key = on.trim().trim_start_matches('{').trim_end_matches('}').trim();
-        let raw: Vec<String> = if key.starts_with("here.") && !key.contains('{') {
+        // More than one placeholder, or text beside it: filled in as a whole (`{its.kind}/{size}`).
+        let joined = on.contains('{')
+            && !(on.trim().starts_with('{') && on.trim().ends_with('}') && on.matches('{').count() == 1);
+        let raw: Vec<String> = if joined {
+            vec![self.fill_with(on, d, src, true)]
+        } else if key.starts_with("here.") && !key.contains('{') {
             self.here.as_ref().map(|h| h.get(key)).unwrap_or_default()
         } else if let Some(path) = key.strip_prefix("its.") {
             src.map(|s| self.follow(s, path)).unwrap_or_default()
@@ -454,10 +459,6 @@ impl<'g, 'w> Generator<'g, 'w> {
         } else if !key.contains('{') && key.contains('.') {
             let (first, rest) = key.split_once('.').unwrap();
             self.through_draft(d, first, rest)
-        } else if on.contains('{')
-            && !(on.trim().starts_with('{') && on.trim().ends_with('}') && on.matches('{').count() == 1)
-        {
-            vec![self.fill_with(on, d, src, true)]
         } else {
             d.get(key).cloned().unwrap_or_default()
         };
