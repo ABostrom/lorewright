@@ -137,9 +137,10 @@ pub fn number_matches(test: &str, value: &str) -> bool {
     })
 }
 
-/// Whole-number sums: `"52 - 16"`, `"3 + 4 - 1"`, with `min(a, b)` / `max(a, b)` terms whose
+/// Whole-number sums: `"52 - 16"`, `"3 + 4 * 2"`, with `min(a, b)` / `max(a, b)` terms whose
 /// blank arguments are skipped (`"min(40, ) - 16"` is 24: a missing spouse's age doesn't count).
-/// Anything else is `None`.
+/// Times and divide go before plus and minus, and a division drops what is left over. Anything else is
+/// `None`.
 pub fn eval_int(s: &str) -> Option<i64> {
     let mut s = s.replace(' ', "");
     let call = Regex::new(r"(min|max)\(([^()]*)\)").unwrap();
@@ -157,37 +158,31 @@ pub fn eval_int(s: &str) -> Option<i64> {
         let whole = c.get(0)?.range();
         s.replace_range(whole, &v.to_string());
     }
-    if s.is_empty() {
-        return None;
-    }
-    let mut total = 0i64;
-    let mut sign = 1i64;
-    let mut num = String::new();
-    let mut first = true;
-    for ch in s.chars() {
-        match ch {
-            '0'..='9' => num.push(ch),
-            '+' | '-' => {
-                if num.is_empty() {
-                    if first && ch == '-' {
-                        sign = -sign;
-                        first = false;
-                        continue;
-                    }
-                    return None;
-                }
-                total += sign * num.parse::<i64>().ok()?;
-                num.clear();
-                sign = if ch == '-' { -1 } else { 1 };
+    // A number (with the sign it may start with, or have after `*`), then a sign and a number at a time.
+    let step = Regex::new(r"^([-+*/]?)(-?\d+)").unwrap();
+    let (mut total, mut term) = (0i64, None::<i64>);
+    let mut rest = s.as_str();
+    while !rest.is_empty() {
+        let c = step.captures(rest)?;
+        let n: i64 = c[2].parse().ok()?;
+        term = Some(match (&c[1], term) {
+            ("", None) => n,
+            ("-", None) => n.checked_neg()?,
+            ("+", Some(t)) => {
+                total = total.checked_add(t)?;
+                n
             }
+            ("-", Some(t)) => {
+                total = total.checked_add(t)?;
+                n.checked_neg()?
+            }
+            ("*", Some(t)) => t.checked_mul(n)?,
+            ("/", Some(t)) => t.checked_div(n)?,
             _ => return None,
-        }
-        first = false;
+        });
+        rest = &rest[c[0].len()..];
     }
-    if num.is_empty() {
-        return None;
-    }
-    Some(total + sign * num.parse::<i64>().ok()?)
+    total.checked_add(term?)
 }
 
 pub(crate) fn num(v: &T) -> Option<f64> {
@@ -297,5 +292,12 @@ mod tests {
         assert_eq!(eval_int("max(2, min(9, 5))"), Some(5));
         assert_eq!(eval_int("min()"), None);
         assert_eq!(eval_int("-5 + 2"), Some(-3));
+        assert_eq!(eval_int("3-4"), Some(-1));
+        assert_eq!(eval_int("5 - -2"), Some(7));
+        assert_eq!(eval_int("100 + 750 * 4 / 7 - 1"), Some(527));
+        assert_eq!(eval_int("min(8, 900 / 200) * 2"), Some(8));
+        for not in ["", "3 +", "* 3", "4 / 0", "9999999999999 * 9999999999999", "two"] {
+            assert_eq!(eval_int(not), None, "{not}");
+        }
     }
 }

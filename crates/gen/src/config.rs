@@ -65,9 +65,29 @@ pub struct List {
     /// Named groups of notes or values, for the `group` picker (`Lowland = ["Fernbrook Empire"]`).
     #[serde(default)]
     pub groups: BTreeMap<String, Vec<String>>,
+    /// What each value costs, by value or by a group it is in: what `costs` and `cost` go by.
+    #[serde(default)]
+    pub costs: BTreeMap<String, i64>,
 }
 
 impl List {
+    /// Whether `value` is in one of the groups in `any` (`"forest|swamp"`).
+    pub(crate) fn within(&self, value: &str, any: &str) -> bool {
+        let named = |g: &str| any.split('|').any(|a| a.trim().eq_ignore_ascii_case(g));
+        let mut groups = self.groups.iter().filter(|(g, _)| named(g));
+        groups.any(|(_, members)| members.iter().any(|m| m == value))
+    }
+
+    /// What `value` costs: its own entry in `[costs]`, or that of the first group it is in that has one.
+    pub fn cost(&self, value: &str) -> Option<i64> {
+        self.costs.get(value).copied().or_else(|| {
+            let mut priced = (self.costs.iter()).filter_map(|(g, c)| Some((self.groups.get(g)?, c)));
+            priced
+                .find(|(members, _)| members.iter().any(|m| m == value))
+                .map(|(_, c)| *c)
+        })
+    }
+
     /// The group `value` names or belongs to, if any.
     pub fn group_of(&self, value: &str) -> Option<String> {
         let v = links(value)
@@ -354,10 +374,13 @@ impl Gens {
                     }
                 }
             }
-            if let Some(l) = v.get("group").and_then(T::as_str)
-                && !self.lists.contains_key(&l.to_lowercase())
+            for l in ["group", "cost"]
+                .iter()
+                .filter_map(|p| v.get(p).and_then(T::as_str))
             {
-                out.push(format!("{k}: no list called '{l}'"));
+                if !self.lists.contains_key(&l.to_lowercase()) {
+                    out.push(format!("{k}: no list called '{l}'"));
+                }
             }
             if let Some(q) = v.get("query").and_then(T::as_str)
                 && let Err(e) = query::parse(&strip_vars(q))

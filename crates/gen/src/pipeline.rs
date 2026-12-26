@@ -226,13 +226,18 @@ pub trait Stager: World {
     }
 }
 
-/// Whether the note called `name` passes a stage's `when`.
-fn passes(world: &dyn World, name: &str, w: &When) -> bool {
+/// Whether the note called `name` passes a stage's `when`. A draft's own working (`_field`) is never in
+/// its note, so that is read from the draft.
+fn passes(world: &dyn World, made: &[Made], name: &str, w: &When) -> bool {
     let Ok(rel) = world.resolve(name) else {
         return false;
     };
     let Ok(n) = world.note(&rel) else { return false };
-    let vals: Vec<String> = lorewright_core::query::values(&n, &w.field)
+    let working = (made.iter().find(|m| m.staged_as == name))
+        .filter(|_| w.field.starts_with('_'))
+        .and_then(|m| m.draft.get(&w.field).cloned());
+    let vals: Vec<String> = working
+        .unwrap_or_else(|| lorewright_core::query::values(&n, &w.field))
         .iter()
         .map(|v| {
             let v = lorewright_core::note::scalar(v).to_string();
@@ -396,7 +401,7 @@ fn run_asking(
                 continue;
             }
             if let (Some(w), Some(p)) = (&st.when, parent)
-                && !passes(&*world, p, w)
+                && !passes(&*world, &made, p, w)
             {
                 continue;
             }
@@ -546,14 +551,14 @@ fn add(
 ) -> Result<Vec<Conflict>, String> {
     let own = req.options.get(&st.id);
     let mut noticed = Vec::new();
-    for m in made.iter_mut().filter(|m| m.stage == to && !m.existing) {
-        if st
-            .when
-            .as_ref()
-            .is_some_and(|w| !passes(&*world, &m.staged_as, w))
-        {
-            continue;
-        }
+    let barred: Vec<bool> = (made.iter())
+        .map(|m| match &st.when {
+            Some(w) if m.stage == to => !passes(&*world, made, &m.staged_as, w),
+            _ => false,
+        })
+        .collect();
+    let named = made.iter_mut().zip(barred);
+    for (m, _) in named.filter(|(m, barred)| m.stage == to && !m.existing && !barred) {
         let seed = mix(seed_for(req, &m.key), &st.id);
         let odds = own.and_then(|o| o.chance).or(st.chance);
         if odds.is_some_and(|c| Rng::new(mix(seed, "chance")).unit() >= c) {
