@@ -218,13 +218,17 @@ impl Generator<'_, '_> {
             let list = self.gens.lists.get(&l.to_lowercase());
             let list = list.ok_or_else(|| format!("no list called '{l}'"))?;
             out.offer(list.groups.keys().map(|g| (g.clone(), 1.0)));
+        } else if text("cost").is_some() {
+            if let crate::generate::Picked::Values(v) = self.pick_one(p, d, src, &field)? {
+                out.offer(v.into_iter().map(|v| (v, 1.0)));
+            }
         } else if let Some(t) = p.get("pick") {
             out.several |= several;
             let all = self.allowed(p, weights_of(t), d, src);
             out.offer(self.filled(all, times, d, src, &field));
         } else if let Some(l) = text("list") {
             out.several |= several;
-            let (all, _) = self.listed(l, d, src, &field)?;
+            let (all, _) = self.listed(p, l, d, src, &field)?;
             let all = self.allowed(p, all, d, src);
             out.offer(self.filled(all, times, d, src, &field));
         }

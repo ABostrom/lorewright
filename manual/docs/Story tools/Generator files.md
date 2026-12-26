@@ -37,9 +37,10 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 | `copy = "its.province"` | from the starting note (`its`), the map point (`here.region`) or a linked draft (`spouse.surname`) |
 | `query = '...'`, `field = "race"` | from notes a query finds |
 | `group = "cultures"`, `of = [...]` | the first value that is, or belongs to, one of a list's groups |
+| `cost = "goods"`, `of = "{ware}"` | what a list's `[costs]` say that value costs |
 | `names = "marsh"` | a name from a grammar; `kind = "family\|person"` tries kinds in turn |
 | `value = "..."` | exactly this, placeholders filled |
-| `range = [16, "{its.age} - 18"]` | a whole number; bounds may be sums, `min(a, b)`, `max(a, b)` |
+| `range = [16, "{its.age} - 18"]` | a whole number; bounds may be sums (`+ - * /`), `min(a, b)`, `max(a, b)` |
 | `on = "{field}", cases = {...}` | a switch: exact matches, `a\|b`, `*` globs, number tests (`>60`, `20-30`), `_` for the rest |
 
 Any picker also takes `chance = 0.3`, `else = { ... }` and `gap = "no surnames for {culture}"`. On `table`,
@@ -47,6 +48,9 @@ Any picker also takes `chance = 0.3`, `else = { ... }` and `gap = "no surnames f
 
 An entry can hold numbers for the dice: `"nails, {8-12} copper"`. With a star, `{8-12*}`, the number is
 multiplied by the picker's `times = "{_rate}"`, which is how a dear shop charges more for everything.
+
+A list can sort and price its entries in `[groups]` and `[costs]`. Then `within = ["{sort}", "cheap|riding"]` on a
+`list` picker keeps the entries in those groups, and `costs = [5, "{_purse} / 2"]` those at a price between the two.
 
 Placeholders: `{field}`, `{field:first}`, `{it}`, `{its.path}`, `{here.key}`, `{field.sub}`. A field
 starting with `_` steers other picks and is never written.

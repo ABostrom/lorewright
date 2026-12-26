@@ -568,6 +568,84 @@ keeper = { query = "character", not = "[[Odo Vane]]" }
 }
 
 #[test]
+fn entries_by_group_and_price() {
+    let root = vault("costs");
+    let w = |rel: &str, text: &str| std::fs::write(root.join(rel), text).unwrap();
+    w(
+        ".types/shop.toml",
+        "name = \"shop\"\n[fields]\nbest = { type = \"text\" }\nstock = { type = \"list<text>\" }\n",
+    );
+    w(
+        ".lorewright/lists/goods.toml",
+        r#"values = ["lamp", "rope", "saddle", "bridle", "cart"]
+[groups]
+dear = ["saddle", "cart"]
+cheap = ["rope", "lamp", "bridle"]
+riding = ["saddle", "bridle"]
+[costs]
+dear = 50
+cheap = 4
+cart = 90
+"#,
+    );
+    w(
+        ".lorewright/generators/shop.toml",
+        r#"makes = ["shop"]
+context = false
+name = { value = "The New Shop" }
+[fields]
+_purse = "70"
+best = { list = "goods", within = ["{nothing}", "riding|carting"], costs = ["{_purse} / 2", "{_purse}"] }
+_paid = { cost = "goods", of = "{best}" }
+_spare = { list = "goods", within = "cheap", costs = [1, "{_purse} - {_paid}"], not = "bridle" }
+_each = { cost = "goods", of = "{_spare}" }
+_left = { range = ["{_purse} - {_paid}", "{_purse} - {_paid}"] }
+_n = { range = ["{_left} / {_each}", "{_left} / {_each}"] }
+_none = { list = "goods", costs = ["{nothing}", 50] }
+stock = { value = ["{_n} {_spare}", "{_none}"] }
+"#,
+    );
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Gens::load(&root).unwrap();
+    assert_eq!(g.check("shop", Some(&s)), Vec::<String>::new());
+    let ops = Ops::new(&v, Some(&s), "t");
+    for seed in 0..20 {
+        let req = Request {
+            generator: "shop",
+            from: None,
+            set: vec![],
+            name: None,
+            folder: None,
+            at: None,
+            rolls: Default::default(),
+            limits: Default::default(),
+            surnames: Default::default(),
+            adds: false,
+        };
+        let mut gen_ = Generator::new(&g, &ops, Rng::new(seed));
+        let d = gen_.draft(&req).unwrap();
+        assert_eq!(
+            d.get("best").unwrap(),
+            &["saddle"],
+            "the only riding goods at 35 to 70"
+        );
+        assert_eq!(
+            d.get("_paid").unwrap(),
+            &["50"],
+            "a group's price is its members'"
+        );
+        let stock = &d.get("stock").unwrap()[0];
+        assert!(["5 rope", "5 lamp"].contains(&stock.as_str()), "{stock}");
+        assert!(d.get("_none").is_none(), "a price left blank finds nothing");
+        let offered = gen_.choices(&req, &d, "_spare").unwrap().choices;
+        assert_eq!(offered.len(), 2, "choosing by hand offers the same: {offered:?}");
+    }
+    let goods = &g.lists["goods"];
+    assert_eq!(goods.cost("cart"), Some(90), "its own price comes first");
+}
+
+#[test]
 fn a_draft_never_takes_a_place_unasked() {
     let root = vault("replaces");
     let w = |rel: &str, text: &str| {
@@ -1230,6 +1308,44 @@ fn a_stage_can_add_to_what_was_made() {
     assert!(run(&none).drafts.iter().all(|m| m.draft.get("aim").is_none()));
     let again = g.reroll_field(&v, Some(&s), &req, "folk.1", "against").unwrap();
     assert_ne!(field(&run(&again), 1, "against"), field(&run(&req), 1, "against"));
+}
+
+#[test]
+fn a_stage_can_go_by_a_drafts_own_working() {
+    let root = vault("working");
+    let w = |rel: &str, text: &str| {
+        std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(root.join(rel), text).unwrap();
+    };
+    for (one, rich) in [("lord", "yes"), ("beggar", "no")] {
+        let text = format!(
+            "makes = [\"character\"]\ncontext = false\nname = {{ value = \"The {one}\" }}\n[fields]\n_rich = \"{rich}\"\n"
+        );
+        w(&format!(".lorewright/generators/{one}.toml"), &text);
+        let text = format!(
+            "[[stage]]\nid = \"one\"\ngenerator = \"{one}\"\n[[stage]]\nid = \"servant\"\ngenerator = \"servant\"\n\
+             from = \"one\"\nwhen = {{ field = \"_rich\", is = \"yes\" }}\n"
+        );
+        w(&format!(".lorewright/pipelines/{one}s-house.toml"), &text);
+    }
+    w(
+        ".lorewright/generators/servant.toml",
+        "makes = [\"character\"]\ncontext = false\nname = { value = \"Servant\" }\n",
+    );
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    let made = |run: &str| {
+        let req = pipeline::Request {
+            run: run.into(),
+            ..Default::default()
+        };
+        g.run(&mut Ops::new(&v, Some(&s), "t"), &req)
+            .unwrap()
+            .drafts
+            .len()
+    };
+    assert_eq!((made("lords-house"), made("beggars-house")), (2, 1));
 }
 
 #[test]

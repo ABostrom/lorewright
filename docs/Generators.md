@@ -33,9 +33,10 @@ Each field in `[fields]` has one picker:
 | `copy = "its.province"` | from the starting note (`its`), the map point (`here.region`), or a note this draft links to (`spouse.surname`). `one = true` takes one of many |
 | `query = '...'`, `field = "race"` | from the notes a query finds (never the draft itself; `not = ["{spouse}", "{friends}"]` leaves those out too) |
 | `group = "cultures"`, `of = ["{controlled_by}", "{continent}"]` | the first value that is, or belongs to, one of a list's `[groups]` names that group |
+| `cost = "goods"`, `of = "{ware}"` | what the list's `[costs]` say that value costs |
 | `names = "marsh"` | a name from a grammar; `kind = "family|person"` tries kinds in turn; `parts = { family = "{surname}" }` fixes parts |
 | `value = "..."` | exactly this (placeholders filled) |
-| `range = [16, "{its.age} - 18"]` | a whole number; bounds may be sums of fields and `min(a, b)` / `max(a, b)` (blank arguments skipped), capped by `min`/`max` keys |
+| `range = [16, "{its.age} - 18"]` | a whole number; bounds may be sums of fields (`+ - * /`; a division drops what is left over) and `min(a, b)` / `max(a, b)` (blank arguments skipped), capped by `min`/`max` keys |
 | `on = "{field}", cases = {...}` | a switch: the first case that matches decides, even if it picks nothing |
 
 Switch cases match exactly, with `a|b` for either, `*` globs, number tests (`>60`, `<16`, `20-30`,
@@ -56,6 +57,28 @@ An entry can hold numbers for the dice: `"nails, {8-12} copper"` picks one from 
 picked. With a star, `{8-12*}`, the number is multiplied by the picker's `times`, a number or a field:
 `stock = { list = "stock-{kind}", n = [4, 7], times = "{_rate}" }` makes everything in a dear shop dear. Lists
 show such a number as its range.
+
+**Picking by group and price.** A list can say what groups its entries are in and what they cost, by entry or
+by group:
+
+```toml
+# .lorewright/lists/goods.toml
+values = ["lamp", "rope", "saddle", "cart"]
+[groups]
+cheap = ["lamp", "rope"]
+riding = ["saddle"]
+[costs]
+cheap = 4
+saddle = 35
+cart = 90
+```
+
+- `within = ["{sort}", "cheap|riding"]` on a `list` picker keeps the entries that are in every group named; `a|b`
+  is either. A group whose placeholder is blank is left out.
+- `costs = [5, "{_purse} / 2"]` keeps the entries priced between the two. If either is blank, nothing is found. An
+  entry's own price comes before its group's.
+- `cost` then says what was paid, so a generator can spend a purse a piece at a time:
+  `_left = { range = ["{_purse} - {_paid}", "{_purse} - {_paid}"] }`.
 
 Placeholders: `{field}`, `{field:first}` / `{field:last}` (a word of it), `{it}` (the starting note),
 `{its.path}`, `{here.key}`, `{field.sub}` (a field of the note a link points to, even one still in the
@@ -136,7 +159,7 @@ optional = true           # can be switched off
 ```
 
 A stage can also have `chance = 0.25` (only sometimes, per parent), `when = { field = "profession",
-is = "smith|miller" }` (only for parents whose field matches; `not` for the reverse) and
+is = "smith|miller" }` (only for parents whose field matches; `not` for the reverse; a new parent's own `_field` works too) and
 `link_back = "leadership"` (add each new note to that list on its parent).
 
 ### Adding to what is there

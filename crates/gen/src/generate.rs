@@ -642,19 +642,22 @@ impl<'g, 'w> Generator<'g, 'w> {
                 .lists
                 .get(&l.to_lowercase())
                 .ok_or_else(|| format!("no list called '{l}'"))?;
-            let of: Vec<String> = match p.get("of") {
-                Some(T::Array(a)) => a.iter().filter_map(T::as_str).map(str::to_string).collect(),
-                Some(T::String(s)) => vec![s.clone()],
-                _ => Vec::new(),
-            };
-            for o in of {
-                for v in self.values_of(&o, d, src) {
+            for o in texts(p.get("of")) {
+                for v in self.values_of(o, d, src) {
                     if let Some(g) = list.group_of(&v) {
                         return Ok(Picked::Values(vec![g]));
                     }
                 }
             }
             return Ok(Picked::Blank);
+        }
+        // `cost = "goods", of = "{ware}"`: what the list says that value costs.
+        if let Some(l) = p.get("cost").and_then(T::as_str) {
+            let list =
+                (self.gens.lists.get(&l.to_lowercase())).ok_or_else(|| format!("no list called '{l}'"))?;
+            let mut of = (texts(p.get("of")).into_iter()).flat_map(|o| self.values_of(o, d, src));
+            let cost = of.find_map(|v| list.cost(&v)).map(|c| c.to_string());
+            return Ok(Picked::Values(cost.into_iter().collect()));
         }
         if let Some(t) = p.get("pick") {
             let opts = self.allowed(p, weights_of(t), d, src);
@@ -674,7 +677,7 @@ impl<'g, 'w> Generator<'g, 'w> {
             return Ok(Picked::Values(got.collect()));
         }
         if let Some(l) = p.get("list").and_then(T::as_str) {
-            let (opts, groups) = self.listed(l, d, src, field)?;
+            let (opts, groups) = self.listed(p, l, d, src, field)?;
             let opts = self.allowed(p, opts, d, src);
             let n = count(p.get("n"), &mut self.rng);
             let got = several(&mut self.rng, &opts, n, &groups);
@@ -722,6 +725,22 @@ impl<'g, 'w> Generator<'g, 'w> {
         Ok(Picked::Blank)
     }
 
+    /// `[low, high]`, each a number or a sum of fields. None when either is blank.
+    fn between(&self, two: &T, d: &Draft, src: Option<&Note>) -> Option<(i64, i64)> {
+        let bound = |v: &T| -> Option<i64> {
+            match v {
+                T::Integer(i) => Some(*i),
+                T::Float(f) => Some(*f as i64),
+                T::String(s) => eval_int(&self.fill_with(s, d, src, true)),
+                _ => None,
+            }
+        };
+        match two.as_array()?.as_slice() {
+            [lo, hi] => Some((bound(lo)?, bound(hi)?)),
+            _ => None,
+        }
+    }
+
     /// The lowest and highest number of a `range` picker; None when there are none between.
     pub(crate) fn bounds(
         &self,
@@ -733,15 +752,7 @@ impl<'g, 'w> Generator<'g, 'w> {
         let Some(r) = p.get("range").and_then(T::as_array).filter(|r| r.len() == 2) else {
             return Err(format!("{field}: `range` needs [low, high]"));
         };
-        let bound = |v: &T| -> Option<i64> {
-            match v {
-                T::Integer(i) => Some(*i),
-                T::Float(f) => Some(*f as i64),
-                T::String(s) => eval_int(&self.fill_with(s, d, src, true)),
-                _ => None,
-            }
-        };
-        let (Some(lo), Some(hi)) = (bound(&r[0]), bound(&r[1])) else {
+        let Some((lo, hi)) = self.between(&T::Array(r.clone()), d, src) else {
             return Ok(None);
         };
         let lo = p.get("min").and_then(T::as_integer).map_or(lo, |m| lo.max(m));
@@ -801,11 +812,10 @@ impl<'g, 'w> Generator<'g, 'w> {
         d: &Draft,
         src: Option<&Note>,
     ) -> Vec<(String, f64)> {
-        let nots: Vec<&str> = match p.get("not") {
-            Some(T::Array(a)) => a.iter().filter_map(T::as_str).collect(),
-            Some(T::String(s)) => vec![s],
-            _ => return opts,
-        };
+        let nots = texts(p.get("not"));
+        if nots.is_empty() {
+            return opts;
+        }
         // A name (`"[[Millford]]"`) as well as a field.
         let of = |not: &str| {
             let mut all = self.values_of(not, d, src);
@@ -833,9 +843,11 @@ impl<'g, 'w> Generator<'g, 'w> {
         self.fill(&rolled, d, src)
     }
 
-    /// What a `list` picker picks from, by weight, and the groups it takes one of at most.
+    /// What a `list` picker picks from, by weight, and the groups it takes one of at most: the entries in
+    /// every group of `within`, at a price between the two `costs`.
     pub(crate) fn listed(
         &self,
+        p: &T,
         l: &str,
         d: &Draft,
         src: Option<&Note>,
@@ -845,6 +857,17 @@ impl<'g, 'w> Generator<'g, 'w> {
         // that this world hasn't written is skipped.
         let mut opts: Vec<(String, f64)> = Vec::new();
         let mut groups: Vec<Vec<String>> = Vec::new();
+        let within: Vec<String> = (texts(p.get("within")).into_iter())
+            .map(|g| self.fill_with(g, d, src, true))
+            .filter(|g| !g.trim().is_empty())
+            .collect();
+        let costs = match p.get("costs") {
+            Some(c) => match self.between(c, d, src) {
+                Some(both) => Some(both),
+                None => return Ok((opts, groups)),
+            },
+            None => None,
+        };
         for one in l.split('+') {
             let name = self.fill_with(one.trim(), d, src, true).to_lowercase();
             let Some(list) = self.gens.lists.get(&name) else {
@@ -854,6 +877,11 @@ impl<'g, 'w> Generator<'g, 'w> {
                 return Err(format!("{field}: no list called '{name}'"));
             };
             for (v, _) in list.entries() {
+                if !within.iter().all(|g| list.within(&v, g))
+                    || costs.is_some_and(|(lo, hi)| !list.cost(&v).is_some_and(|c| (lo..=hi).contains(&c)))
+                {
+                    continue;
+                }
                 let w = list.weights.get(&v).copied().unwrap_or(1.0);
                 opts.push((v, w));
             }
@@ -1010,6 +1038,15 @@ pub(crate) fn several(
         out.push(chosen);
     }
     out
+}
+
+/// `"{a}"` or `["{a}", "{b}"]`.
+fn texts(v: Option<&T>) -> Vec<&str> {
+    match v {
+        Some(T::Array(a)) => a.iter().filter_map(T::as_str).collect(),
+        Some(T::String(s)) => vec![s],
+        _ => Vec::new(),
+    }
 }
 
 /// Options by weight, and groups of which one at most is picked.
