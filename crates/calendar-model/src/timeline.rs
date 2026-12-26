@@ -517,6 +517,7 @@ impl<'a> Builder<'a> {
                 });
             }
         }
+        let last_open = ages.last().is_some_and(|a| a.end.is_none());
         // An age with a start but no end runs to the next dated age.
         for k in 0..ages.len() {
             if ages[k].start.is_some() && ages[k].end.is_none() {
@@ -525,6 +526,17 @@ impl<'a> Builder<'a> {
                     Some(n) => (n - 1.).max(ages[k].start.unwrap()),
                     None => ages[k].start.unwrap() + 1.,
                 });
+            }
+        }
+        // The last age is still going on: it runs to the present day.
+        let going_on = ages.last().is_some_and(|a| a.start.is_some())
+            && last_open
+            && !self.cal.present.trim().is_empty();
+        if going_on {
+            self.ages = ages.clone();
+            if let (Ok(Read::Years { hi, .. }), Some(last)) = (self.read(&self.cal.present), ages.last_mut())
+            {
+                last.end = last.end.map(|e| e.max(hi.floor()));
             }
         }
         // Lay them out.
@@ -821,7 +833,8 @@ pub fn year_to_u(axis: &[Seg], y: f64) -> f64 {
     if axis.is_empty() {
         return y;
     }
-    for s in axis {
+    // The latest that holds it: the first year of an age is its own, not the end of the one before.
+    for s in axis.iter().rev() {
         if y >= s.y0 && y <= s.y1 + 1. {
             return s.u0 + (y - s.y0);
         }
@@ -874,7 +887,7 @@ pub fn world(ages: &[Age], months: &[Month], y: f64) -> String {
     let frac = y - whole;
     let mut out = match ages
         .iter()
-        .find(|a| a.dated() && whole >= a.start.unwrap() && whole <= a.end.unwrap())
+        .rfind(|a| a.dated() && whole >= a.start.unwrap() && whole <= a.end.unwrap())
     {
         Some(a) => {
             let n = match a.numbering {
@@ -1019,7 +1032,7 @@ impl Timeline {
                         let age = b
                             .ages
                             .iter()
-                            .position(|a| a.dated() && lo >= a.start.unwrap() && lo <= a.end.unwrap() + 1.);
+                            .rposition(|a| a.dated() && lo >= a.start.unwrap() && lo <= a.end.unwrap() + 1.);
                         Pos {
                             u0: b.year_to_u(lo),
                             u1: b.year_to_u(hi),
@@ -1296,7 +1309,7 @@ impl Timeline {
 
     /// The age at `u`.
     pub fn age_at(&self, u: f64) -> Option<usize> {
-        self.ages.iter().position(|a| u >= a.u0 && u <= a.u1)
+        self.ages.iter().rposition(|a| u >= a.u0 && u <= a.u1)
     }
 
     /// Marks overlapping `u0..u1`.
@@ -1390,7 +1403,7 @@ impl Builder<'_> {
                 age: self
                     .ages
                     .iter()
-                    .position(|a| a.dated() && lo >= a.start.unwrap() && lo <= a.end.unwrap() + 1.),
+                    .rposition(|a| a.dated() && lo >= a.start.unwrap() && lo <= a.end.unwrap() + 1.),
                 how: if around { How::Around } else { How::Exact },
                 text,
             }),
@@ -1683,6 +1696,38 @@ days = 30
         assert!(tl.ages[2].marked_vague);
         let p = tl.read(&n, &cal, "500 2A").unwrap();
         assert_eq!(p.years, Some((1500., 1500.)));
+    }
+
+    #[test]
+    fn the_last_age_runs_to_the_present() {
+        let n = [
+            note("Old.md", "components: [era]\nstart: 1\nend: 1000"),
+            note("Lost.md", "components: [era]"),
+            note("New.md", "components: [era]\nstart: 1001"),
+            note("Fire.md", "components: [event]\ndate: NA 120"),
+            note("Dawn.md", "components: [event]\ndate: NA 1"),
+        ];
+        let with = |present: &str| {
+            let text = format!(
+                "numbering = \"age\"\npresent = \"{present}\"\n[[age]]\nnote = \"Old\"\n[[age]]\nnote = \"Lost\"\nvague = true\n[[age]]\nnote = \"New\"\ntag = \"NA\"\n"
+            );
+            Timeline::build(&n, &Calendar::from_text(&text).unwrap())
+        };
+        let tl = with("NA 256");
+        assert_eq!(tl.ages[2].end, Some(1256.));
+        assert_eq!(tl.world(1120.), "NA 120");
+        let fire = tl.marks.iter().find(|m| m.name == "Fire").unwrap();
+        assert!(fire.u0 > tl.ages[2].u0 && fire.u0 < tl.ages[2].u1);
+        let dawn = tl.marks.iter().find(|m| m.name == "Dawn").unwrap();
+        assert_eq!(dawn.u0, tl.ages[2].u0);
+        // Its first year comes after the age nobody can date, not at the end of the one before that.
+        assert_eq!(tl.year_to_u(1001.), tl.ages[2].u0);
+        assert!(tl.ages[2].u0 >= tl.ages[1].u1);
+        assert_eq!(tl.world(1001.), "NA 1");
+        assert_eq!(tl.age_at(tl.ages[2].u0), Some(2));
+        // Without a present day nobody can say how long it has been.
+        assert_eq!(with("").ages[2].end, Some(1002.));
+        assert_eq!(with("one day").ages[2].end, Some(1002.));
     }
 
     #[test]

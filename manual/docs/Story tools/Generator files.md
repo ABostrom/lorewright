@@ -59,7 +59,7 @@ starting with `_` steers other picks and is never written.
 `when = { field = "profession", is = "smith|miller" }`, `link_back = "leadership"`, `existing = 'character && location == "{it}"'` (a query for what is already there,
 counted towards `n`) with `together = ["spouse"]` (fields that make several count as one); or a stage that
 ties earlier drafts together: `ties = "rivals"`, `among = "households"`; or one that adds to them:
-`generator = "aim"`, `to = "households"` gives each what that generator picks.
+`generator = "aim"`, `to = "households"` gives each what that generator picks. Notes that were there already are left alone, unless `fill = true`: then a stage gives them a value for each field they leave blank.
 
 **Loose threads**: `query` finds the notes round the open one (`{it}`), `each` makes one for every link in a
 field, `says` words it, and `run` is what can start from the note found (or from `start_from`), with `set` for

@@ -64,6 +64,9 @@ pub struct Stage {
     /// from each, and gives that note what it picks. It can link to whatever was made in between.
     #[serde(default)]
     pub to: Option<String>,
+    /// With `to`, a note the vault has is added to as well, where it is blank: what somebody wrote stays.
+    #[serde(default)]
+    pub fill: bool,
     /// A stage id, or `start` (the note the run starts from). Default: `start`.
     #[serde(default)]
     pub from: Option<String>,
@@ -558,17 +561,25 @@ fn add(
         })
         .collect();
     let named = made.iter_mut().zip(barred);
-    for (m, _) in named.filter(|(m, barred)| m.stage == to && !m.existing && !barred) {
+    for (m, _) in named.filter(|(m, barred)| m.stage == to && (st.fill || !m.existing) && !barred) {
         let seed = mix(seed_for(req, &m.key), &st.id);
         let odds = own.and_then(|o| o.chance).or(st.chance);
         if odds.is_some_and(|c| Rng::new(mix(seed, "chance")).unit() >= c) {
             continue;
         }
+        // What an existing note says is as good as given by hand.
+        let said = match m.existing {
+            true => existing::said(&world.note(&world.resolve(&m.staged_as)?)?),
+            false => Fields::new(),
+        };
         let pins = req.pins.get(&m.key).into_iter().flatten();
         let ask = crate::Request {
             generator: &st.generator,
             from: Some(&m.staged_as),
-            set: pins.map(|(f, v)| (f.clone(), v.clone())).collect(),
+            set: (said.iter().map(|(f, v)| (f, v)))
+                .chain(pins)
+                .map(|(f, v)| (f.clone(), v.clone()))
+                .collect(),
             name: Some(m.staged_as.clone()),
             folder: None,
             at: None,
@@ -582,6 +593,7 @@ fn add(
         let mut d = from.generate(&*world, &ask, Rng::new(seed)).map_err(at)?;
         told(&m.key, &st.id, &*world, &ask, &d).map_err(at)?;
         // Only what it picks: the note has the rest.
+        d.picked.retain(|f| !said.iter().any(|(s, _)| s == f));
         d.fields.retain(|(f, _)| d.picked.contains(f));
         noticed.extend(crate::rules::replaced(&*world, &m.key, &m.staged_as, &d));
         for (field, values) in d.fields {

@@ -3,6 +3,7 @@
 
 use lorewright_core::Vault;
 use lorewright_core::note::{Note, scalar};
+use lorewright_core::ops::Fields;
 use lorewright_core::query::norm;
 use serde::{Deserialize, Serialize};
 
@@ -94,6 +95,18 @@ fn note_at(world: &dyn World, name: &str) -> Result<Note, String> {
 
 fn linked(note: &Note, field: &str) -> Vec<String> {
     note.values(field).iter().flat_map(|v| links(v)).collect()
+}
+
+/// The fields a note says something in.
+pub(crate) fn said(note: &Note) -> Fields {
+    let mut out = Fields::new();
+    for (field, _) in &note.meta {
+        let values = note.values(field);
+        if values.iter().any(|v| !scalar(v).trim().is_empty()) {
+            out.push((field.clone(), values));
+        }
+    }
+    out
 }
 
 fn is_list(world: &dyn World, note: &Note, field: &str) -> bool {
