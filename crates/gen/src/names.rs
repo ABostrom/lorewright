@@ -51,13 +51,16 @@ pub fn echoes_with(name: &str, existing: &[String], first_words: bool) -> bool {
         let ca: Vec<char> = a.chars().collect();
         let cb: Vec<char> = b.chars().collect();
         // Alike at both ends. Where they start with the same whole word ("The Grey Stone", "The Quiet
-        // Stone"), that says nothing about the rest.
+        // Stone"), that says nothing about the rest; nor does a short first word that another name's
+        // starts with ("The Siege of Theravia", "Theravia").
         let word = |x: &str| x.split_whitespace().next().unwrap_or_default().to_string();
-        la >= 6
-            && lb >= 6
-            && ca[..3] == cb[..3]
-            && ca[la - 3..] == cb[lb - 3..]
-            && (word(a) != word(b) || !a.contains(' '))
+        let (wa, wb) = (word(a), word(b));
+        let starts_say = if wa == wb {
+            !a.contains(' ')
+        } else {
+            wa.chars().count() > 3 && wb.chars().count() > 3
+        };
+        la >= 6 && lb >= 6 && ca[..3] == cb[..3] && ca[la - 3..] == cb[lb - 3..] && starts_say
     };
     existing.iter().any(|e| {
         let efirst = e.split_whitespace().next().unwrap_or("");

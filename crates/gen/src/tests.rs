@@ -200,6 +200,10 @@ fn names_never_echo() {
     let shops = ["the grey stone".to_string()];
     assert!(!names::echoes_with("The Quiet Stone", &shops, false));
     assert!(names::echoes_with("The Gray Stone", &shops, false));
+    // Nor is a place whose name starts with "the" an echo of everything that happened there.
+    let places = ["theravia".to_string()];
+    assert!(!names::echoes_with("The Siege of Theravia", &places, false));
+    assert!(names::echoes_with("Theravja", &places, false));
     let existing = vec!["calix".to_string(), "aldric vane".to_string()];
     assert!(echoes("Calix", &existing));
     assert!(echoes("Calex", &existing));
@@ -1308,6 +1312,63 @@ fn a_stage_can_add_to_what_was_made() {
     assert!(run(&none).drafts.iter().all(|m| m.draft.get("aim").is_none()));
     let again = g.reroll_field(&v, Some(&s), &req, "folk.1", "against").unwrap();
     assert_ne!(field(&run(&again), 1, "against"), field(&run(&req), 1, "against"));
+}
+
+#[test]
+fn a_stage_can_fill_what_a_note_leaves_blank() {
+    let root = peopled("blanks");
+    let w = |rel: &str, text: &str| std::fs::write(root.join(rel), text).unwrap();
+    // Una has no mood; Odo is grim, and stays so. A switch reads the two together, blank or not.
+    w(
+        ".lorewright/generators/mood.toml",
+        "makes = [\"character\"]\ncontext = false\n[from.character]\n[fields]\nmood = \"{role}\"\n\
+         role = { on = \"{its.mood}/{it}\", cases = { \"/Una\" = \"weaver\" }, else = \"stranger\" }\nage = \"99\"\n",
+    );
+    let stages = |fill: &str| {
+        let text = format!(
+            "[[stage]]\nid = \"who\"\ngenerator = \"person\"\n[[stage]]\nid = \"blanks\"\ngenerator = \"mood\"\nto = \"who\"\n{fill}optional = true\n"
+        );
+        w(".lorewright/pipelines/who.toml", &text);
+    };
+    stages("fill = true\n");
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    let g = Generators::new(&root);
+    assert_eq!(g.check(Some(&s)).unwrap(), Vec::<String>::new());
+    let run = |r: &pipeline::Request| g.run(&mut Ops::new(&v, Some(&s), "t"), r).unwrap();
+    let from = |who: &str| pipeline::Request {
+        run: "who".into(),
+        from: Some(who.into()),
+        ..Default::default()
+    };
+    let changed = |r: &pipeline::Request| -> Vec<String> {
+        let all = run(r).changes;
+        all.iter()
+            .map(|c| format!("{} {}: {:?} to {:?}", c.note, c.field, c.was, c.now))
+            .collect()
+    };
+    assert_eq!(
+        changed(&from("Una")),
+        [r#"Una mood: [] to ["weaver"]"#, r#"Una role: [] to ["weaver"]"#]
+    );
+    assert_eq!(
+        changed(&from("Odo Vane")),
+        [r#"Odo Vane role: [] to ["stranger"]"#]
+    );
+    // The draft shows what is filled in, not what the note had.
+    let odo = run(&from("Odo Vane")).drafts.remove(0);
+    assert!(odo.existing);
+    assert_eq!(odo.draft.picked, ["role"]);
+    assert!(odo.draft.get("mood").is_none() && odo.draft.get("age").is_none());
+    // One given by hand is used, and the stage can be left out.
+    let pinned = pipeline::pin(&from("Una"), "who.0", "role", vec!["dyer".into()]);
+    assert!(changed(&pinned).contains(&r#"Una mood: [] to ["dyer"]"#.to_string()));
+    let mut off = from("Una");
+    off.off = vec!["blanks".into()];
+    assert!(changed(&off).is_empty());
+    // Only a stage that says so touches a note that is there.
+    stages("");
+    assert!(changed(&from("Una")).is_empty());
 }
 
 #[test]

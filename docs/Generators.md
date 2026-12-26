@@ -228,7 +228,18 @@ optional = true
 This is how somebody gets something to want and a real neighbour in the way: the `aim` generator picks
 `opposed_by` with a query, which finds the people of this run as well as those who lived there. The
 draft keeps its key, so its fields are pinned and rerolled like the rest. Notes that were there
-already are left alone.
+already are left alone, unless the stage says `fill = true`: then a note the run started from, or one used
+in a place, gets a value for each field it leaves blank. What it says already stays, and the pickers read
+it. So the run that makes a new ruin can also give a past to one you wrote:
+
+```toml
+[[stage]]
+id = "past"
+generator = "ruin-past"
+to = "ruin"
+fill = true
+optional = true
+```
 
 Every draft has a key that is its path: `village.0/folk.2`. Pins, rerolls and kept conflicts hang on
 the key, and each draft's seed comes from (run seed, key), so rerolling one villager, or switching a

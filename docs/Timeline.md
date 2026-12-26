@@ -62,7 +62,8 @@ year numbers.
 
 ```toml
 numbering = "age"          # years restart at 1 each age ("absolute": one count; the default)
-present = "4A 250"         # the present day (a line on the strip); campaigns can set `present:` too
+present = "4A 250"         # the present day (a line on the strip); campaigns can set `present:` too.
+                           # An age with no end, if it is the last, runs to here
 
 [[age]]
 note = "The First Age"

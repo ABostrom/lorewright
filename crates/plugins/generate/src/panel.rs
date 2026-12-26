@@ -768,6 +768,9 @@ impl GeneratePanel {
             top.push(use_note("Choose another"));
             top.push(button(format!("new:{key}"), "Make a new one").small());
         }
+        if m.existing && !d.picked.is_empty() {
+            top.push(button(format!("reroll:{key}"), "Reroll").small());
+        }
         let mut all = vec![row(top).prop("wrap", true)];
         let picked = self.picked.as_ref() == Some(key);
         if picked {
@@ -791,7 +794,9 @@ impl GeneratePanel {
                 None if d.blank.contains(f) => text("Empty").muted(),
                 None => continue,
             };
-            if m.existing {
+            // In a note that is there, only what is filled in or given by hand can be chosen again.
+            let ours = d.picked.contains(f) || req.pins.get(key).is_some_and(|p| p.contains_key(f));
+            if m.existing && !ours {
                 all.push(row([text(f.as_str()).muted().width(120.), value.grow()]));
                 continue;
             }

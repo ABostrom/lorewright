@@ -403,6 +403,12 @@ impl Generators {
                         ));
                     }
                 }
+                if st.fill && st.to.is_none() {
+                    out.push(format!(
+                        "pipelines/{}: stage '{}' has `fill`, which only counts with `to`",
+                        p.id, st.id
+                    ));
+                }
                 let known = g.presets.contains_key(&st.generator)
                     || schema.is_some_and(|s| s.traits.contains_key(&st.generator));
                 if !known {
