@@ -3,6 +3,7 @@ name = "lore-file"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+authors = ["GuilhermeGSousa"]
 repository = "https://github.com/ABostrom/lorewright"
 publish = false
 
