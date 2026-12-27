@@ -99,4 +99,7 @@ impl crate::pipeline::Stager for Ops<'_> {
     fn link(&mut self, on: &str, field: &str, item: &str) -> Result<(), String> {
         self.add(on, field, &[item.to_string()])
     }
+    fn put(&mut self, on: &str, field: &str, values: &[String]) -> Result<(), String> {
+        self.set(on, field, values)
+    }
 }

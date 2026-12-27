@@ -65,9 +65,29 @@ pub struct List {
     /// Named groups of notes or values, for the `group` picker (`Lowland = ["Fernbrook Empire"]`).
     #[serde(default)]
     pub groups: BTreeMap<String, Vec<String>>,
+    /// What each value costs, by value or by a group it is in: what `costs` and `cost` go by.
+    #[serde(default)]
+    pub costs: BTreeMap<String, i64>,
 }
 
 impl List {
+    /// Whether `value` is in one of the groups in `any` (`"forest|swamp"`).
+    pub(crate) fn within(&self, value: &str, any: &str) -> bool {
+        let named = |g: &str| any.split('|').any(|a| a.trim().eq_ignore_ascii_case(g));
+        let mut groups = self.groups.iter().filter(|(g, _)| named(g));
+        groups.any(|(_, members)| members.iter().any(|m| m == value))
+    }
+
+    /// What `value` costs: its own entry in `[costs]`, or that of the first group it is in that has one.
+    pub fn cost(&self, value: &str) -> Option<i64> {
+        self.costs.get(value).copied().or_else(|| {
+            let mut priced = (self.costs.iter()).filter_map(|(g, c)| Some((self.groups.get(g)?, c)));
+            priced
+                .find(|(members, _)| members.iter().any(|m| m == value))
+                .map(|(_, c)| *c)
+        })
+    }
+
     /// The group `value` names or belongs to, if any.
     pub fn group_of(&self, value: &str) -> Option<String> {
         let v = links(value)
@@ -141,6 +161,10 @@ pub struct Gens {
     pub lists: BTreeMap<String, List>,
     pub names: BTreeMap<String, Grammar>,
     pub pipelines: BTreeMap<String, pipeline::Pipeline>,
+    /// Kinds of loose thread.
+    pub threads: BTreeMap<String, threads::Thread>,
+    /// Options kept by name.
+    pub saved: BTreeMap<String, Saved>,
 }
 
 /// One file under `.lorewright/<dir>/`.
@@ -152,7 +176,7 @@ pub struct ConfigFile {
 }
 
 /// The folders generators read.
-pub const CONFIG_DIRS: [&str; 4] = ["generators", "lists", "names", "pipelines"];
+pub const CONFIG_DIRS: [&str; 6] = ["generators", "lists", "names", "pipelines", "presets", "threads"];
 
 /// Every generator file in the vault (no folder is fine).
 pub fn config_files(root: &Path) -> Result<Vec<ConfigFile>, String> {
@@ -184,7 +208,7 @@ pub(crate) fn id_of(path: &Path) -> String {
 }
 
 impl Gens {
-    /// Read `.lorewright/{generators,lists,names,pipelines}` under the vault root. Missing folders are fine.
+    /// Read `.lorewright/{generators,lists,names,pipelines,presets,threads}` under the vault root. Missing folders are fine.
     pub fn load(root: &Path) -> Result<Self, String> {
         Self::from_files(&config_files(root)?)
     }
@@ -212,6 +236,13 @@ impl Gens {
                     let mut p: pipeline::Pipeline = toml::from_str(&f.text).map_err(at)?;
                     p.id = f.id.clone();
                     g.pipelines.insert(p.id.clone(), p);
+                }
+                "threads" => {
+                    g.threads
+                        .insert(f.id.clone(), toml::from_str(&f.text).map_err(at)?);
+                }
+                "presets" => {
+                    g.saved.insert(f.id.clone(), toml::from_str(&f.text).map_err(at)?);
                 }
                 _ => {}
             }
@@ -343,10 +374,13 @@ impl Gens {
                     }
                 }
             }
-            if let Some(l) = v.get("group").and_then(T::as_str)
-                && !self.lists.contains_key(&l.to_lowercase())
+            for l in ["group", "cost"]
+                .iter()
+                .filter_map(|p| v.get(p).and_then(T::as_str))
             {
-                out.push(format!("{k}: no list called '{l}'"));
+                if !self.lists.contains_key(&l.to_lowercase()) {
+                    out.push(format!("{k}: no list called '{l}'"));
+                }
             }
             if let Some(q) = v.get("query").and_then(T::as_str)
                 && let Err(e) = query::parse(&strip_vars(q))

@@ -1,0 +1,6 @@
+# Somebody in a place who has somebody else in their way.
+name = "Opposed"
+from = ["settlement"]
+query = 'character && location == "{it}" && living_status == living'
+each = "opposed_by"
+says = "{it} wants {its.aim}, and {other} is in the way"

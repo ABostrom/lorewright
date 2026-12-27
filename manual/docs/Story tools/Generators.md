@@ -32,7 +32,8 @@ never prose.
 - **Names** come from grammars per culture or kind, and a name too like one already in the vault
   is rerolled.
 - **Where on the map**: started at a map point, a run knows the region, rivers, ranges and towns
-  there ([[Map points]]), and locking in places the first draft on the map.
+  there ([[Map points]]), and locking in puts the first draft on the map if it is a place. A person
+  or a faction gets no pin.
 - **Conflicts** are checked after every change (no name, a child older than its parent allows, a
   place on water...), each with fixers. The vault checker runs on the staged notes too.
 - **Missing information**: when a picker comes up empty ("no surnames for Marshfolk"), the gap is
@@ -50,6 +51,8 @@ In the example world:
 lorewright gen list
 lorewright gen village --from "Greyfen" --seed 7 --save draft.json
 lorewright gen --request draft.json --reroll village.0/folk.1 --save draft.json
+lorewright gen --request draft.json --choices village.0/folk.1.profession
+lorewright gen --request draft.json --pin "village.0/folk.1.profession=Smith" --save draft.json
 lorewright gen --request draft.json --lock
 lorewright gen village --at 0.42,0.61
 ```

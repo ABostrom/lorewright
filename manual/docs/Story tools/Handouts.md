@@ -26,7 +26,7 @@ never adds words: what prints is what the note says, less what's the GM's.
   note follows. The lead before it (how a letter is sealed) is the prop, for the GM.
 - Never printed: whatever the switched-on plugins hide from the players ([[Hiding from the public]]):
   a `Behind the Screen` section, any "Behind the screen" callout, secret `[!truth]` callouts. Nor
-  `%% comments %%`, the frontmatter or the title line.
+  comments (`%% ... %%`, `<!-- ... -->`), the frontmatter or the title line.
 - Links print as their words; pictures go inside the page. A last paragraph all in italics or bold
   is the signature.
 - A report lists what the text names that `reveals:` leaves out, and anything it names that the

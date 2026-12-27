@@ -144,6 +144,7 @@ const HOUSEKEEPING: &[&str] = &[
     "aliases",
     "cssclasses",
     "publish",
+    "hidden_fields",
     "status",
 ];
 

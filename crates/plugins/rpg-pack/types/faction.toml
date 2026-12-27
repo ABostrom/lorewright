@@ -11,5 +11,6 @@ era_dissolved = { type = "text" }
 alignment = { type = "text" }
 leadership = { type = "list<link>", to = ["character"] }
 seats_of_power = { type = "list<link>", to = ["landmark", "settlement"] }
+stock = { type = "list<text>", note = "goods kept by it: lamp oil, 3 flasks" }
 allied_factions = { type = "list<link>", to = ["faction", "house", "organisation"] }
 rival_factions = { type = "list<link>", to = ["cosmic-force", "deity", "faction", "house", "organisation"] }

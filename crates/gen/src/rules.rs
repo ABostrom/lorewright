@@ -5,18 +5,43 @@
 
 use std::collections::BTreeMap;
 
+use lorewright_core::note::Note;
+use lorewright_core::types::Schema;
+
 use crate::pipeline::{Conflict, Made, Request, reroll};
-use crate::{Draft, Gens, Rng, World, echoes};
+use crate::{Choices, Draft, Gens, Rng, World, echoes, existing};
 
 /// Makes one draft. `req.generator` names what to make; `rng` is already seeded for this draft.
 pub trait Generator {
     fn generate(&self, world: &dyn World, req: &crate::Request, rng: Rng) -> Result<Draft, String>;
+
+    /// What `field` of a draft it made could be instead. One written in code that doesn't say leaves
+    /// the user to type a value.
+    fn choices(
+        &self,
+        _world: &dyn World,
+        _req: &crate::Request,
+        _made: &Draft,
+        field: &str,
+    ) -> Result<Choices, String> {
+        Ok(Choices::none(field))
+    }
 }
 
 /// The vault's own generator files: presets, lists and name grammars.
 impl Generator for Gens {
     fn generate(&self, world: &dyn World, req: &crate::Request, rng: Rng) -> Result<Draft, String> {
         crate::Generator::new(self, world, rng).draft(req)
+    }
+
+    fn choices(
+        &self,
+        world: &dyn World,
+        req: &crate::Request,
+        made: &Draft,
+        field: &str,
+    ) -> Result<Choices, String> {
+        crate::Generator::new(self, world, Rng::new(0)).choices(req, made, field)
     }
 }
 
@@ -58,7 +83,13 @@ impl Registry {
                 Box::new(OnWater),
                 Box::new(AgeOrder),
             ],
-            fixers: vec![Box::new(Unnamed), Box::new(NameEcho), Box::new(AgeOrder)],
+            fixers: vec![
+                Box::new(Unnamed),
+                Box::new(NameEcho),
+                Box::new(AgeOrder),
+                Box::new(Replaces),
+                Box::new(Elsewhere),
+            ],
         }
     }
 
@@ -187,6 +218,96 @@ impl Fixer for NameEcho {
     }
 }
 
+/// The rule for a draft that would take another note's place in a link that holds only one.
+pub const REPLACES: &str = "replaces";
+/// Its fixer: let it.
+pub const REPLACE: &str = "replace";
+
+/// The fields in which `target` links back when a note of these traits links to it in `field`.
+pub(crate) fn backs(schema: &Schema, traits: &[String], field: &str, target: &Note) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for r in schema.two_way() {
+        let down = traits.contains(&r.child) && r.child_field == field && target.is_a(&r.parent);
+        let up = traits.contains(&r.parent) && r.parent_field == field && target.is_a(&r.child);
+        if down {
+            out.push(r.parent_field);
+        } else if up {
+            out.push(r.child_field);
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The links that writing `d` as `name` would take from notes that have them now. A field that holds one
+/// link, kept two-way (`spouse`), can only point at the draft by letting go of what it points at.
+pub(crate) fn replaced(world: &dyn World, key: &str, name: &str, d: &Draft) -> Vec<Conflict> {
+    let Some(schema) = world.schema() else {
+        return Vec::new();
+    };
+    let mut out: Vec<Conflict> = Vec::new();
+    for (field, values) in &d.fields {
+        for target in values.iter().flat_map(|v| crate::links(v)) {
+            let Ok(note) = world.resolve(&target).and_then(|rel| world.note(&rel)) else {
+                continue;
+            };
+            for back in backs(schema, &d.traits, field, &note) {
+                let one = (schema.field(&note.traits, &back)).is_some_and(|f| !f.kind.starts_with("list"));
+                let now: Vec<String> = note.values(&back).iter().flat_map(|v| crate::links(v)).collect();
+                let id = format!("{REPLACES}:{key}.{back}.{}", note.stem);
+                if !one || now.is_empty() || now == [name] || out.iter().any(|c| c.id == id) {
+                    continue;
+                }
+                out.push(Conflict {
+                    id,
+                    rule: REPLACES.into(),
+                    key: key.into(),
+                    message: format!(
+                        "{name} would replace {} as {back} of {}",
+                        now.join(", "),
+                        note.stem
+                    ),
+                    fixers: vec![REPLACE.into()],
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Allows a replacement. Until then a run with one can't be written.
+pub struct Replaces;
+
+impl Fixer for Replaces {
+    fn rule(&self) -> &'static str {
+        REPLACES
+    }
+    fn fixers(&self) -> &'static [&'static str] {
+        &[REPLACE]
+    }
+    fn fix(&self, req: &Request, which: &str, _: &str) -> Result<Request, String> {
+        let mut r = req.clone();
+        r.keep.push(format!("{REPLACES}:{which}"));
+        Ok(r)
+    }
+}
+
+/// Links an existing note here that keeps a link elsewhere: somebody moves to the new village.
+pub struct Elsewhere;
+
+impl Fixer for Elsewhere {
+    fn rule(&self) -> &'static str {
+        existing::ELSEWHERE
+    }
+    fn fixers(&self) -> &'static [&'static str] {
+        &[existing::CHANGE, existing::MOVE]
+    }
+    fn fix(&self, req: &Request, which: &str, _: &str) -> Result<Request, String> {
+        existing::change(req, which)
+    }
+}
+
 /// Fields a generator leaves for the user (`ask`), so they aren't forgotten.
 pub struct LeftToFill;
 
@@ -261,8 +382,15 @@ impl Validator for AgeOrder {
     fn id(&self) -> &'static str {
         "age-order"
     }
-    fn check(&self, _: &dyn World, _: &Request, made: &[Made]) -> Vec<Conflict> {
-        let age = |m: &Made| -> Option<i64> { m.draft.get("age")?.first()?.trim().parse::<i64>().ok() };
+    fn check(&self, world: &dyn World, _: &Request, made: &[Made]) -> Vec<Conflict> {
+        let age = |m: &Made| -> Option<i64> {
+            // The draft of an existing note holds only what the run changes in it.
+            let own = match m.existing {
+                true => world.note(&world.resolve(&m.staged_as).ok()?).ok()?.values("age"),
+                false => m.draft.get("age")?.clone(),
+            };
+            own.first()?.trim().parse::<i64>().ok()
+        };
         let by_name = |n: &str| -> Option<&Made> {
             let n = crate::links(n).first().cloned().unwrap_or_else(|| n.to_string());
             made.iter().find(|m| m.staged_as.eq_ignore_ascii_case(&n))

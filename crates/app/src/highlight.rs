@@ -42,6 +42,7 @@ const COMMON: &[&str] = &[
     "created",
     "updated",
     "publish",
+    "hidden_fields",
     "cssclasses",
 ];
 

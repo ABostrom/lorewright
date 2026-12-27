@@ -4747,6 +4747,7 @@ version = "0.1.0"
 dependencies = [
  "aho-corasick",
  "dirs 6.0.0",
+ "pulldown-cmark",
  "regex",
  "serde",
  "serde_json",
@@ -4844,6 +4845,7 @@ dependencies = [
  "lorewright-map-api",
  "lorewright-map-data",
  "lorewright-plugin",
+ "lorewright-ties-graph",
  "regex",
  "serde",
  "serde_json",
@@ -4927,6 +4929,20 @@ dependencies = [
  "roxmltree",
  "serde_json",
  "zip",
+]
+
+[[package]]
+name = "lorewright-inventory"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-fields",
+ "lorewright-panel",
+ "lorewright-parts",
+ "lorewright-plugin",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -5253,6 +5269,7 @@ dependencies = [
  "lorewright-graph",
  "lorewright-handout",
  "lorewright-import",
+ "lorewright-inventory",
  "lorewright-knowledge",
  "lorewright-lineage",
  "lorewright-lore-rules",

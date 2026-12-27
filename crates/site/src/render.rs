@@ -166,39 +166,11 @@ pub fn to_html(md: &str, r: &dyn Resolver) -> String {
     drawings(&maths(&words(md, r)), r)
 }
 
-/// The Markdown without the comments in its Mermaid blocks. They are notes to whoever wrote it, and in
-/// a block nothing draws they would be there to read. Each takes a line, and has no end mark for
-/// [`COMMENT`] to stop at.
-fn without_diagram_comments(md: &str) -> String {
-    if !md.contains("mermaid") {
-        return md.to_string();
-    }
-    // The fence of the Mermaid block we are in, or of any other code.
-    let mut fence: Option<(String, bool)> = None;
-    let kept = md.split('\n').filter(|line| {
-        let (_, inner) = lorewright_core::visibility::unquote(line);
-        let t = inner.trim();
-        let mark = t.chars().next().filter(|c| matches!(c, '`' | '~')).unwrap_or(' ');
-        let marks = t.len() - t.trim_start_matches(mark).len();
-        match &fence {
-            Some((f, _)) if t.starts_with(f.as_str()) && marks == t.len() => fence = None,
-            Some((_, mermaid)) => return !(*mermaid && t.starts_with("%%")),
-            None if marks >= 3 => {
-                let lang = t[marks..].split_whitespace().next().unwrap_or_default();
-                fence = Some((t[..marks].to_string(), lang.eq_ignore_ascii_case("mermaid")));
-            }
-            None => {}
-        }
-        true
-    });
-    kept.collect::<Vec<_>>().join("\n")
-}
-
 /// The body as HTML but for its maths and drawings, which stay as code.
 fn words(md: &str, r: &dyn Resolver) -> String {
     // Plugins may change the Markdown first (`render.body`) and draw their code blocks.
     let prepared = lorewright_core::render::prepare(md);
-    let md = lorewright_maths::mark(&without_diagram_comments(&prepared));
+    let md = lorewright_maths::mark(&lorewright_core::visibility::without_diagram_comments(&prepared));
     let md = COMMENT.replace_all(&md, "");
     let md = BLOCK_ID.replace_all(&md, "");
     let md = lorewright_core::render::cards(&md);

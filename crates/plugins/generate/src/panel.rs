@@ -1,19 +1,24 @@
 //! The Generate panel, as plain data (docs/Panels.md). Run one of the vault's generators or pipelines
-//! into a draft, change it (reroll a piece, name it by hand, switch stages off, apply a conflict's
-//! fixer), and lock it in as one change. Nothing is written before that.
+//! into a draft, change it (reroll a piece or one field of it, choose a field's value, name it by hand,
+//! switch stages off, apply a conflict's fixer), and lock it in as one change. Nothing is written before
+//! that. The vault's lists can be read, rolled on and copied from on their own.
 
 use lorewright_core::note::Note;
 use lorewright_core::ops::Ops;
+use lorewright_core::vault::Target;
+use lorewright_gen::existing::{self, Found as There};
 use lorewright_gen::pipeline::{self, Made, Outcome, Request};
 use lorewright_gen::service::Entry;
-use lorewright_gen::{Generators, Rng};
+use lorewright_gen::threads::Loose;
+use lorewright_gen::{Choices, Generators, List, Rng, here};
 use lorewright_map_api::places::{POINT, Spot};
 use lorewright_panel::{
-    Answer, Cx, Dock, Event, Node, Panel, PanelSpec, Saved, Slot, Value, button, card, column, heading,
-    input, row, scroll, space, text,
+    Answer, Cx, Dock, Event, Node, Panel, PanelSpec, Saved, Slot, Value, badge, button, card, column, group,
+    heading, icon_button, input, pick_note, row, scroll, space, text,
 };
 use serde::{Deserialize, Serialize};
 
+use crate::advanced::{Advanced, PRESET};
 use crate::jobs::{CHECK, Found};
 
 pub fn spec() -> PanelSpec {
@@ -31,6 +36,10 @@ pub fn spec() -> PanelSpec {
     .was(&["GenView"])
 }
 
+/// How many of a field's choices, and of a list's entries, are shown at once.
+const SHOWN: usize = 60;
+const ENTRIES: usize = 200;
+
 const LOCK: &str = "lock";
 /// A check of the draft on show: `check:<which run>`.
 const CHECKED: &str = "check:";
@@ -45,15 +54,18 @@ struct Kept {
     draft: Option<Request>,
 }
 
-struct GeneratePanel {
-    gens: Generators,
+pub(crate) struct GeneratePanel {
+    pub(crate) gens: Generators,
     catalog: Vec<Entry>,
     /// Why there is no catalogue.
     broken: String,
     next: u64,
     /// The run being drafted, and what it gave.
-    req: Option<Request>,
-    out: Option<Result<Outcome, String>>,
+    pub(crate) req: Option<Request>,
+    pub(crate) out: Option<Result<Outcome, String>>,
+    pub(crate) advanced: Advanced,
+    /// What is unsettled around the open note.
+    pub(crate) loose: Result<Vec<Loose>, String>,
     /// Which run is on show, so that a check of an earlier one is passed over.
     run: usize,
     /// The last run sent to the vault check.
@@ -63,7 +75,18 @@ struct GeneratePanel {
     /// The draft picked for renaming, and what is typed so far.
     picked: Option<String>,
     typed: String,
-    note: String,
+    /// The field being chosen, by draft key and name, what it could be, and what is typed so far.
+    field: Option<(String, String)>,
+    choices: Result<Choices, String>,
+    own: String,
+    /// The vault's lists with how many entries each has, the one that is open, and what was rolled on it.
+    lists: Vec<(String, usize)>,
+    list: Option<(String, List)>,
+    rolled: Option<String>,
+    pub(crate) note: String,
+    /// The notes placed at the point last clicked, and the one of them to start from.
+    near: Vec<String>,
+    from_near: Option<String>,
     /// Make the next run at the point last clicked on the map.
     at_point: bool,
     /// The change is being written; the names it put on a map.
@@ -80,16 +103,28 @@ impl GeneratePanel {
             next: kept.next.unwrap_or_else(|| Rng::from_time().next_u64()),
             req: None,
             out: None,
+            advanced: Advanced::new(false),
+            loose: Ok(Vec::new()),
             run: 0,
             checked: 0,
             new_errors: 0,
             picked: None,
             typed: String::new(),
+            field: None,
+            choices: Ok(Choices::default()),
+            own: String::new(),
+            lists: Vec::new(),
+            list: None,
+            rolled: None,
+            near: Vec::new(),
+            from_near: None,
             note: String::new(),
             at_point: kept.at_point,
             locking: None,
         };
         p.load();
+        p.find_loose(cx);
+        p.look_round(cx);
         if let Some(req) = kept.draft {
             p.draft(req, cx);
         }
@@ -105,9 +140,27 @@ impl GeneratePanel {
             }
             Err(why) => self.broken = why,
         }
+        self.lists = self.gens.lists().unwrap_or_default();
+        self.lists.retain(|(_, n)| *n > 0);
+        // One that is open is read again too, and shut if it is gone.
+        if let Some((name, _)) = self.list.take() {
+            self.open_list(&name);
+        }
     }
 
-    fn seed(&mut self) -> u64 {
+    fn open_list(&mut self, name: &str) {
+        self.list = self.gens.list(name).ok().map(|l| (name.to_string(), l));
+        self.rolled = None;
+    }
+
+    /// Which notes are placed at the point last clicked on the map.
+    fn look_round(&mut self, cx: &Cx) {
+        let ops = Ops::new(cx.vault, cx.schema, "generate (point)");
+        self.near = Self::point(cx).map_or_else(Vec::new, |at| here::placed_at(&ops, at));
+        self.from_near.take_if(|n| !self.near.contains(n));
+    }
+
+    pub(crate) fn seed(&mut self) -> u64 {
         let seed = self.next;
         self.next = Rng::new(seed).next_u64();
         seed
@@ -121,10 +174,75 @@ impl GeneratePanel {
         self.run += 1;
         self.new_errors = 0;
         self.note.clear();
+        self.offer_choices(cx);
+        self.look_up(cx);
+    }
+
+    /// Find what the field being chosen could be, now that the draft may have changed round it.
+    fn offer_choices(&mut self, cx: &Cx) {
+        let (Some(req), Some(Ok(out)), Some((key, field))) = (&self.req, &self.out, &self.field) else {
+            self.field = None;
+            return;
+        };
+        if !out.drafts.iter().any(|m| m.key == *key) {
+            self.field = None;
+            return;
+        }
+        let mut ops = Ops::new(cx.vault, cx.schema, "generate (choices)");
+        self.choices = self.gens.choices(&mut ops, req, key, field);
+    }
+
+    /// Give the field being chosen these values by hand; none lets its picker decide.
+    fn choose(&mut self, values: Vec<String>, cx: &mut Cx) {
+        let Some((key, field)) = self.field.clone() else {
+            return;
+        };
+        self.change(
+            |_, r| {
+                Ok(match values.is_empty() {
+                    true => pipeline::unpin(r, &key, &field),
+                    false => pipeline::pin(r, &key, &field, values),
+                })
+            },
+            cx,
+        );
+    }
+
+    /// What the field being chosen holds now.
+    fn held(&self) -> Vec<String> {
+        let (Some((key, field)), Some(Ok(out))) = (&self.field, &self.out) else {
+            return Vec::new();
+        };
+        let made = out.drafts.iter().find(|m| m.key == *key);
+        made.and_then(|m| m.draft.get(field)).cloned().unwrap_or_default()
+    }
+
+    /// The choice at a place in the list: taken, or for a field that has several, put in or taken out.
+    fn chose(&mut self, at: &str, cx: &mut Cx) {
+        let Ok(choices) = &self.choices else { return };
+        let Some(c) = at.parse().ok().and_then(|i: usize| choices.choices.get(i)) else {
+            return;
+        };
+        let value = c.value.clone();
+        if !choices.several {
+            self.choose(vec![value], cx);
+            return self.shut_field();
+        }
+        let mut held = self.held();
+        match held.iter().position(|v| *v == value) {
+            Some(i) => drop(held.remove(i)),
+            None => held.push(value),
+        }
+        self.choose(held, cx);
+    }
+
+    fn shut_field(&mut self) {
+        self.field = None;
+        self.own.clear();
     }
 
     /// Show what a request makes, and have the vault check look at it.
-    fn go(&mut self, req: Request, cx: &mut Cx) {
+    pub(crate) fn go(&mut self, req: Request, cx: &mut Cx) {
         self.draft(req, cx);
         self.check(cx);
     }
@@ -136,7 +254,11 @@ impl GeneratePanel {
         }
     }
 
-    fn change(&mut self, f: impl FnOnce(&Generators, &Request) -> Result<Request, String>, cx: &mut Cx) {
+    pub(crate) fn change(
+        &mut self,
+        f: impl FnOnce(&Generators, &Request) -> Result<Request, String>,
+        cx: &mut Cx,
+    ) {
         let Some(req) = &self.req else { return };
         match f(&self.gens, req) {
             Ok(req) => self.go(req, cx),
@@ -144,11 +266,13 @@ impl GeneratePanel {
         }
     }
 
-    fn discard(&mut self) {
+    pub(crate) fn discard(&mut self) {
         self.req = None;
         self.out = None;
+        self.advanced.clear();
         self.picked = None;
         self.typed.clear();
+        self.shut_field();
     }
 
     /// The point last clicked on the world map, if a map shared one.
@@ -160,10 +284,14 @@ impl GeneratePanel {
     /// Start a new run of `id`, from the open note or at the map point.
     fn start(&mut self, id: &str, cx: &mut Cx) {
         let at = Self::point(cx).filter(|_| self.at_point);
+        // Made at a map point, it reads the land there instead of an open note.
+        let from = match at {
+            Some(_) => self.from_near.clone(),
+            None => cx.note.map(|n| n.stem.clone()),
+        };
         let req = Request {
             run: id.to_string(),
-            // Made at a map point, it reads the land there instead of an open note.
-            from: cx.note.filter(|_| at.is_none()).map(|n| n.stem.clone()),
+            from,
             seed: self.seed(),
             at,
             ..Default::default()
@@ -178,10 +306,11 @@ impl GeneratePanel {
         let mut placed = Vec::new();
         let asked = cx.change(LOCK, &format!("Generate {}", req.run), |ops| {
             let out = self.gens.run(ops, req)?;
-            if let Some(c) = out.conflicts.iter().find(|c| c.rule == "unnamed") {
-                return Err(format!("{}: give it a name or reroll it first", c.message));
+            if let Some(why) = out.conflicts.iter().find_map(|c| c.refusal()) {
+                return Err(why);
             }
-            let names: Vec<&str> = out.drafts.iter().map(|m| m.draft.name.as_str()).collect();
+            let new = out.drafts.iter().filter(|m| !m.existing);
+            let names: Vec<&str> = new.map(|m| m.draft.name.as_str()).collect();
             ops.log.insert(0, format!("Made {}", names.join(", ")));
             placed = self.gens.place(ops, req, &out)?;
             Ok(())
@@ -213,18 +342,12 @@ impl GeneratePanel {
         let (what, rest) = key.split_once(':').unwrap_or((key, ""));
         match what {
             "run" => self.start(rest, cx),
+            "loose" => self.start_loose(rest, cx),
             "at-point" => self.at_point = !self.at_point,
-            "stage" => self.change(
-                |_, r| {
-                    let mut r = r.clone();
-                    match r.off.iter().position(|o| o == rest) {
-                        Some(i) => drop(r.off.remove(i)),
-                        None => r.off.push(rest.into()),
-                    }
-                    Ok(r)
-                },
-                cx,
-            ),
+            "near" => {
+                let on = self.from_near.as_deref() == Some(rest);
+                self.from_near = (!on).then(|| rest.to_string());
+            }
             "reroll-all" => {
                 let seed = self.seed();
                 self.change(
@@ -232,6 +355,7 @@ impl GeneratePanel {
                         Ok(Request {
                             seed,
                             seeds: Default::default(),
+                            rolls: Default::default(),
                             ..r.clone()
                         })
                     },
@@ -245,7 +369,72 @@ impl GeneratePanel {
                     self.change(|g, r| g.fix(r, conflict, fixer), cx);
                 }
             }
+            "field" => {
+                let field = rest.split_once('=').map(|(k, f)| (k.to_string(), f.to_string()));
+                let again = self.field == field;
+                self.shut_field();
+                if !again {
+                    self.picked = None;
+                    self.field = field;
+                    self.offer_choices(cx);
+                }
+            }
+            "shut-field" => self.shut_field(),
+            "choose" => self.chose(rest, cx),
+            "use-own" => {
+                let typed =
+                    (self.choices.as_ref()).map_or_else(|_| vec![self.own.clone()], |c| c.typed(&self.own));
+                let several = self.choices.as_ref().is_ok_and(|c| c.several);
+                if typed.is_empty() {
+                    return;
+                }
+                self.own.clear();
+                if several {
+                    let mut held = self.held();
+                    held.extend(
+                        typed
+                            .into_iter()
+                            .filter(|v| !held.contains(v))
+                            .collect::<Vec<_>>(),
+                    );
+                    self.choose(held, cx);
+                } else {
+                    self.choose(typed, cx);
+                    self.shut_field();
+                }
+            }
+            "roll" => {
+                let Some((key, field)) = rest.split_once('=') else {
+                    return;
+                };
+                let (vault, schema) = (cx.vault, cx.schema);
+                self.change(|g, r| g.reroll_field(vault, schema, r, key, field), cx);
+            }
+            "new" => self.change(|_, r| Ok(existing::make_new(r, rest)), cx),
+            "unpin" => {
+                if let Some((key, field)) = rest.split_once('=') {
+                    self.change(|_, r| Ok(pipeline::unpin(r, key, field)), cx);
+                }
+            }
+            "list" => match self.list.as_ref().is_some_and(|(name, _)| name == rest) {
+                true => self.list = None,
+                false => self.open_list(rest),
+            },
+            "roll-list" => {
+                let mut rng = Rng::new(self.seed());
+                let rolled = self.list.as_ref().map(|(_, l)| l.roll(&mut rng, 1));
+                self.rolled = rolled.and_then(|r| r.into_iter().next());
+            }
+            "copy-rolled" => copy(self.rolled.clone(), cx),
+            "copy" => {
+                let entry = self.list.as_ref().zip(rest.parse::<usize>().ok());
+                copy(
+                    entry.and_then(|((_, l), i)| Some(l.choices().get(i)?.value.clone())),
+                    cx,
+                );
+            }
             "rename" => {
+                self.shut_field();
                 self.picked = Some(rest.into());
                 self.typed.clear();
             }
@@ -260,6 +449,7 @@ impl GeneratePanel {
                 self.discard();
                 self.note.clear();
             }
+            _ if self.pressed(what, rest, cx) || self.move_pressed(what, rest, cx) => {}
             _ => cx.same(),
         }
     }
@@ -273,9 +463,44 @@ impl Panel for GeneratePanel {
                 key,
                 value: Value::Text(name),
                 ..
-            } if key.strip_prefix("name:") == self.picked.as_deref() => self.typed = name,
+            } if key
+                .strip_prefix("name:")
+                .is_some_and(|k| self.picked.as_deref() == Some(k)) =>
+            {
+                self.typed = name;
+            }
+            Event::Changed {
+                key,
+                value: Value::Text(note),
+                ..
+            } if key.starts_with("use:") => {
+                self.shut_field();
+                self.picked = None;
+                self.change(|_, r| Ok(existing::use_note(r, &key[4..], &note)), cx);
+            }
+            Event::Changed {
+                key,
+                value: Value::Text(own),
+                ..
+            } if key == "own" => self.own = own,
+            Event::Changed { key, .. } if key.starts_with("choose:") => self.chose(&key[7..], cx),
+            Event::Changed { key, .. } if key.starts_with("drop:") => {
+                let mut held = self.held();
+                if let Some(i) = key[5..].parse().ok().filter(|i| *i < held.len()) {
+                    held.remove(i);
+                    self.choose(held, cx);
+                }
+            }
+            Event::Changed {
+                key,
+                value,
+                done: true,
+                ..
+            } if self.told_by(&key, &value, cx) || self.move_told(&key, &value, cx) => {}
             Event::VaultChanged => {
                 self.load();
+                self.find_loose(cx);
+                self.look_round(cx);
                 // The draft was made for the vault as it was: a name may be taken now.
                 if self.locking.is_none()
                     && let Some(req) = self.req.clone()
@@ -286,6 +511,13 @@ impl Panel for GeneratePanel {
                 }
             }
             Event::Done { key, result, .. } if key == LOCK => self.locked(result),
+            Event::Done { key, result, .. } if key == PRESET => {
+                self.note = match result {
+                    Ok(_) => String::new(),
+                    Err(why) => why,
+                };
+                self.look_up(cx);
+            }
             Event::Done { key, result, .. } => match key.strip_prefix(CHECKED) {
                 Some(run) if run == self.run.to_string() => match result.map(|a| a.json) {
                     Ok(Some(json)) => {
@@ -298,8 +530,12 @@ impl Panel for GeneratePanel {
                 _ => cx.same(),
             },
             // A draft kept from last time couldn't be checked while the panel was being made.
-            Event::NoteOpened if self.checked != self.run => self.check(cx),
-            Event::NoteOpened | Event::Shared { .. } => {}
+            Event::NoteOpened if self.checked != self.run => {
+                self.find_loose(cx);
+                self.check(cx);
+            }
+            Event::Shared { .. } => self.look_round(cx),
+            Event::NoteOpened => self.find_loose(cx),
             _ => cx.same(),
         }
     }
@@ -326,7 +562,28 @@ impl Panel for GeneratePanel {
                 small(format!("Last clicked on the map: {x:.3}, {y:.3}")),
             ]));
         }
+        let at_point = self.at_point && point.is_some();
+        if at_point && !self.near.is_empty() {
+            let mut all = vec![small("Placed here:")];
+            for name in &self.near {
+                let on = self.from_near.as_ref() == Some(name);
+                let style = if on { "primary" } else { "plain" };
+                all.push(
+                    button(format!("near:{name}"), format!("Start from {name}"))
+                        .style(style)
+                        .small(),
+                );
+            }
+            page.push(row(all).prop("wrap", true).gap(3.5));
+        }
         page.push(small(match cx.note {
+            _ if at_point => format!(
+                "Starts from {}. Nothing is written until you choose Create notes.",
+                match &self.from_near {
+                    Some(name) => format!("{name}, at the map point"),
+                    None => "the map point".into(),
+                }
+            ),
             Some(n) => format!(
                 "Starts from the open note: {}. Nothing is written until you choose Create notes.",
                 n.stem
@@ -343,8 +600,17 @@ impl Panel for GeneratePanel {
                 "This vault has no generators yet: add pipelines and generators under .lorewright/ (see docs/Generators.md).",
             ));
         }
-        // Made at a map point, nothing starts from a note, so every one fits.
-        page.extend(self.offers(cx.note.filter(|_| !self.at_point || point.is_none())));
+        page.extend(self.loose_ends());
+        // Made at a map point with no note, every one may be tried.
+        let near = self.from_near.as_ref();
+        page.extend(self.offers(match at_point {
+            true => near.and_then(|n| match cx.vault.resolve(n)? {
+                Target::Note(i) => Some(&cx.vault.notes[i]),
+                Target::File => None,
+            }),
+            false => cx.note,
+        }));
+        page.extend(self.browse());
         page.extend(self.drafted());
         // The room round the page scrolls with it, so nothing is cut off short of the panel's edge.
         scroll("generate", [column(page).gap(10.5).pad(14.)])
@@ -415,7 +681,7 @@ impl GeneratePanel {
             return said.into_iter().collect();
         };
         let mut page = Vec::new();
-        page.extend(self.stages(req));
+        page.push(self.advanced(req));
         page.push(
             row([
                 button("reroll-all", "Reroll everything"),
@@ -439,30 +705,18 @@ impl GeneratePanel {
             }
             None => return page,
         };
+        page.extend(there(out));
         page.extend(self.conflicts(out));
+        page.extend(out.moves.iter().map(crate::moves::card));
         page.extend(gaps(out));
         page.extend(surroundings(out));
         page.extend(out.drafts.iter().map(|m| self.made(req, m)));
+        page.extend(changed(out));
         page.push(small(format!(
-            "Seed {}. Reroll changes one item. Custom names are kept.",
+            "Seed {}. Reroll changes one item. Pinned fields and custom names are kept.",
             req.seed
         )));
         page
-    }
-
-    /// The stages that can be switched off.
-    fn stages(&self, req: &Request) -> Option<Node> {
-        let whole = |e: &&Entry| e.kind == "pipeline" && e.id == req.run;
-        let entry = self.catalog.iter().find(whole)?;
-        let mut all = vec![small("Stages:")];
-        for (stage, _) in entry.stages.iter().filter(|(_, optional)| *optional) {
-            let (label, style) = match req.off.contains(stage) {
-                true => (format!("{stage} (off)"), "ghost"),
-                false => (stage.clone(), "plain"),
-            };
-            all.push(button(format!("stage:{stage}"), label).style(style).small());
-        }
-        (all.len() > 1).then(|| row(all).prop("wrap", true).gap(3.5))
     }
 
     fn conflicts(&self, out: &Outcome) -> Option<Node> {
@@ -471,7 +725,7 @@ impl GeneratePanel {
         }
         let mut list = vec![strong("Conflicts")];
         for c in &out.conflicts {
-            let fixers = (c.fixers.iter()).map(|f| button(format!("fix:{}={f}", c.id), f.as_str()).small());
+            let fixers = (c.fixers.iter()).map(|f| button(format!("fix:{}={f}", c.id), capital(f)).small());
             let said = text(c.message.as_str()).colour("warning");
             list.push(row(std::iter::once(said).chain(fixers)).prop("wrap", true));
         }
@@ -493,13 +747,30 @@ impl GeneratePanel {
             false => d.name.as_str(),
         };
         let mut top = vec![strong(title)];
+        if m.existing {
+            top.push(badge("existing note"));
+        }
         if req.pins.get(key).is_some_and(|p| p.contains_key("name")) {
             top.push(small("named by hand"));
         }
         top.push(small(format!("{key} · {} · {}", d.traits.join(" + "), d.folder)));
         top.push(space().grow());
-        top.push(button(format!("rename:{key}"), "Set name").style("ghost").small());
-        top.push(button(format!("reroll:{key}"), "Reroll").small());
+        let use_note = |label: &str| {
+            let one = d.traits.first().map(String::as_str).unwrap_or("note");
+            let pick = pick_note(format!("use:{key}"), label, format!("Choose {}", a_an(one)));
+            pick.prop("traits", vec![one.to_string()]).style("ghost").small()
+        };
+        if !m.existing {
+            top.push(button(format!("rename:{key}"), "Set name").style("ghost").small());
+            top.push(use_note("Use existing note"));
+            top.push(button(format!("reroll:{key}"), "Reroll").small());
+        } else if req.existing.contains_key(key) {
+            top.push(use_note("Choose another"));
+            top.push(button(format!("new:{key}"), "Make a new one").small());
+        }
+        if m.existing && !d.picked.is_empty() {
+            top.push(button(format!("reroll:{key}"), "Reroll").small());
+        }
         let mut all = vec![row(top).prop("wrap", true)];
         let picked = self.picked.as_ref() == Some(key);
         if picked {
@@ -510,21 +781,244 @@ impl GeneratePanel {
                     .small()
                     .width(260.),
                 button(format!("use-name:{key}"), "Use this name").prop("enter", true),
+                button(format!("roll:{key}=name"), "Reroll name").style("ghost"),
             ]));
         }
         // `_` fields only steer the other picks and are never written.
-        let shown = |f: &str, v: &[String]| f != "status" && !f.starts_with('_') && !v.is_empty();
-        for (f, v) in d.fields.iter().filter(|(f, v)| shown(f, v)) {
-            all.push(row([text(f.as_str()).muted().width(120.), text(v.join(", ")).grow()]).align("start"));
+        let shown = |f: &str| f != "status" && f != "name" && !f.starts_with('_');
+        let passed_on = d.fields.iter().map(|(f, _)| f).filter(|f| !d.picked.contains(f));
+        for f in passed_on.chain(&d.picked).filter(|f| shown(f)) {
+            let value = match d.get(f).filter(|v| !v.is_empty()) {
+                Some(v) => text(v.join(", ")),
+                None if d.ask.contains(f) => text("To fill in").muted(),
+                None if d.blank.contains(f) => text("Empty").muted(),
+                None => continue,
+            };
+            // In a note that is there, only what is filled in or given by hand can be chosen again.
+            let ours = d.picked.contains(f) || req.pins.get(key).is_some_and(|p| p.contains_key(f));
+            if m.existing && !ours {
+                all.push(row([text(f.as_str()).muted().width(120.), value.grow()]));
+                continue;
+            }
+            all.extend(self.field_row(req, m, f, value));
         }
-        if !d.ask.is_empty() {
-            all.push(small(format!("To fill in: {}", d.ask.join(", "))));
+        if m.existing && all.len() == 1 {
+            all.push(small("Nothing in this note changes."));
         }
         card(all)
             .gap(3.5)
             .pad(7.)
             .prop("border", if picked { "accent" } else { "border" })
     }
+}
+
+// Choosing a value, and the lists on their own.
+impl GeneratePanel {
+    /// A field of a draft: its value, which a click changes, and under it what it could be.
+    fn field_row(&self, req: &Request, m: &Made, f: &str, value: Node) -> Vec<Node> {
+        let key = &m.key;
+        let at = format!("{key}={f}");
+        let pinned = req.pins.get(key).is_some_and(|p| p.contains_key(f));
+        let mut line = vec![text(f).muted().width(120.), value.grow()];
+        if pinned {
+            line.push(small("pinned"));
+            line.push(icon_button(format!("unpin:{at}"), "pin-off", format!("Unpin {f}")).small());
+        }
+        // One the starting note passed on has nothing to roll.
+        if m.draft.picked.iter().any(|p| p == f) {
+            line.push(icon_button(format!("roll:{at}"), "dices", format!("Reroll {f}")).small());
+        }
+        let open = (self.field.as_ref()).is_some_and(|(k, name)| k == key && name == f);
+        let line = row(line)
+            .key(format!("field:{at}"))
+            .prop("clicks", true)
+            .tip(format!("Choose {f}"))
+            .gap(5.);
+        std::iter::once(line)
+            .chain(open.then(|| self.chooser()))
+            .collect()
+    }
+
+    /// What the field could be, narrowed by what is typed, which may be used as it is too.
+    fn chooser(&self) -> Node {
+        let mut all = vec![row([
+            input("own", self.own.as_str())
+                .prop("placeholder", "Filter, or type a value")
+                .prop("live", true)
+                .prop("focus", true)
+                .small()
+                .grow(),
+            button("use-own", "Use this value")
+                .prop("enter", true)
+                .small()
+                .disabled(self.own.trim().is_empty()),
+            icon_button("shut-field", "x", "Close").small(),
+        ])];
+        let choices = match &self.choices {
+            Ok(c) => c,
+            Err(why) => {
+                all.push(text(why.as_str()).colour("danger"));
+                return boxed(all);
+            }
+        };
+        if let Some([low, high]) = choices.range {
+            all.push(small(format!("A number from {low} to {high}")));
+        } else if choices.choices.is_empty() {
+            all.push(small("Nothing to choose from: type a value."));
+        }
+        let held = self.held();
+        let wanted = self.own.trim().to_lowercase();
+        let found: Vec<_> = (choices.choices.iter().enumerate())
+            .filter(|(_, c)| c.value.to_lowercase().contains(&wanted))
+            .collect();
+        let weighted = uneven(choices.choices.iter().map(|c| c.weight));
+        let mut list = Vec::new();
+        // What it holds that isn't among them, typed or put there by a tie, can be taken out too.
+        for (i, v) in held.iter().enumerate().filter(|_| choices.several) {
+            if !choices.choices.iter().any(|c| c.value == *v) {
+                list.push(row([ticked(format!("drop:{i}"), v, true)]).prop("pad-x", 5.));
+            }
+        }
+        for (i, c) in found.iter().take(SHOWN) {
+            let (key, on) = (format!("choose:{i}"), held.contains(&c.value));
+            let mut line = vec![match choices.several {
+                true => ticked(key.as_str(), &c.value, on),
+                false => text(c.value.as_str()).grow(),
+            }];
+            if weighted {
+                line.push(small(weight(c.weight)));
+            }
+            let line = row(line).prop("pad-x", 5.).prop("rounded", 3.);
+            list.push(match choices.several {
+                true => line,
+                false if on => line.key(key).prop("clicks", true).prop("background", "hover"),
+                false => line.key(key).prop("clicks", true),
+            });
+        }
+        if found.len() > SHOWN {
+            list.push(small(format!("{} more: type to filter", found.len() - SHOWN)));
+        }
+        if !list.is_empty() {
+            all.push(
+                scroll("choices", [column(list).gap(2.)])
+                    .prop("fit", true)
+                    .prop("max-height", 220.),
+            );
+        }
+        boxed(all)
+    }
+
+    /// The vault's lists, to read, roll on or copy from without making anything.
+    fn browse(&self) -> Option<Node> {
+        if self.lists.is_empty() {
+            return None;
+        }
+        let name = self.list.as_ref().map(|(name, _)| name);
+        let buttons = self.lists.iter().map(|(l, n)| {
+            button(format!("list:{l}"), format!("{l} ({n})"))
+                .style(if name == Some(l) { "primary" } else { "plain" })
+                .small()
+        });
+        let mut all = vec![row(buttons).prop("wrap", true).gap(3.5)];
+        if let Some((_, list)) = &self.list {
+            let mut roll = vec![button("roll-list", "Roll").small()];
+            if let Some(rolled) = &self.rolled {
+                roll.push(strong(rolled.as_str()).grow());
+                roll.push(icon_button("copy-rolled", "copy", "Copy").small());
+            }
+            all.push(row(roll));
+            let entries = list.choices();
+            let weighted = uneven(entries.iter().map(|c| c.weight));
+            let mut lines: Vec<Node> = (entries.iter().enumerate().take(ENTRIES))
+                .map(|(i, c)| {
+                    let mut line = vec![
+                        text((i + 1).to_string()).muted().width(28.),
+                        text(c.value.as_str()).grow(),
+                    ];
+                    if weighted {
+                        line.push(small(weight(c.weight)));
+                    }
+                    line.push(icon_button(format!("copy:{i}"), "copy", format!("Copy {}", c.value)).small());
+                    row(line)
+                })
+                .collect();
+            if entries.len() > ENTRIES {
+                lines.push(small(format!("{} more", entries.len() - ENTRIES)));
+            }
+            all.push(
+                scroll("entries", [column(lines).gap(2.)])
+                    .prop("fit", true)
+                    .prop("max-height", 260.),
+            );
+        }
+        Some(group("lists", "Lists", [column(all).gap(7.)]).prop("folded", true))
+    }
+}
+
+fn capital(word: &str) -> String {
+    let mut c = word.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+fn copy(words: Option<String>, cx: &mut Cx) {
+    if let Some(words) = words {
+        cx.say(format!("Copied: {words}"));
+        cx.copy(words);
+    }
+}
+
+/// Whether some come up more often than others.
+fn uneven(weights: impl IntoIterator<Item = f64>) -> bool {
+    let mut all = weights.into_iter();
+    all.next().is_some_and(|first| all.any(|w| w != first))
+}
+
+fn weight(w: f64) -> String {
+    format!("weight {w}")
+}
+
+fn ticked(key: impl Into<String>, words: &str, on: bool) -> Node {
+    let node = Node::new("checkbox").key(key).prop("text", words);
+    node.prop("on", on).grow()
+}
+
+fn boxed(all: Vec<Node>) -> Node {
+    column(all)
+        .gap(5.)
+        .pad(7.)
+        .prop("border", "accent")
+        .prop("rounded", 5.)
+}
+
+/// What was there already, that a stage made none of or fewer for.
+fn there(out: &Outcome) -> Option<Node> {
+    (!out.found.is_empty()).then(|| {
+        let line = |f: &There| {
+            let name = small(format!("{} of {}", f.stage, f.of)).width(200.);
+            row([name, text(f.notes.join(", ")).grow()])
+        };
+        column(std::iter::once(strong("Already there")).chain(out.found.iter().map(line))).gap(3.5)
+    })
+}
+
+/// What it changes in notes the vault has.
+fn changed(out: &Outcome) -> Option<Node> {
+    (!out.changes.is_empty()).then(|| {
+        let mut all = vec![strong("Changes to existing notes")];
+        for c in &out.changes {
+            let added = c.now.iter().filter(|v| !c.was.contains(v));
+            let gone = c.was.iter().filter(|v| !c.now.contains(v));
+            let mut said: Vec<String> = added.map(|v| format!("adds {v}")).collect();
+            said.extend(gone.map(|v| format!("removes {v}")));
+            all.push(row([
+                small(format!("{} · {}", c.note, c.field)).width(200.),
+                text(said.join(", ")).grow(),
+            ]));
+        }
+        card(all).gap(3.5).pad(7.)
+    })
 }
 
 /// What the world didn't say, that the run had to guess around: lore to write.
@@ -547,15 +1041,15 @@ fn surroundings(out: &Outcome) -> Option<Node> {
     (!here.is_empty()).then(|| small(format!("On the map: {}", parts.join(" · "))))
 }
 
-fn a_an(word: &str) -> String {
+pub(crate) fn a_an(word: &str) -> String {
     let an = word.starts_with(['a', 'e', 'i', 'o', 'u']);
     format!("{} {word}", if an { "an" } else { "a" })
 }
 
-fn small(t: impl Into<String>) -> Node {
+pub(crate) fn small(t: impl Into<String>) -> Node {
     text(t).style("small").muted()
 }
 
-fn strong(t: impl Into<String>) -> Node {
+pub(crate) fn strong(t: impl Into<String>) -> Node {
     text(t).style("strong")
 }

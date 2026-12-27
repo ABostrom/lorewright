@@ -1,0 +1,11 @@
+# A thing worth a note of its own.
+name = "item"
+body = ["Description"]
+colour = { dark = "#C9B8E8", light = "#5B3F94" }
+
+[fields]
+kind = { type = "text" }
+maker = { type = "link", to = ["character"] }
+location = { type = "link", to = ["settlement", "shop"], place = true }
+price = { type = "text" }
+known_for = { type = "list<text>" }

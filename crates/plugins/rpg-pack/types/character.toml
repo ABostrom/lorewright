@@ -30,6 +30,7 @@ faith = { type = "text", note = "how they hold to their faith: devout, observant
 origin = { type = "text", note = "where they were born, if not where they live" }
 qualities = { type = "list<text>" }
 wants = { type = "list<text>" }
+carries = { type = "list<text>", note = "what they have on them" }
 fears = { type = "list<text>" }
 past = { type = "list<text>", note = "what has happened to them: lost a brother to the mines" }
 marks = { type = "list<text>", note = "scars, limps, tattoos, and what left them" }

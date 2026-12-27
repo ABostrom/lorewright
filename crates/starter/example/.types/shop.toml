@@ -1,0 +1,22 @@
+# Somewhere that sells things. It stands in a settlement.
+name = "shop"
+body = ["Description"]
+place = true
+colour = { dark = "#E0A66B", light = "#8A4F14" }
+
+[fields]
+location = { type = "link", to = ["settlement"], place = true }
+keeper = { type = "link", to = ["character"] }
+kind = { type = "enum", values = ["smithy", "chandlery", "general store"], open = true }
+prices = { type = "enum", values = ["low", "fair", "high"] }
+stock = { type = "list<text>", note = "each with its price" }
+short_of = { type = "text", note = "what it has run out of, and why" }
+
+# Lists shown under every shop, never written in the notes; the Tables plugin draws them.
+[[views]]
+title = "Special pieces"
+table = """
+from: item
+via: location
+columns: maker, price
+"""

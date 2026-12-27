@@ -12,6 +12,7 @@ pages:
   - "[[Broken link in a field]]"
   - "[[Broken link in the text]]"
   - "[[Broken link to a heading]]"
+  - "[[Hidden field]]"
   - "[[Cause after effect]]"
   - "[[Custom date rule]]"
   - "[[Duplicate name]]"
@@ -59,6 +60,6 @@ and their rules never hold up a change: only a check runs them.
 
 [[Fix vault problems]], in the [[Problems]] panel or on the command line. The rules: [[File name]], [[No components]], [[Unknown component]],
 [[Duplicate name]], [[Wrong target]], [[One-way link]], [[Broken link in a field]],
-[[Broken link in the text]], [[Broken link to a heading]], [[Alias clash]], [[Self link]], [[Stale map pin]],
+[[Broken link in the text]], [[Broken link to a heading]], [[Hidden field]], [[Alias clash]], [[Self link]], [[Stale map pin]],
 [[Unknown truth]], [[Mixed stance]], [[Unknown claim]]. The [[Continuity]] plugin, off by default, adds rules for dates
 that contradict each other.

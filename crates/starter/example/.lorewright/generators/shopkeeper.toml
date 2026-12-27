@@ -1,0 +1,11 @@
+# Whoever keeps a shop.
+description = "Somebody who keeps a shop"
+makes = ["character"]
+name = { names = "saltreach", kind = "person" }
+
+[from.shop]
+location = "its.location"
+
+[fields]
+living_status = { value = "living" }
+born = { range = [150, 198] }

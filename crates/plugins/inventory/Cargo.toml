@@ -1,0 +1,18 @@
+[package]
+name = "lorewright-inventory"
+description = "Lorewright plugin: items, and which person, group or place holds each"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-fields = { path = "../../fields" }
+lorewright-panel = { path = "../../panel" }
+lorewright-parts = { path = "../../parts" }
+lorewright-plugin = { path = "../../plugin" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -38,6 +38,7 @@ NOTES = {
     "Ashwick Ford": 'settlement "Ashwick Ford" --from Greyfen',
     "Millford": "settlement Millford --from Greyfen",
     "Aldric Vey": 'character "Aldric Vey"',
+    "Tide Bell": 'item "Tide Bell"',
 }
 
 

@@ -235,3 +235,28 @@ fn many_at_once_and_one_that_cannot_be_done() {
     assert_eq!((done.len(), left.len()), (2, 1), "{done:?} {left:?}");
     assert_eq!(field(&ops.so_far(), "Regions/Greyvale.md", "towns").len(), 1);
 }
+
+#[test]
+fn a_field_meant_to_be_hidden_and_still_shown_is_told() {
+    let town = |hidden: &str| {
+        format!("---\ncomponents: [town]\nregion: \"[[Fen]]\"\ncurse: rot\nhidden_fields: {hidden}\n---\n")
+    };
+    let fen = |more: &str| format!("---\ncomponents: [region]\ntowns:\n  - \"[[Mill]]\"\n{more}---\n");
+    let found = |hidden: &str, more: &str| {
+        let m = made(&[("Mill.md", &town(hidden)), ("Fen.md", &fen(more))]);
+        let all = m.found("hidden field").into_iter();
+        all.map(|f| f.message).collect::<Vec<_>>()
+    };
+    assert!(found("[curse]", "").is_empty());
+    // One the type has and the note doesn't yet.
+    assert!(found("[ruler]", "").is_empty());
+    assert_eq!(
+        found("[curs]", ""),
+        ["hidden_fields names 'curs', which this note doesn't have (did you mean 'curse'?)"]
+    );
+    assert_eq!(
+        found("region", ""),
+        ["region is hidden, but Fen still shows it in towns: hide that too"]
+    );
+    assert!(found("region", "hidden_fields: [towns]\n").is_empty());
+}

@@ -1,0 +1,15 @@
+# One good thing in a shop, with a tie to something that happened nearby.
+description = "A special piece in a shop"
+makes = ["item"]
+folder = "Items"
+name = { names = "saltreach", kind = "piece", parts = { thing = "{kind}" } }
+
+[from.shop]
+location = "it"
+maker = "its.keeper"
+
+[fields]
+kind = { on = "{its.kind}", cases = { smithy = { pick = ["eel spear", "gate key", "boat knife"] }, chandlery = { pick = ["storm lantern", "ship's candle", "coil of rope"] } }, else = { pick = ["sea chest", "tide-clock", "drinking cup"] } }
+_event = { query = "event" }
+known_for = { pick = ["made in memory of {_event}", "older than it looks: it was there for {_event}", "copied from one lost at {_event}"], gap = "nothing has happened here yet" }
+price = { value = "{20-60} silver" }

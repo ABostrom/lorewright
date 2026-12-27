@@ -1,0 +1,10 @@
+# What somebody is after, and who stands in the way. The village pipeline adds it to some of its people.
+description = "What somebody is after, and who stands in the way"
+makes = ["character"]
+
+[from.character]
+location = "its.location"
+
+[fields]
+aim = { table = { "to lease the next salt pan" = 2, "to be made a warden" = 1, "to have the old sluice opened again" = 1, "to buy back the family boat" = 1, "to move the market to the quay" = 1 } }
+opposed_by = { query = 'character && location == "{location}" && living_status == living', not = ["{its.spouse}", "{its.parents}", "{its.children}"], chance = 0.7 }

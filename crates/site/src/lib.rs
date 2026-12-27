@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use lorewright_core::mdlink::{as_wikilinks, without_md};
-use lorewright_core::note::{Note, folded};
+use lorewright_core::note::folded;
 use lorewright_core::vault::{Target, Vault};
-use lorewright_core::visibility::Trust;
+use lorewright_core::visibility::{self, Trust};
 use serde::Serialize;
 
 pub use lorewright_core::visibility::is_published as is_public;
@@ -227,9 +227,8 @@ impl Resolver for SiteLinks<'_> {
     }
 }
 
-fn frontmatter(n: &Note) -> String {
-    n.meta
-        .iter()
+fn frontmatter(fields: &[(String, String)]) -> String {
+    (fields.iter())
         .map(|(k, v)| {
             if v.starts_with('\n') || v.is_empty() {
                 format!("{k}:{v}")
@@ -269,7 +268,8 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
     for &i in &shown_list {
         let n = &vault.notes[i];
         let body = if opts.public {
-            strip_secrets(&n.body)
+            let read = visibility::without_html_comments(&n.body);
+            visibility::unlinked(vault, i, &strip_secrets(&read), reader)
         } else {
             n.body.clone()
         };
@@ -282,7 +282,10 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
         let below = schema.as_ref().map(|s| queries.views(s, i)).unwrap_or_default();
         let h = to_html(&(asked + &below), &links);
         let mut o: Vec<usize> = Vec::new();
-        for text in n.meta.iter().map(|(_, v)| v).chain([&body]) {
+        let fields = visibility::fields(vault, i, reader);
+        // What only a comment or a hidden field links to is no link of the page.
+        let read = visibility::without_comments(&body);
+        for text in fields.iter().map(|(_, v)| v).chain([&read]) {
             vault.each_linked_in(i, text, |j| o.extend(shown.get(&j).filter(|_| j != i)));
         }
         o.sort_unstable();
@@ -292,9 +295,9 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
             .nth(1)
             .and_then(|s| s.split('"').next())
             .map(|s| s.to_string());
-        let aliases = n
-            .field("aliases")
-            .map(lorewright_core::fm::list_items)
+        let aliases = (fields.iter())
+            .find(|(k, _)| k == "aliases")
+            .map(|(_, v)| lorewright_core::fm::list_items(v))
             .unwrap_or_default()
             .into_iter()
             .map(|a| lorewright_core::note::scalar(&a).to_string())
@@ -305,7 +308,7 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
             p: n.rel.clone(),
             a: paths.get(&i).cloned(),
             t: n.traits.clone(),
-            fm: frontmatter(n),
+            fm: frontmatter(&fields),
             h,
             o,
             img,

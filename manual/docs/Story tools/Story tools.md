@@ -32,6 +32,7 @@ Tools for running a world as well as writing it down:
 - **Families and sides**: [[Kin]], the [[Family panel]], [[Ties]].
 - **How people are addressed**: [[Roles and titles]].
 - **New lore on demand**: [[Generators]] and the [[Generate panel]].
+- **Items and who has them**: [[Inventory]] (experimental).
 - **Things to give players**: [[Handouts]] and the [[Handout panel]].
 
 ## Start here

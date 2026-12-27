@@ -19,6 +19,7 @@ Some have a meaning of their own in Lorewright.
 | Written | Meaning |
 |---|---|
 | `%% ... %%` | a comment: never shown on the website, in exports or in handouts |
+| `<!-- ... -->` | an HTML comment: left off the public website, public exports and handouts, page source included |
 | `> [!note] Behind the screen`, `## Behind the Screen` | GM-only: left off the public website, public exports and handouts ([[GM notes]]) |
 | `> [!note] For the players` | in a handout note, where the printed page starts ([[Handouts]]) |
 | `> [!truth] ...` | a true claim, secret unless it says `secret:: false` ([[Claims and truth]]) |

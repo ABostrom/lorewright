@@ -28,7 +28,15 @@ world's `.lorewright` folder and change the names and lists ([[Generator files]]
 5. **Create notes.** The village and its villagers are written, linked both ways, as one change. Started
    from a click on the map, the village is placed there too.
 
-The same from the command line, where nothing is written until `--lock`:
+## A shop
+
+The example world has a **shop** too. Start it from a settlement (Harrowmouth): it drafts whoever keeps the
+shop, what is on the shelves with prices, and a piece or two tied to something that happened in the world. A
+kind of shop the town has already is never drafted again.
+
+## From the command line
+
+The same works there, where nothing is written until `--lock`:
 
 ```
 lorewright gen village --from Greyfen --seed 7 --save draft.json
