@@ -33,7 +33,7 @@ const WORLD: [(&str, &str); 8] = [
         "People/Oda Fenn.md",
         "---\ncomponents: [character]\nstatus: canon\nfriends:\n  - \"[[Places/Vel]]\"\n  - \"[[Vel]]\"\n  \
          - \"[[The Heir]]\"\n  - \"[[Nobody Yet]]\"\n  - Wren\n---\n# Oda Fenn\n\nBorn in [[Old/Vel|the \
-         old village]].\n\n%% Writes to [[Places/Vel]]. %%\n",
+         old village]].\n\n%% Writes to [[Places/Vel]]. #traitor %%\n",
     ),
     (
         "Places/Vel.md",
@@ -46,15 +46,24 @@ const WORLD: [(&str, &str); 8] = [
 ];
 
 fn export(audience: Trust, options: &[(&str, &str)]) -> (String, String) {
+    export_of(&WORLD, audience, None, options)
+}
+
+fn export_of(
+    world: &[(&str, &str)],
+    audience: Trust,
+    filter: Option<&str>,
+    options: &[(&str, &str)],
+) -> (String, String) {
     let folder = tempfile::tempdir().unwrap();
-    for (path, text) in WORLD {
+    for (path, text) in world {
         let path = folder.path().join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
     let vault = Vault::open(folder.path()).unwrap();
     let schema = Schema::load(&folder.path().join(".types")).unwrap();
-    let whole = Selection::new(&vault, Some(&schema), audience, None).unwrap();
+    let whole = Selection::new(&vault, Some(&schema), audience, filter).unwrap();
     let bundle = bundle(&whole).to_string();
     let seen = visibility::for_reader(&vault, audience);
     let notes: Vec<usize> = (whole.notes.iter())
@@ -77,7 +86,7 @@ fn note<'a>(file: &'a Value, path: &str) -> &'a Value {
 
 #[test]
 fn a_world_is_one_file_whose_links_say_which_note_they_mean() {
-    let (path, text) = export(Trust::Full, &[("name", "saltreach")]);
+    let (path, text) = export(Trust::Full, &[("name", "saltreach.lore")]);
     assert_eq!(path, "saltreach.lore");
     let file: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(file["format"], "lorewright-lore");
@@ -126,6 +135,7 @@ fn a_world_is_one_file_whose_links_say_which_note_they_mean() {
         })
     );
     assert_eq!(oda["text_links"], json!(["Old/Vel.md", "Places/Vel.md"]));
+    assert_eq!(oda["tags"], json!(["traitor"]));
     let vel = note(&file, "Places/Vel.md");
     assert_eq!(vel["tags"], json!(["trade/salt", "marsh"]));
 }
@@ -148,4 +158,32 @@ fn a_public_file_names_no_hidden_note() {
         ])
     );
     assert_eq!(oda["text_links"], json!(["Old/Vel.md"]), "none of a comment's");
+    assert_eq!(oda["tags"], json!([]), "none of a comment's");
+}
+
+#[test]
+fn a_link_written_another_way_leaves_those_after_it_as_links() {
+    let world = [
+        (".types/character.toml", "name = \"character\"\n"),
+        ("Places/Vel.md", "# Vel\n"),
+        ("People/Wren.md", "---\ncomponents: [character]\n---\n"),
+        (
+            "People/Oda.md",
+            "---\ncomponents: [character]\nfriends:\n  - \"[[Places/Vel]]\"\n  - \"[Vel](../Places/Vel.md)\"\n  \
+             - \"[[Wren]]\"\n---\n",
+        ),
+    ];
+    let friends = |filter| {
+        let (_, text) = export_of(&world, Trust::Full, filter, &[]);
+        let file: Value = serde_json::from_str(&text).unwrap();
+        note(&file, "People/Oda.md")["fields"]["friends"].clone()
+    };
+    let (vel, wren) = (
+        json!({"link": "Places/Vel.md"}),
+        json!({"link": "People/Wren.md"}),
+    );
+    assert_eq!(friends(None), json!([vel, vel, wren]));
+    let some = friends(Some("character"));
+    assert_eq!(some[0], json!({"text": "Places/Vel"}), "outside the export");
+    assert_eq!(some[2], wren);
 }

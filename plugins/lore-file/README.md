@@ -12,8 +12,9 @@ That writes `saltreach.lore`; without `name` it is `world.lore`. `--where` and `
 in any export. To build it from here: `lorewright package install plugins/lore-file` (needs
 `rustup target add wasm32-wasip2`, once).
 
-`--audience public`, the default, leaves out what readers may not see. `--audience gm` keeps every secret,
-and a game that ships the file ships them too.
+`--audience public`, the default, leaves out what readers may not see. A field a note lists in `hidden_fields`
+loses its value there, but `schema` still names every field its traits may have. `--audience gm` keeps every
+secret, and a game that ships the file ships them too.
 
 ## The file
 

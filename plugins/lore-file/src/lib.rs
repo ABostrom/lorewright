@@ -136,6 +136,7 @@ fn export(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
     let mut text = serde_json::to_string_pretty(&lore).map_err(|e| e.to_string())?;
     text.push('\n');
     let name = cx.options.get("name").map_or("world", String::as_str);
+    let name = name.strip_suffix(".lore").unwrap_or(name);
     Ok(vec![OutFile::new(format!("{name}.lore"), text)])
 }
 
@@ -169,7 +170,7 @@ impl LoreField {
 struct Notes<'a> {
     vault: &'a Vault,
     exported: &'a BTreeSet<usize>,
-    /// Whether links in `%% comments %%` count, as they do in the writer's own queries.
+    /// Whether links and tags in `%% comments %%` count, as they do in the writer's own queries.
     comments: bool,
 }
 
@@ -185,12 +186,12 @@ impl Notes<'_> {
                 (name, values)
             })
             .collect();
-        let body = match self.comments {
-            true => note.body.clone(),
-            false => without_comments(&note.body),
-        };
+        let mut read = note.clone();
+        if !self.comments {
+            read.body = without_comments(&note.body);
+        }
         let mut text_links = Vec::new();
-        self.vault.each_linked_in(i, &body, |to| {
+        self.vault.each_linked_in(i, &read.body, |to| {
             let path = &self.vault.notes[to].rel;
             if self.exported.contains(&to) && !text_links.contains(path) {
                 text_links.push(path.clone());
@@ -200,7 +201,7 @@ impl Notes<'_> {
             name: bundled.name,
             path: bundled.path,
             traits: bundled.traits,
-            tags: note.tags(),
+            tags: read.tags(),
             fields,
             text_links,
             text: bundled.text,
@@ -209,34 +210,50 @@ impl Notes<'_> {
 
     /// A field's values: those the bundle `kept`, which says what the audience may see, each link with
     /// the path that only the field as written, `raw`, can tell.
-    fn values(&self, i: usize, raw: &str, mut kept: VecDeque<String>) -> Vec<LoreValue> {
+    fn values(&self, i: usize, raw: &str, kept: VecDeque<String>) -> Vec<LoreValue> {
         let raw = raw.trim();
         let items = match is_list(raw) {
             true => list_items(raw),
             false => vec![scalar(raw).to_string()],
         };
+        let mut items = items.iter();
         let mut values = Vec::new();
-        for item in items {
-            let Some(next) = kept.front() else { break };
-            let to = link_target(&item).map(|name| (name, self.vault.resolve_from(i, name)));
-            let (shown, link) = match to {
-                None => (item.as_str(), None),
-                Some((_, Some(Target::Note(to)))) => {
-                    let note = &self.vault.notes[to];
-                    let path = self.exported.contains(&to).then(|| note.rel.clone());
-                    (note.stem.as_str(), path)
-                }
-                Some((name, _)) => (name, None),
-            };
-            if folded(next) != folded(shown) {
-                continue;
+        for text in kept {
+            // What the bundle left out, or wrote another way, is passed over without losing the place.
+            let mut ahead = items.clone();
+            let link = ahead.find_map(|item| self.link_of(i, item, &text));
+            if link.is_some() {
+                items = ahead;
             }
-            let text = kept.pop_front().unwrap_or_default();
-            values.push(link.map_or(LoreValue::Text(text), LoreValue::Link));
+            values.push(match link.flatten() {
+                Some(path) => LoreValue::Link(path),
+                None => LoreValue::Text(text),
+            });
         }
-        values.extend(kept.into_iter().map(LoreValue::Text));
         values.retain(|v| !matches!(v, LoreValue::Text(text) if text.trim().is_empty()));
         values
+    }
+
+    /// Whether `item`, as written in note `i`, is what the bundle calls `text`, and the path it links to.
+    fn link_of(&self, i: usize, item: &str, text: &str) -> Option<Option<String>> {
+        let same = |shown: &str| folded(shown) == folded(text);
+        let path = |to: usize| {
+            self.exported
+                .contains(&to)
+                .then(|| self.vault.notes[to].rel.clone())
+        };
+        if let Some(name) = link_target(item) {
+            return match self.vault.resolve_from(i, name) {
+                Some(Target::Note(to)) if same(name) || same(&self.vault.notes[to].stem) => Some(path(to)),
+                _ => same(name).then_some(None),
+            };
+        }
+        let mut to = None;
+        self.vault.each_linked_in(i, item, |j| to = to.or(Some(j)));
+        match to {
+            Some(to) => (same(item) || same(&self.vault.notes[to].stem)).then(|| path(to)),
+            None => same(item).then_some(None),
+        }
     }
 }
 
