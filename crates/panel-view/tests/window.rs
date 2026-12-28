@@ -392,6 +392,64 @@ fn cards_in_columns_that_fit_them(cx: &mut TestAppContext) {
     assert!(b.shows("dropped"));
 }
 
+/// A grid wider and taller than the window, with its names and its heads held in view.
+struct Wide(String);
+
+impl Panel for Wide {
+    fn view(&mut self, _: &Cx) -> Node {
+        let cell = |key: String| {
+            let c = column([text(&key)]).key(key).prop("clicks", true);
+            c.width(300.).height(100.).background("surface")
+        };
+        let line = |y: usize| {
+            let first = cell(format!("cell-0-{y}")).prop("hold", "left");
+            let rest = (1..10).map(|x| cell(format!("cell-{x}-{y}")));
+            row([first].into_iter().chain(rest)).gap(0.).width(3000.)
+        };
+        let top = line(0).prop("hold", "top");
+        let lines = [top].into_iter().chain((1..20).map(line));
+        let grid = scroll("grid", [column(lines).gap(0.).width(3000.)]).prop("axis", "both");
+        column([grid.grow(), text(&self.0)]).grow()
+    }
+
+    fn event(&mut self, event: Event, _: &mut Cx) {
+        if let Event::Clicked(c) = event {
+            self.0 = c.key;
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn names_held_beside_a_wide_grid(cx: &mut TestAppContext) {
+    let spec = PanelSpec::new("wide", "Wide", Dock::Centre, &|_, _| {
+        Box::new(Wide(String::new()))
+    });
+    let mut b = open(spec, cx);
+    let (corner, head, name) = (b.at("cell-0-0"), b.at("cell-5-0"), b.at("cell-0-4"));
+    let scroll = |b: &mut Bench, x: f32, y: f32| {
+        b.cx.simulate_event(ScrollEvent {
+            position: point(px(500.), px(400.)),
+            delta: ScrollDelta::Pixels(point(px(x), px(y))),
+            ..Default::default()
+        });
+        b.settle();
+    };
+    scroll(&mut b, -1200., 0.);
+    scroll(&mut b, 0., -200.);
+    // The corner stays, a head goes along with its column and a name with its row.
+    assert_eq!(b.at("cell-0-0"), corner);
+    assert_eq!(b.at("cell-5-0"), point(head.x - px(1200.), head.y));
+    assert_eq!(b.at("cell-0-4"), point(name.x, name.y - px(200.)));
+    // What is clicked there is what is drawn there, not the cell that passes under it.
+    b.click("cell-0-4");
+    b.heard("cell-0-4");
+    b.click("cell-0-0");
+    b.heard("cell-0-0");
+    scroll(&mut b, 1200., 0.);
+    scroll(&mut b, 0., 200.);
+    assert_eq!((b.at("cell-5-0"), b.at("cell-0-4")), (head, name));
+}
+
 #[gpui_kit::test]
 fn a_dialog(cx: &mut TestAppContext) {
     let mut b = gallery("over", cx);
