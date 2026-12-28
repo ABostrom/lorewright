@@ -64,7 +64,7 @@ And these switched off, for you to try:
 | [[Beliefs]] | view | experimental: each person's beliefs, doubts and lies in a grid, and the vault as one of them knows it; Beliefs panel; `knowledge`, `knows`, `stance` |
 | [[Continuity]] | rules | experimental: checks for dates and links that contradict each other, such as somebody at an event after their death; [[Continuity file]] |
 | [[Inventory]] | view | experimental: the items and goods of people, groups and places, with each item's history; Inventory panel; `inventory`, `move-item`; the `item` trait |
-| [[Storyboard]] | view | experimental: stories as threads, chapters and scenes, with the lore each scene needs; Context panel; `stories`, `story`; the `story`, `story-thread` and `story-scene` traits |
+| [[Storyboard]] | view | experimental: stories as threads, chapters and scenes, with the lore each scene needs; Storyboard and Context panels; `stories`, `story`; the `story`, `story-thread` and `story-scene` traits |
 | [[Whiteboard]] | view | experimental: a free canvas for notes, cards and arrows, as `.canvas` files; Whiteboard panel; `whiteboards`, `whiteboard`; a rule for cards of missing files |
 | [[Tables]] | view | experimental: notes in a table, edited like a spreadsheet; Tables panel, and tables inside notes |
 | [[Diagrams]] | tool | experimental: draws the flowcharts and sequence diagrams in `mermaid` blocks |

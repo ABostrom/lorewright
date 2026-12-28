@@ -42,7 +42,7 @@ fn of_trait(vault: &Vault, what: &str) -> Vec<usize> {
 }
 
 /// Every scene that a line of the story's note links to, in order.
-fn linked_scenes(vault: &Vault, story: usize, line: &str) -> Vec<usize> {
+pub fn linked_scenes(vault: &Vault, story: usize, line: &str) -> Vec<usize> {
     let to = links(line).into_iter();
     let notes = to.filter_map(|t| match vault.resolve_from(story, &t) {
         Some(Target::Note(i)) => Some(i),
@@ -94,7 +94,14 @@ impl Story {
         };
         let mut loose = own(SCENE);
         loose.retain(|s| !seen.contains(s));
-        let mut threads = own(THREAD);
+        // In the story's own order, and then the rest.
+        let mut threads = vault.linked(index, "threads");
+        threads.retain(|t| vault.notes[*t].is_a(THREAD));
+        for t in own(THREAD) {
+            if !threads.contains(&t) {
+                threads.push(t);
+            }
+        }
         for scene in chapters.iter().flat_map(|c| &c.scenes).chain(&loose) {
             for t in vault.linked(*scene, "threads") {
                 if vault.notes[t].is_a(THREAD) && !threads.contains(&t) {

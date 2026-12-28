@@ -30,14 +30,16 @@ pub fn commands() -> Vec<Command> {
         .args(Args::new(&StoriesArgs::command)),
         Command::new(
             "story",
-            "<outline|context|text|settle|new|add-scene|add-thread>: read a story, or add to it",
+            "<outline|context|text|settle|new|add-chapter|add-scene|add-thread|move-scene>: read a story, or add to it",
             &run_story,
         )
         .effect(Effect::Reads)
         .group(GROUP)
         .args(Args::new(&StoryArgs::command).effects(&[
             ("new", Effect::Writes),
+            ("add-chapter", Effect::Writes),
             ("add-scene", Effect::Writes),
+            ("move-scene", Effect::Writes),
             ("add-thread", Effect::Writes),
         ])),
     ]
@@ -93,6 +95,27 @@ enum What {
     New {
         /// The story's name.
         name: String,
+    },
+    /// Add a chapter after the others.
+    AddChapter {
+        /// The story.
+        story: String,
+        /// The chapter's name.
+        name: String,
+    },
+    /// Move a scene to the end of a chapter, before another scene, or out of the chapters.
+    MoveScene {
+        /// The scene.
+        scene: String,
+        /// To the end of this chapter, by its name or its number.
+        #[arg(long, value_name = "chapter", required_unless_present_any = ["before", "no_chapter"])]
+        chapter: Option<String>,
+        /// Before this scene.
+        #[arg(long, value_name = "scene", conflicts_with = "chapter")]
+        before: Option<String>,
+        /// Out of every chapter. It stays in the story.
+        #[arg(long, conflicts_with_all = ["chapter", "before"])]
+        no_chapter: bool,
     },
     /// Add a scene, at the end of a chapter if one is given.
     AddScene {
@@ -176,6 +199,30 @@ fn run_story(cx: &CommandCx, args: &[String]) -> Res {
                 },
             };
             make(cx, &name, |ops| write::new_scene(ops, &story, &name, to))
+        }
+        What::AddChapter { story, name } => {
+            let story = find(cx, &story)?;
+            let label = format!("new: {}", name.trim());
+            cx.report_change(&label, |ops| write::new_chapter(ops, &story, &name))
+        }
+        What::MoveScene {
+            scene,
+            chapter,
+            before,
+            no_chapter: _,
+        } => {
+            let i = cx.find(&scene)?;
+            let name = &cx.vault.notes[i].stem;
+            let story = Story::of(cx.vault, i).filter(|s| s.scenes().contains(&i));
+            let story = story.ok_or_else(|| format!("{name} is no scene of a story"))?;
+            let to = match (chapter, before) {
+                (Some(c), _) => write::To::End(story.chapter(&c)?),
+                (_, Some(b)) => write::To::Before(cx.find(&b)?),
+                _ => write::To::Nowhere,
+            };
+            cx.report_change(&format!("move {name}"), |ops| {
+                write::move_scene(ops, &story, i, to)
+            })
         }
         What::AddThread { story, name } => {
             let story = find(cx, &story)?;

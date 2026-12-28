@@ -99,12 +99,21 @@ impl World {
     }
 
     fn panel(&self, note: &str) -> Driver {
-        let spec: PanelSpec = STORYBOARD.panels().remove(0);
+        let spec: PanelSpec = STORYBOARD.panels().remove(1);
         let mut d = Driver::open(spec.make, self.vault(), self.schema());
         if !note.is_empty() {
             d.open_note(note);
         }
         d
+    }
+
+    fn board(&self) -> Driver {
+        let spec: PanelSpec = STORYBOARD.panels().remove(0);
+        Driver::open(spec.make, self.vault(), self.schema())
+    }
+
+    fn outline(&self) -> String {
+        self.run(&["story", "outline", "The Ninth Bell"])
     }
 
     /// Make the changes the panel asked for, on disk.
@@ -460,6 +469,21 @@ fn a_scene_is_added_where_it_belongs_and_the_rest_stays_as_written() {
             w.run(&["story", "outline", "The Ninth Bell"])
                 .contains("  3.1 After")
         );
+        w.run(&["story", "add-chapter", "The Ninth Bell", "The End"]);
+        w.run(&["story", "move-scene", "After", "--chapter", "The End"]);
+        w.run(&["story", "move-scene", "Ebb", "--before", "Low Tide"]);
+        w.run(&["story", "move-scene", "The Count", "--no-chapter"]);
+        let now = w.run(&["story", "outline", "The Ninth Bell"]);
+        assert!(now.contains("4. The End\n  4.1 After"), "{now}");
+        assert!(
+            now.contains("1. The Harbour\n  1.1 Ebb  (not written)\n  1.2 Low Tide  ("),
+            "{now}"
+        );
+        assert!(now.contains("\n  The Count  ("), "{now}");
+        assert!(
+            w.try_run(&["story", "move-scene", "Ebb", "--before", "The Count"], false)
+                .is_err()
+        );
         let refused = &["story", "add-scene", "The Ninth Bell", "X", "--chapter", "7"];
         assert!(w.try_run(refused, false).unwrap_err().contains("The Harbour"));
     });
@@ -505,5 +529,189 @@ fn a_context_is_copied_and_saved_as_it_is_printed() {
         let jobs = STORYBOARD.jobs();
         (jobs[0].run)(&cx, json).unwrap();
         assert_eq!(std::fs::read_to_string(&file[0]).unwrap().trim_end(), text);
+    });
+}
+
+const S: &str = "Stories/The Ninth Bell/Scenes";
+const DEBT: &str = "Stories/The Ninth Bell/Threads/The Debt.md";
+
+#[test]
+fn the_board_has_chapters_across_and_threads_or_people_down() {
+    let w = World::new();
+    w.on(|| {
+        let mut d = w.board();
+        for shown in [
+            "1. The Harbour",
+            "2. The Gate",
+            "No chapter",
+            "The Debt",
+            "No thread",
+            "1 to settle",
+        ] {
+            assert!(d.shows(shown), "{shown}: {:?}", d.words());
+        }
+        let inside = |d: &Driver, cell: &str, card: &str| d.node(cell).find(card).is_some();
+        assert!(inside(
+            &d,
+            &format!("cell:2:{DEBT}"),
+            &format!("card:{DEBT}:{S}/Two Lanterns.md")
+        ));
+        assert!(inside(&d, "cell:1:", &format!("card::{S}/Low Tide.md")));
+        assert!(inside(&d, "cell:0:", &format!("card::{S}/Loose End.md")));
+        d.set("view", "people");
+        assert!(
+            d.find(&format!("card:People/Tobias Quill.md:{S}/Two Lanterns.md"))
+                .is_some()
+        );
+        d.set("query", "lantern");
+        assert!(d.shows("1 shown") && d.find(&format!("card::{S}/Low Tide.md")).is_none());
+    });
+}
+
+#[test]
+fn a_scene_is_dragged_to_a_chapter_a_thread_and_a_place_in_the_order() {
+    let w = World::new();
+    w.on(|| {
+        let mut d = w.board();
+        let note = |n: &str| format!("note:{S}/{n}.md");
+        d.drop(&[&note("Loose End")], &format!("cell:1:{DEBT}"));
+        w.make(&mut d);
+        assert!(w.outline().contains("  1.3 Loose End"), "{}", w.outline());
+        assert_eq!(w.field("Loose End", "threads"), ["[[The Debt]]"]);
+        // Onto a scene: before it, and in its row.
+        d.drop(&[&note("Loose End")], &format!("card::{S}/Low Tide.md"));
+        w.make(&mut d);
+        assert!(w.outline().contains("  1.1 Loose End"), "{}", w.outline());
+        assert!(w.field("Loose End", "threads").is_empty());
+        d.drop(&[&note("Low Tide")], "chapter:2");
+        w.make(&mut d);
+        d.set(&format!("menu:card::{S}/Loose End.md"), "to:0");
+        w.make(&mut d);
+        assert!(
+            w.outline().contains("1. The Harbour\n  1.1 The Count  (not written): Tobias counts the coins.\n2. The Gate\n  2.1 Two Lanterns  (3 words): Wren pays.\n  2.2 Low Tide"),
+            "{}",
+            w.outline()
+        );
+        // What was in a comment, and the rest of the note, is as it was.
+        let body = w.body("The Ninth Bell");
+        assert!(body.contains("%%\n### Cut\n- [[Loose End]]\n%%"), "{body}");
+        assert!(body.contains("## Notes\n\n- [[Loose End]]"), "{body}");
+        d.drop(&["note:People/Wren Marrin.md"], "cell:1:");
+        assert!(matches!(&d.asked()[..], [Request::Say { error: true, .. }]));
+    });
+}
+
+#[test]
+fn chapters_are_renamed_moved_and_removed() {
+    let w = World::new();
+    w.on(|| {
+        let mut d = w.board();
+        d.set("chapter-menu:0", "right");
+        w.make(&mut d);
+        assert!(
+            w.outline().contains("1. The Gate\n  1.1 Two Lanterns"),
+            "{}",
+            w.outline()
+        );
+        assert!(
+            w.outline().contains("2. The Harbour\n  2.1 Low Tide"),
+            "{}",
+            w.outline()
+        );
+        d.set("chapter-menu:1", "left");
+        w.make(&mut d);
+        assert!(
+            w.outline().contains("1. The Harbour\n  1.1 Low Tide"),
+            "{}",
+            w.outline()
+        );
+        d.set("chapter-menu:1", "rename");
+        d.enter("name", "The Ninth Gate");
+        w.make(&mut d);
+        assert!(w.outline().contains("2. The Ninth Gate\n  2.1 Two Lanterns"));
+        d.set("chapter-menu:1", "remove");
+        w.make(&mut d);
+        assert!(w.outline().contains("No chapter\n  Loose End"), "{}", w.outline());
+        assert!(w.outline().contains("  Two Lanterns  ("));
+        assert!(w.body("The Ninth Bell").contains("## Notes"));
+    });
+}
+
+#[test]
+fn a_scene_is_added_in_a_cell_and_filled_in_beside_the_board() {
+    let w = World::new();
+    w.on(|| {
+        let mut d = w.board();
+        d.set(&format!("cell-menu:1:{DEBT}"), "add");
+        d.enter("name", "The Ledger");
+        w.make(&mut d);
+        assert!(w.outline().contains("  1.3 The Ledger"));
+        assert_eq!(w.field("The Ledger", "threads"), ["[[The Debt]]"]);
+        // It is open beside the board.
+        assert!(d.shows("Scene 1.3 in The Harbour"), "{:?}", d.words());
+        let ledger = |f: &str| format!("field:{f}:{S}/The Ledger.md");
+        d.set(&ledger("summary"), "Linnet reads it,\naloud.");
+        w.make(&mut d);
+        assert_eq!(w.field("The Ledger", "summary"), ["Linnet reads it, aloud."]);
+        // Typing is saved at a pause, and stays as it was typed.
+        d.typing(&ledger("turn"), "She shuts ");
+        assert!(d.asked().iter().any(|r| matches!(r, Request::After { .. })));
+        d.send(lorewright_panel::Event::tick("draft"));
+        w.make(&mut d);
+        assert_eq!(w.field("The Ledger", "turn"), ["She shuts"]);
+        assert_eq!(d.node(&ledger("turn")).props.text("value"), Some("She shuts "));
+        d.set(&ledger("to_settle"), "Whose hand it is in\n\nWhat year");
+        w.make(&mut d);
+        assert_eq!(
+            w.field("The Ledger", "to_settle"),
+            ["Whose hand it is in", "What year"]
+        );
+        d.set("pick:people", "People/Wren Marrin.md");
+        w.make(&mut d);
+        d.set("pick:place", "Places/Gate Room.md");
+        w.make(&mut d);
+        d.set("pick:caused_by", &*format!("{S}/The Count.md"));
+        w.make(&mut d);
+        assert_eq!(w.field("The Ledger", "place"), ["[[Gate Room]]"]);
+        assert!(d.shows("Caused by"));
+        d.click("drop:people:0");
+        w.make(&mut d);
+        assert!(w.field("The Ledger", "people").is_empty());
+        d.set(&format!("thread:{DEBT}"), false);
+        w.make(&mut d);
+        assert!(w.field("The Ledger", "threads").is_empty());
+        d.click(&format!("row:{DEBT}"));
+        assert!(d.shows("What Wren owes, and to whom."));
+        d.click("shut");
+        assert!(d.find("shut").is_none());
+    });
+}
+
+#[test]
+fn a_story_is_started_on_an_empty_board() {
+    let w = World::of(&[], &[]);
+    w.on(|| {
+        let mut d = w.board();
+        d.click("new-story");
+        d.enter("name", "Salt");
+        w.make(&mut d);
+        assert!(d.shows("No chapter") && d.shows("0 chapters · 0 scenes · 0 threads · 0 words written"));
+        for (button, name) in [
+            ("new-chapter", "One"),
+            ("new-thread", "The Debt"),
+            ("new-scene", "Low Tide"),
+        ] {
+            d.click(button);
+            d.enter("name", name);
+            w.make(&mut d);
+        }
+        assert!(d.shows("1. One") && d.shows("The Debt") && d.shows("Low Tide"));
+        d.click("new-thread");
+        d.enter("name", "A Bell");
+        w.make(&mut d);
+        assert_eq!(w.field("Salt", "threads"), ["[[The Debt]]", "[[A Bell]]"]);
+        d.set("thread-menu:Stories/Salt/Threads/A Bell.md", "up");
+        w.make(&mut d);
+        assert_eq!(w.field("Salt", "threads"), ["[[A Bell]]", "[[The Debt]]"]);
     });
 }

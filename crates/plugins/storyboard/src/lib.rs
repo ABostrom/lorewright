@@ -3,8 +3,10 @@
 //! write the scene. The app never writes a word of a story: people do, or their agents.
 //!
 //! [`read`] reads a story's notes, [`lore`] takes one note of lore apart, [`context`] gathers what a
-//! scene or a chapter needs, [`write`] makes the changes, [`panel`] shows it and [`cli`] is the commands.
+//! scene or a chapter needs, [`write`] makes the changes, [`board`] sets the scenes out by chapter and
+//! thread, [`panel`] is what stands beside a note, and [`cli`] is the commands.
 
+mod board;
 mod cli;
 mod context;
 mod lore;
@@ -42,7 +44,7 @@ impl Plugin for Storyboard {
     }
 
     fn panels(&self) -> Vec<PanelSpec> {
-        vec![panel::spec()]
+        vec![board::spec(), panel::spec()]
     }
 
     fn jobs(&self) -> Vec<Job> {

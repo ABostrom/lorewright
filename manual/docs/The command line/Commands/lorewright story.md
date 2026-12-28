@@ -17,6 +17,19 @@ Work on one story: a note with chapters, each with its scenes in order. A scene 
 %% help: start %%
 `lorewright story <command>`
 
+### story add-chapter
+
+`lorewright story add-chapter <story> <name>`
+
+Add a chapter after the others.
+
+| Argument | What |
+|---|---|
+| `<story>` | The story |
+| `<name>` | The chapter's name |
+
+*It changes the vault.*
+
 ### story add-scene
 
 `lorewright story add-scene <story> <name> [--chapter <chapter>]`
@@ -56,6 +69,21 @@ What to read before writing a scene or a chapter: the plan, the voice, the story
 | `--chapter <chapter>` | A chapter of the story, by its name or its number |
 
 Notes, headings and parts in the scene's `leave_out` stay out of it
+
+### story move-scene
+
+`lorewright story move-scene <scene> [--chapter <chapter>] [--before <scene>] [--no-chapter]`
+
+Move a scene to the end of a chapter, before another scene, or out of the chapters.
+
+| Argument | What |
+|---|---|
+| `<scene>` | The scene |
+| `--chapter <chapter>` | To the end of this chapter, by its name or its number |
+| `--before <scene>` | Before this scene |
+| `--no-chapter` | Out of every chapter. It stays in the story |
+
+*It changes the vault.*
 
 ### story new
 
@@ -107,6 +135,8 @@ lorewright plugins --on storyboard
 lorewright story new "The Ninth Bell"
 lorewright story add-scene "The Ninth Bell" "Low Tide" --chapter "The harbour"
 lorewright story add-thread "The Ninth Bell" "The Debt"
+lorewright story add-chapter "The Ninth Bell" "The gate"
+lorewright story move-scene "Low Tide" --chapter "The gate"
 lorewright story outline "The Ninth Bell"
 lorewright story context "Low Tide"
 lorewright story context "The Ninth Bell" --chapter 1

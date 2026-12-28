@@ -72,7 +72,7 @@ fn save(cx: &JobCx, json: &str) -> Result<Answer, String> {
     Ok(Answer::new(format!("Saved {name}")))
 }
 
-fn context(vault: &Vault, scene: usize, chapter: bool) -> Context {
+pub fn context(vault: &Vault, scene: usize, chapter: bool) -> Context {
     let story = Story::of(vault, scene);
     let at = story.as_ref().and_then(|s| s.place(scene)).filter(|_| chapter);
     let of = at.map_or(Of::Scene(scene), |(c, _)| Of::Chapter(c - 1));
@@ -111,7 +111,7 @@ enum Naming {
 }
 
 /// `1,234 words`.
-fn many(n: usize) -> String {
+pub fn many(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, d) in digits.chars().enumerate() {
@@ -123,7 +123,7 @@ fn many(n: usize) -> String {
     out
 }
 
-fn number(n: usize) -> Node {
+pub fn number(n: usize) -> Node {
     text(many(n)).small().muted()
 }
 

@@ -38,7 +38,7 @@ A story is three kinds of ordinary note:
 | `story-scene` | one scene | its plan in the fields, its prose in the text |
 
 The chapters are smaller headings under `## Chapters` in the story's note, each with a list of its scenes.
-Move a line to move a scene:
+Move a line to move a scene, or drag it on the board:
 
 ```markdown
 ## Voice
@@ -54,6 +54,23 @@ Close to Wren. Short sentences.
 ```
 
 A scene that no chapter lists is still part of the story, under **No chapter**.
+
+## The board
+
+The **Storyboard** panel sets a story out with its chapters across and its threads down. Each scene is a card in
+the row of its main thread, the first of its `threads`. In the rows of its other threads it is a thin line with
+its name. **People** puts the people down the side instead.
+
+- Drag a card to another chapter or another thread, or onto a card to go before it. In a new row the scene gets
+  that thread as its main one; under **People**, that person is added to it.
+- **Add thread**, **Add chapter** and **Add scene** make new ones. A right click in an empty place adds a scene
+  with that chapter and thread.
+- The menu of a chapter renames, moves or removes it. The scenes of a removed chapter stay, under **No chapter**.
+  A right click on a thread moves its row.
+- A click on a card opens its plan beside the board, to fill in there. A click on a thread shows what it is about.
+- A thread that is missing from the last chapters says where it was last seen, and a scene with something still to
+  settle says how many.
+- Ctrl Z takes back the last change.
 
 ## A scene's plan
 
@@ -119,6 +136,8 @@ lorewright story add-scene "The Ninth Bell" "Low Tide" --chapter "The harbour"
 lorewright add "Low Tide" people "Wren Marrin" "Tobias Quill"
 lorewright set "Low Tide" place Harrowmouth
 lorewright story context "Low Tide"
+lorewright story add-chapter "The Ninth Bell" "The gate"
+lorewright story move-scene "Low Tide" --chapter "The gate"
 lorewright story outline "The Ninth Bell"
 lorewright story text "The Ninth Bell"
 ```

@@ -3,4 +3,5 @@ name = "story"
 body = ["Premise", "Voice", "Chapters"]
 
 [fields]
+threads = { type = "list<link>", to = ["story-thread"], note = "what it follows, in the order of the board" }
 summary = { type = "text", note = "the story in a sentence" }
