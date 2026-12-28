@@ -1,0 +1,18 @@
+# One scene of a story: its plan in the fields, its prose in the text.
+name = "story-scene"
+
+[fields]
+story = { type = "link", to = ["story"] }
+summary = { type = "text", note = "what happens" }
+question = { type = "text", note = "what the reader is waiting to learn" }
+turn = { type = "text", note = "what is decided or changed by the end" }
+point_of_view = { type = "link", note = "the person it is told through" }
+people = { type = "list<link>", note = "the people in it" }
+place = { type = "link", note = "where it happens", place = true }
+date = { type = "text", note = "when it happens in the world, whatever its place in the story" }
+threads = { type = "list<link>", to = ["story-thread"], note = "the main one first" }
+lore = { type = "list<link>", note = "other notes it needs" }
+caused_by = { type = "list<link>", to = ["story-scene"], note = "the scenes that bring it about" }
+hold_back = { type = "list<text>", note = "what it must not give away" }
+to_settle = { type = "list<text>", note = "what the lore doesn't say yet" }
+leave_out = { type = "list<text>", note = "what its context goes without: [[Note]], [[Note#Heading]], or a part's name" }
