@@ -79,6 +79,7 @@ fn list() -> Vec<Entry> {
         Plain(&lorewright_knowledge::BELIEFS),
         Plain(&lorewright_continuity::CONTINUITY),
         Plain(&lorewright_inventory::INVENTORY),
+        Plain(&lorewright_storyboard::STORYBOARD),
         Plain(&lorewright_widget_gallery::WIDGET_GALLERY),
     ]
 }

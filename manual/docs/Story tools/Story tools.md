@@ -33,6 +33,7 @@ Tools for running a world as well as writing it down:
 - **How people are addressed**: [[Roles and titles]].
 - **New lore on demand**: [[Generators]] and the [[Generate panel]].
 - **Items and who has them**: [[Inventory]] (experimental).
+- **Stories, scene by scene**: [[Storyboard]] (experimental).
 - **Things to give players**: [[Handouts]] and the [[Handout panel]].
 
 ## Start here

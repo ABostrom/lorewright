@@ -1,0 +1,18 @@
+[package]
+name = "lorewright-storyboard"
+description = "Lorewright plugin: stories as threads and scenes, with the lore each scene needs"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-panel = { path = "../../panel" }
+lorewright-parts = { path = "../../parts" }
+lorewright-plugin = { path = "../../plugin" }
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

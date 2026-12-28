@@ -45,7 +45,10 @@ NOTES = {
 def commands(page):
     """The page's commands: the `lorewright` lines of its code blocks, then its Python scripts."""
     out = []
-    for block in re.findall(r"^ *```(?:sh|bash)?\n(.*?)^ *```", page, re.S | re.M):
+    # Blocks in another language are read too, or the end of one would pass for the start of the next.
+    for lang, block in re.findall(r"^ *```(\S*)\n(.*?)^ *```", page, re.S | re.M):
+        if lang not in ("", "sh", "bash"):
+            continue
         for line in block.splitlines():
             line = line.strip()
             if re.match(r"(cat \S+ \| )?lorewright ", line):

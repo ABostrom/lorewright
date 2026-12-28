@@ -1,0 +1,7 @@
+# Something a story follows from scene to scene: a marriage, a betrayal, a search.
+name = "story-thread"
+
+[fields]
+story = { type = "link", to = ["story"] }
+summary = { type = "text", note = "what the reader is following" }
+about = { type = "list<link>", note = "the notes it is about" }

@@ -1,0 +1,6 @@
+# A story: its premise, its voice, and its chapters with their scenes in order. The Storyboard plugin reads it.
+name = "story"
+body = ["Premise", "Voice", "Chapters"]
+
+[fields]
+summary = { type = "text", note = "the story in a sentence" }

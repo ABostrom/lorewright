@@ -59,6 +59,7 @@ members = [
     "crates/plugins/system-map",
     "crates/plugins/tables",
     "crates/plugins/inventory",
+    "crates/plugins/storyboard",
     "crates/plugins/tasks",
     "crates/plugins/tasks/api",
     "crates/plugins/ties",
