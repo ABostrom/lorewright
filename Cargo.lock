@@ -5284,6 +5284,7 @@ dependencies = [
  "lorewright-rpg-pack",
  "lorewright-site-plugin",
  "lorewright-stamp",
+ "lorewright-storyboard",
  "lorewright-sync-api",
  "lorewright-sync-plugin",
  "lorewright-system-map",
@@ -5387,6 +5388,20 @@ dependencies = [
  "lorewright-note-block",
  "lorewright-plugin",
  "lorewright-registry",
+ "tempfile",
+]
+
+[[package]]
+name = "lorewright-storyboard"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-panel",
+ "lorewright-parts",
+ "lorewright-plugin",
+ "regex",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 

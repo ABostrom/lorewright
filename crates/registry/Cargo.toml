@@ -22,6 +22,7 @@ lorewright-code-wiki = { path = "../plugins/code-wiki" }
 lorewright-stamp = { path = "../plugins/stamp" }
 lorewright-system-map = { path = "../plugins/system-map" }
 lorewright-inventory = { path = "../plugins/inventory" }
+lorewright-storyboard = { path = "../plugins/storyboard" }
 lorewright-tasks = { path = "../plugins/tasks" }
 lorewright-continuity = { path = "../plugins/continuity" }
 lorewright-conversations = { path = "../plugins/conversations" }

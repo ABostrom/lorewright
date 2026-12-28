@@ -102,6 +102,8 @@ pages:
   - "[[lorewright inventory]]"
   - "[[lorewright move-item]]"
   - "[[lorewright rumours]]"
+  - "[[lorewright stories]]"
+  - "[[lorewright story]]"
 ---
 # The command line
 

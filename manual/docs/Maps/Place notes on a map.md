@@ -35,7 +35,6 @@ anything not yet written can be placed later.
 5. **From the command line**, for many at once:
 
    ```
-   lorewright maps place world "Ashwick" --near 0.42,0.61   # a free spot on dry land near there
    lorewright maps fill 0.19,0.69 --save "Greyfen"
    lorewright build                                         # every place map, the World Map note
    ```

@@ -1216,6 +1216,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-storyboard"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-panel",
+ "lorewright-parts",
+ "lorewright-plugin",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lorewright-sync-api"
 version = "0.1.0"
 dependencies = [
@@ -2064,6 +2077,14 @@ version = "2.0.0"
 dependencies = [
  "lorewright-plugin-kit",
  "lorewright-stamp",
+]
+
+[[package]]
+name = "storyboard"
+version = "2.0.0"
+dependencies = [
+ "lorewright-plugin-kit",
+ "lorewright-storyboard",
 ]
 
 [[package]]
