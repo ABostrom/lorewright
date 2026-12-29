@@ -233,7 +233,8 @@ impl BoardPanel {
             } else {
                 "No thread"
             };
-            return column([text(none).muted()]).pad(8.).width(NAMES);
+            let name = column([text(none).muted()]).pad(8.).width(NAMES);
+            return name.background("surface");
         };
         let n = &vault.notes[i];
         let mut rows = vec![text(&n.stem).style("strong")];
@@ -360,7 +361,11 @@ impl BoardPanel {
     fn grid(&self, vault: &Vault, story: &Story, fits: &[usize]) -> Node {
         let line = || divider().prop("axis", "y");
         let across = |first: Node, rest: Vec<Node>| {
-            let rest = rest.into_iter().flat_map(|c| [line(), c]);
+            // The names stay in view, with the line beside them.
+            let first = row([first, line()]).align("stretch").gap(0.).prop("hold", "left");
+            let last = rest.len() - 1;
+            let rest = rest.into_iter().enumerate();
+            let rest = rest.flat_map(|(i, c)| [Some(c), (i < last).then(line)]).flatten();
             row([first].into_iter().chain(rest)).align("stretch").gap(0.)
         };
         let columns = 0..=story.chapters.len();
@@ -370,14 +375,15 @@ impl BoardPanel {
             .width(NAMES)
             .pad(8.);
         let tops = columns.clone().map(|c| self.chapter(story, c)).collect();
-        let mut lines = vec![across(corner, tops)];
+        let top = column([across(corner, tops), divider()]).gap(0.);
+        let mut lines = vec![top.background("surface").prop("hold", "top")];
         for (k, r) in self.rows(vault, story).into_iter().enumerate() {
             let hue = r.map_or("border", |_| HUES[k % HUES.len()]);
             let cells = columns
                 .clone()
                 .map(|c| self.cell(vault, story, r, c, hue, fits))
                 .collect();
-            lines.push(divider());
+            lines.extend((k > 0).then(divider));
             lines.push(across(self.name(vault, story, r, hue), cells));
         }
         let wide = NAMES + (CHAPTER + 1.) * (story.chapters.len() + 1) as f32;

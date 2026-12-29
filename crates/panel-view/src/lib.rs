@@ -9,6 +9,7 @@ mod control;
 mod draw;
 pub mod drawings;
 mod env;
+mod hold;
 mod keys;
 mod list;
 mod look;

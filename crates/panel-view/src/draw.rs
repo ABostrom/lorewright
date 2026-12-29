@@ -26,6 +26,7 @@ use lorewright_plugin_ui::{self as ui, dialog};
 
 use crate::Carried;
 use crate::control::{TextState, words};
+use crate::hold::Held;
 use crate::look::{GAP, colour, dress, icon, pixels};
 use crate::rtl;
 use crate::runner::{Ask, is_list};
@@ -161,7 +162,12 @@ impl PanelView {
             false => place.room(false),
         };
         let el = self.widget(node, inside, window, cx);
-        self.frame(el, node, place, cx).into_any_element()
+        let el = self.frame(el, node, place, cx);
+        match (node.props.text("hold"), self.controls.within.last()) {
+            (Some("left"), Some(s)) => Held::left(el, s.clone()).into_any_element(),
+            (Some("top"), Some(s)) => Held::top(el, s.clone()).into_any_element(),
+            _ => el,
+        }
     }
 
     /// The children of a node, in their places.
@@ -765,6 +771,11 @@ impl PanelView {
     fn draw_scroll(&mut self, node: &Node, at: Place, window: &mut Window, cx: &mut Context<Self>) -> Drawn {
         let axis = node.props.text("axis").unwrap_or("y");
         let handle = self.controls.scrolls.entry(node.key.clone()).or_default().clone();
+        self.controls.within.push(handle.clone());
+        // One that only scrolls sideways has a height for what is in it to fill.
+        let room = at.across(false).room(axis == "x" && at.room);
+        let children = self.draw_children(node, room, window, cx);
+        self.controls.within.pop();
         let mut inner = div()
             .id("scroll")
             .track_scroll(&handle)
@@ -773,8 +784,7 @@ impl PanelView {
             .flex()
             .flex_col()
             .gap(pixels(node, "gap").unwrap_or(px(GAP)))
-            // One that only scrolls sideways has a height for what is in it to fill.
-            .children(self.draw_children(node, at.across(false).room(axis == "x" && at.room), window, cx));
+            .children(children);
         inner = match axis {
             "x" => inner.overflow_x_scroll().restrict_scroll_to_axis(),
             "both" => inner.overflow_scroll(),

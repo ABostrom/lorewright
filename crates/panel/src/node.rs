@@ -39,7 +39,8 @@ pub struct WidgetSpec {
 /// and what a screen reader says for a button with only an icon, which must have one. `drag`: what it
 /// carries when dragged; `accept`: the
 /// kinds of thing that may be dropped on it (see [`crate::Drop`]). `clicks`: clicking it sends
-/// [`crate::Event::Clicked`], for widgets that don't by themselves.
+/// [`crate::Event::Clicked`], for widgets that don't by themselves. `hold`: `left` or `top`, the edge of
+/// the scroll it is in where it stays in view, over what passes under it, so it wants a `background`.
 pub const COMMON: &[&str] = &[
     "width",
     "height",
@@ -63,6 +64,7 @@ pub const COMMON: &[&str] = &[
     "drag",
     "accept",
     "clicks",
+    "hold",
 ];
 
 /// The theme's colours, by what they are for: a panel names one and follows whatever theme is on.

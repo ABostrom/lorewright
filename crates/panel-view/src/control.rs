@@ -30,6 +30,8 @@ pub(crate) struct Controls {
     pub folded: HashMap<String, bool>,
     pub splits: HashMap<String, Entity<ResizableState>>,
     pub scrolls: HashMap<String, ScrollHandle>,
+    /// The scrolls round what is being drawn, the nearest last.
+    pub within: Vec<ScrollHandle>,
     pub handles: HashMap<String, FocusHandle>,
     /// Where the widgets that popovers sit beside are.
     pub places: HashMap<String, Bounds<Pixels>>,

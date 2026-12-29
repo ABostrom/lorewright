@@ -197,6 +197,8 @@ And these habits:
   `grow` by 1 are equally wide. With `fit`, a scroll and a column round it are only as tall as what is in
   them until that is all the room there is. When both a `fit` column and the one round it `accept`, only the
   inner one lights up, for either.
+- With `hold`: `left` or `top`, a widget stays in view at that edge of the scroll it is in, over what passes
+  under it: the names down the side of a wide grid. Give it a `background`.
 - A `card` with `drag` follows the pointer as it looks, and leaves an empty place behind. Anything else is
   carried by its name.
 - A box in a row is 180 pixels wide, and in a column as wide as the column.
