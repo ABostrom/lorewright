@@ -34,11 +34,11 @@ Make notes with the vault's generators and pipelines (the generators plugin). Sh
 | `--reroll <key>` | Reroll one draft by key, or one field of it by key.field, leaving the rest (repeatable) |
 | `--choices <key.field>` | Show what a field of the draft could be instead (key.field), to give one with --pin |
 | `--fix <conflict=fixer>` | Apply a conflict's fixer: conflict=fixer (repeatable) |
-| `--use <key=note>` | Fill a place in the draft with a note the vault has: key=note (`folk.0=Edda`). `key=` drafts a new one there again. Repeatable |
+| `--use <key=note>` | Fill a place in the draft with a note the vault has: key=note (`village.0/folk.0=Edda`). `key=` drafts a new one there again. Repeatable |
 | `--count <stage=n>` | How many new notes a stage makes for each it starts from: stage=2 or stage=1-3. For this and the four after it, nothing after the `=` goes back to what the pipeline says, and all are repeatable |
 | `--chance <stage=odds>` | How often a stage makes each of its notes, or gives a field a value: stage=0.5, stage.field=0.2, stage.field=never, stage=always |
 | `--limit <stage.field=values>` | What a field may be in a stage's notes: stage.field=20-40, or values split on ';' |
-| `--between <stage=note>` | Who a stage of ties is between, by note or key: stage=Edda, or stage=Edda;folk.0 for both ends |
+| `--between <stage=note>` | Who a stage of ties is between, by note or key: stage=Edda, or stage=Edda;village.0/folk.0 for both ends |
 | `--surnames <stage=allow>` | Whether a stage may give somebody new the surname of people they aren't related to: stage=allow |
 | `--move <key.field=who>` | Move an existing note that --use put here, with whoever lives with them: key.field=household, =alone, or =Nell;Una for just those. `key.field=stay` leaves them where they are. Repeatable |
 | `--left <note.field=who>` | What becomes of a link that somebody who moves leaves behind: note.field=empty, =keep, or the note that takes it (repeatable) |
