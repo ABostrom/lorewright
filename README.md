@@ -24,9 +24,10 @@ It is open source under the MIT licence: use it, change it and ship it however y
 
 ## Try it
 
-Take the newest build: the one at the **top** of the [releases page](https://github.com/ABostrom/lorewright/releases),
-under its **Assets**. (Not the one GitHub labels *Latest*: that is the last numbered release, which is older and has
-no Linux app.)
+Take the newest [release](https://github.com/ABostrom/lorewright/releases/latest), under its **Assets**. (The
+[pre-releases](https://github.com/ABostrom/lorewright/releases) listed with it are built from every change. An
+installed copy moves on to those by itself: to stay on numbered releases, choose **Tagged releases only** in Settings,
+Updates.)
 
 **Windows:** run `Lorewright-win-Setup.exe`. It keeps itself up to date. Windows may say it "protected your PC",
 because the installer isn't signed yet: choose **More info**, then **Run anyway**. To run it without installing,
@@ -36,7 +37,7 @@ and start `Lorewright.exe`.
 **Linux:** download `Lorewright.AppImage`, allow it to run (`chmod +x Lorewright.AppImage`)
 and open it. It keeps itself up to date too, and runs on Ubuntu 22.04, Debian 12, Fedora 36 or newer.
 
-**Mac (beta):** `Lorewright-osx-Setup.pkg`, on the newest release that has one. macOS asks you to allow it first:
+**Mac (beta):** `Lorewright-osx-Setup.pkg`. macOS asks you to allow it first:
 see [Install Lorewright](manual/docs/Getting%20started/Install%20Lorewright.md). It has only been tried on GitHub's Macs.
 
 The command line tool comes with the Windows app, and is

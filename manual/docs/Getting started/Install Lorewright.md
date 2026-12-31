@@ -13,9 +13,9 @@ next: "[[Open a vault]]"
 ## Before you start
 
 Builds are published on GitHub at
-[ABostrom/lorewright](https://github.com/ABostrom/lorewright/releases). Take the one at the **top** of
-that page and open its **Assets**: it is built from the newest change. The one GitHub labels *Latest*
-is the last numbered release, which is older.
+[ABostrom/lorewright](https://github.com/ABostrom/lorewright/releases). Take the
+[newest release](https://github.com/ABostrom/lorewright/releases/latest) and open its **Assets**. The
+pre-releases listed with it are built from every change: newer, and less tried.
 
 ## Steps
 
@@ -33,7 +33,7 @@ blocks unsigned programs.
 GitHub's build machines, so please
 [report](https://github.com/ABostrom/lorewright/issues) what doesn't work.
 
-1. Download `Lorewright-osx-Setup.pkg` from the newest release that has one, and open it. macOS
+1. Download `Lorewright-osx-Setup.pkg` from the release, and open it. macOS
    says it can't check who made it, because Lorewright isn't registered with Apple yet. Close that
    message.
 2. In System Settings, Privacy & Security, scroll down to Security and click **Open Anyway**. The
