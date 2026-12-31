@@ -1469,11 +1469,11 @@ Shows the draft and its conflicts; nothing is written until --lock. Keep a draft
 - `--reroll <key>`: Reroll one draft by key, or one field of it by key.field, leaving the rest (repeatable) (repeatable)
 - `--choices <key.field>`: Show what a field of the draft could be instead (key.field), to give one with --pin
 - `--fix <conflict=fixer>`: Apply a conflict's fixer: conflict=fixer (repeatable) (repeatable)
-- `--use <key=note>`: Fill a place in the draft with a note the vault has: key=note (`folk.0=Edda`). `key=` drafts a new one there again. Repeatable (repeatable)
+- `--use <key=note>`: Fill a place in the draft with a note the vault has: key=note (`village.0/folk.0=Edda`). `key=` drafts a new one there again. Repeatable (repeatable)
 - `--count <stage=n>`: How many new notes a stage makes for each it starts from: stage=2 or stage=1-3. For this and the four after it, nothing after the `=` goes back to what the pipeline says, and all are repeatable (repeatable)
 - `--chance <stage=odds>`: How often a stage makes each of its notes, or gives a field a value: stage=0.5, stage.field=0.2, stage.field=never, stage=always (repeatable)
 - `--limit <stage.field=values>`: What a field may be in a stage's notes: stage.field=20-40, or values split on ';' (repeatable)
-- `--between <stage=note>`: Who a stage of ties is between, by note or key: stage=Edda, or stage=Edda;folk.0 for both ends (repeatable)
+- `--between <stage=note>`: Who a stage of ties is between, by note or key: stage=Edda, or stage=Edda;village.0/folk.0 for both ends (repeatable)
 - `--surnames <stage=allow>`: Whether a stage may give somebody new the surname of people they aren't related to: stage=allow (repeatable)
 - `--move <key.field=who>`: Move an existing note that --use put here, with whoever lives with them: key.field=household, =alone, or =Nell;Una for just those. `key.field=stay` leaves them where they are. Repeatable (repeatable)
 - `--left <note.field=who>`: What becomes of a link that somebody who moves leaves behind: note.field=empty, =keep, or the note that takes it (repeatable) (repeatable)
@@ -1489,9 +1489,9 @@ Shows the draft and its conflicts; nothing is written until --lock. Keep a draft
 ```
 lorewright gen list
 lorewright gen village --from Greyvale --seed 7 --save draft.json
-lorewright gen --request draft.json --choices village.0.trade
+lorewright gen --request draft.json --choices village.0.size
 lorewright gen village --from Greyvale --count folk=3 --limit "folk.trade=smith; miller" --save-preset "Smiths and millers"
-lorewright gen --request draft.json --reroll inn --save draft.json
+lorewright gen --request draft.json --reroll village.0/folk.1 --save draft.json
 lorewright gen --request draft.json --lock
 ```
 

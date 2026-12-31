@@ -849,6 +849,37 @@ fn a_run_adds_to_what_is_there() {
 }
 
 #[test]
+fn a_stage_that_adds_to_somebody_never_picks_them() {
+    let root = peopled("itself");
+    let w = |rel: &str, text: &str| std::fs::write(root.join(".lorewright").join(rel), text).unwrap();
+    w(
+        "generators/feud.toml",
+        "makes = [\"character\"]\n[from.character]\nlocation = \"its.location\"\n[fields]\nrivals = { query = 'character && location == \"{location}\"' }\n",
+    );
+    w(
+        "pipelines/folk.toml",
+        "[[stage]]\nid = \"folk\"\ngenerator = \"person\"\nn = 2\n[[stage]]\nid = \"feuds\"\ngenerator = \"feud\"\nto = \"folk\"\n",
+    );
+    let v = lorewright_core::vault::Vault::open(&root).unwrap();
+    let s = Schema::load(&root.join(".types")).unwrap();
+    for seed in 0..20 {
+        let req = pipeline::Request {
+            run: "folk".into(),
+            from: Some("Farhold".into()),
+            seed,
+            ..Default::default()
+        };
+        let out = Generators::new(&root)
+            .run(&mut Ops::new(&v, Some(&s), "t"), &req)
+            .unwrap();
+        for m in &out.drafts {
+            let rival = &m.draft.get("rivals").unwrap()[0];
+            assert_ne!(rival, &format!("[[{}]]", m.draft.name), "seed {seed}");
+        }
+    }
+}
+
+#[test]
 fn a_note_of_the_vaults_can_fill_a_place() {
     let root = peopled("fill");
     let v = lorewright_core::vault::Vault::open(&root).unwrap();

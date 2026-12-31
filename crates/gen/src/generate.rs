@@ -181,6 +181,8 @@ impl<'g, 'w> Generator<'g, 'w> {
         let mut d = Draft {
             generator: preset.id.clone(),
             traits: preset.makes.clone(),
+            // Known already, a query must not pick the note itself.
+            name: req.name.clone().unwrap_or_default(),
             ..Default::default()
         };
         // 1. What the starting note passes on.
@@ -293,9 +295,7 @@ impl<'g, 'w> Generator<'g, 'w> {
             d.put("status", vec![status]);
         }
         // 4. The name.
-        if let Some(n) = &req.name {
-            d.name = n.clone();
-        } else {
+        if req.name.is_none() {
             self.stand_at("name", req);
             if options::names_people(&preset) {
                 self.surnames = req.surnames.clone();

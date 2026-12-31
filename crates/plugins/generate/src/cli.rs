@@ -26,7 +26,7 @@ pub fn commands() -> Vec<Command> {
 #[derive(Parser)]
 #[command(
     name = "gen",
-    after_help = "Examples:\n  lorewright gen list\n  lorewright gen village --from Greyvale --seed 7 --save draft.json\n  lorewright gen --request draft.json --choices village.0.trade\n  lorewright gen village --from Greyvale --count folk=3 --limit \"folk.trade=smith; miller\" --save-preset \"Smiths and millers\"\n  lorewright gen --request draft.json --reroll inn --save draft.json\n  lorewright gen --request draft.json --lock"
+    after_help = "Examples:\n  lorewright gen list\n  lorewright gen village --from Greyvale --seed 7 --save draft.json\n  lorewright gen --request draft.json --choices village.0.size\n  lorewright gen village --from Greyvale --count folk=3 --limit \"folk.trade=smith; miller\" --save-preset \"Smiths and millers\"\n  lorewright gen --request draft.json --reroll village.0/folk.1 --save draft.json\n  lorewright gen --request draft.json --lock"
 )]
 struct GenArgs {
     /// A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name).
@@ -63,8 +63,8 @@ struct GenArgs {
     /// Apply a conflict's fixer: conflict=fixer (repeatable).
     #[arg(long, value_name = "conflict=fixer")]
     fix: Vec<String>,
-    /// Fill a place in the draft with a note the vault has: key=note (`folk.0=Edda`). `key=` drafts a new
-    /// one there again. Repeatable.
+    /// Fill a place in the draft with a note the vault has: key=note
+    /// (`village.0/folk.0=Edda`). `key=` drafts a new one there again. Repeatable.
     #[arg(long = "use", value_name = "key=note")]
     use_: Vec<String>,
     /// How many new notes a stage makes for each it starts from: stage=2 or stage=1-3. For this and the
@@ -78,7 +78,8 @@ struct GenArgs {
     /// What a field may be in a stage's notes: stage.field=20-40, or values split on ';'.
     #[arg(long, value_name = "stage.field=values")]
     limit: Vec<String>,
-    /// Who a stage of ties is between, by note or key: stage=Edda, or stage=Edda;folk.0 for both ends.
+    /// Who a stage of ties is between, by note or key: stage=Edda, or
+    /// stage=Edda;village.0/folk.0 for both ends.
     #[arg(long, value_name = "stage=note")]
     between: Vec<String>,
     /// Whether a stage may give somebody new the surname of people they aren't related to: stage=allow.
@@ -251,12 +252,16 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
         req.at = Some(map::point(a)?);
     }
     for o in off {
+        let o = stage_of(&g, &req, &o)?;
         if !req.off.contains(&o) {
             req.off.push(o);
         }
     }
+    // The drafts named here, which the run must make: a mistyped key would change nothing, unsaid.
+    let mut named: Vec<String> = Vec::new();
     for u in use_ {
         let (key, note) = (u.split_once('=')).ok_or(format!("--use wants key=note: {u}"))?;
+        named.push(key.into());
         req = match note.trim() {
             "" => existing::make_new(&req, key),
             note => existing::use_note(&req, key, note),
@@ -277,6 +282,7 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
         let (key, field) = target
             .rsplit_once('.')
             .ok_or(format!("--pin wants key.field=value: {p}"))?;
+        named.push(key.into());
         let values = value
             .split(';')
             .map(|v| v.trim().to_string())
@@ -289,6 +295,7 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
         req = pipeline::unpin(&req, key, field);
     }
     for k in reroll {
+        named.push(field_of(&k).map_or(k.as_str(), |(key, _)| key).into());
         req = match field_of(&k) {
             Some((key, field)) => g.reroll_field(cx.vault, cx.schema, &req, key, field)?,
             None => g.reroll(&req, &k),
@@ -301,6 +308,18 @@ fn run_gen(cx: &CommandCx, args: &[String]) -> Res<String> {
         req = g.fix(&req, c, fixer)?;
     }
     req = moves(req, &move_, &left)?;
+    named.extend((move_.iter()).filter_map(|m| Some(field_of(m.split_once('=')?.0)?.0.to_string())));
+    // A preset, or a run from many notes, has no drafts of its own to look in.
+    if !named.is_empty() && save_preset.is_none() && each.is_none() {
+        let out = g.run(&mut Ops::new(cx.vault, cx.schema, "gen keys"), &req)?;
+        let keys: Vec<&str> = out.drafts.iter().map(|m| m.key.as_str()).collect();
+        if let Some(no) = named.iter().find(|n| !keys.contains(&n.as_str())) {
+            return Err(format!(
+                "no draft '{no}' in this run (there is {})",
+                keys.join(", ")
+            ));
+        }
+    }
     if let Some(p) = &save {
         std::fs::write(p, serde_json::to_string_pretty(&req).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
@@ -833,5 +852,48 @@ mod tests {
         );
         assert!(run(&["village", "--at", "here"]).is_err());
         assert!(run(&["village", "--seed", "1"]).is_err());
+    }
+
+    #[test]
+    fn a_key_with_no_draft_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let w = |rel: &str, text: &str| {
+            let p = dir.path().join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        w("docs/Millford.md", "---\ncomponents: [settlement]\n---\n");
+        w(
+            ".types/settlement.toml",
+            "name = \"settlement\"\n[fields]\nsize = { type = \"text\" }\n",
+        );
+        w(
+            ".lorewright/generators/village.toml",
+            "makes = [\"settlement\"]\n[fields]\nname = { value = \"Ashford\" }\n",
+        );
+        let vault = lorewright_core::Vault::open(dir.path()).unwrap();
+        let schema = lorewright_core::Schema::load(&dir.path().join(".types")).unwrap();
+        let run = |more: &[&str]| {
+            let cx = CommandCx::new(dir.path(), &vault, Some(&schema), "gen");
+            let args = ["village"].iter().chain(more);
+            run_gen(&cx, &args.map(|w| w.to_string()).collect::<Vec<_>>())
+        };
+        let first = run(&[]).unwrap();
+        let key = first.split_whitespace().next().unwrap();
+        let sized = run(&["--pin", &format!("{key}.size=hamlet")]).unwrap();
+        assert!(sized.contains("size: hamlet"), "{sized}");
+        for wrong in [
+            ["--pin", "folk.0.size=hamlet"],
+            ["--reroll", "folk.0"],
+            ["--use", "folk.0=Millford"],
+            ["--move", "folk.0.location=alone"],
+        ] {
+            assert_eq!(
+                run(&wrong).unwrap_err(),
+                format!("no draft 'folk.0' in this run (there is {key})")
+            );
+        }
+        let off = run(&["--off", "folk"]).unwrap_err();
+        assert!(off.starts_with("no stage called 'folk'"), "{off}");
     }
 }
