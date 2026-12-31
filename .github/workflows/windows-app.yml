@@ -64,9 +64,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # `update` starts from the newest stable release, which is what newcomers have.
-          $stable = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
           $newest = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[]|select(.tag_name!="latest" and any(.assets[]; .name=="Lorewright-win-Setup.exe"))][0].tag_name'
+          # `update` starts from the newest stable release with something newer to move to. Straight after
+          # a stable release, that is the stable one before it.
+          $stable = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[]|select(.prerelease or .draft|not).tag_name' | Where-Object { $_ -ne $newest } | Select-Object -First 1
           $tag = if ("${{ matrix.part }}" -eq "update") { $stable } else { $newest }
           Write-Host "Installing $tag"
           gh release download $tag -R $env:GITHUB_REPOSITORY -p Lorewright-win-Setup.exe

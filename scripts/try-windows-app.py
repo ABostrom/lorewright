@@ -700,7 +700,7 @@ def part_plugins():
 
 
 def part_update():
-    """2.0.0, as a newcomer has it now, finds the newest build and restarts into it."""
+    """An older stable release finds the newest build and restarts into it."""
     vault = DOCUMENTS / "Old vault"
     shutil.rmtree(vault, ignore_errors=True)
     vault.mkdir(parents=True)
