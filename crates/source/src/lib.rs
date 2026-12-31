@@ -75,7 +75,7 @@ impl Source {
         let mut files = Vec::new();
         for i in 0..archive.len() {
             let f = archive.by_index_raw(i).map_err(|e| e.to_string())?;
-            let name = f.name().replace('\\', "/");
+            let name = f.name().map_err(|e| e.to_string())?.replace('\\', "/");
             if !f.is_dir() && !name.split('/').any(skipped) {
                 files.push((name, i));
             }

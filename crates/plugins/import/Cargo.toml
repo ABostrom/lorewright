@@ -15,4 +15,4 @@ roxmltree = "0.21"
 serde_json.workspace = true
 
 [dev-dependencies]
-zip = { version = "8", default-features = false, features = ["deflate"] }
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
