@@ -8,6 +8,7 @@ next: "[[Publish a release]]"
 covers:
   - scripts/ci-local.sh
   - tests/e2e/**
+  - .github/workflows/end-to-end.yml
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Run the tests
@@ -33,9 +34,12 @@ run.
 - `node tests/e2e/desktop.mjs` starts the app under Xvfb, presses keys with xdotool and finds
   buttons by reading the screen with tesseract: opening, editing, the map editor, Generate, no
   logged errors.
-- Key screens are compared with `tests/e2e/baselines/*.png` (a screen passes when at most 1% of
-  pixels differ by more than 12%). After a deliberate change to the look, `--update` refreshes them;
+- Key screens are compared with `tests/e2e/baselines/*.png` (a screen passes when at most
+  0.5% of pixels differ by more than 12%, with both pictures blurred a little). After a deliberate change to the look, `--update` refreshes them;
   look at them before committing.
+
+GitHub runs both suites each night that `main` has changed (`end-to-end.yml`), and keeps the pictures
+of a run that failed. To run them on a branch there, choose Actions, end-to-end, Run workflow.
 
 Needs Node 18+, Playwright with Chromium, Python 3 with Pillow, Xvfb, xdotool, ImageMagick and
 tesseract-ocr.

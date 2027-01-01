@@ -1,0 +1,78 @@
+# Drives the real desktop app and website the way a person would (docs/Testing.md), every night that
+# main has changed since the night before. Too slow for every pull request: one runs it only when it
+# changes these tests. To run it on any branch: Actions, end-to-end, Run workflow.
+name: end-to-end
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/end-to-end.yml
+      - tests/e2e/**
+permissions:
+  contents: read
+concurrency:
+  group: end-to-end-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  changed:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: look
+        # A night's run can start late, so look back a little more than a day.
+        run: |
+          if [ "${{ github.event_name }}" != schedule ] || [ -n "$(git log -1 --since='26 hours ago' --format=%h)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Nothing new on main since last night."
+          fi
+  try:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    # Not "latest": the screen is read and compared by this system's tesseract and ImageMagick, which
+    # the tests' pictures were made with.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      E2E_OUT: /tmp/lorewright-e2e
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries for the app, a display, and what reads the screen
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev \
+            libfontconfig-dev libfreetype-dev mesa-vulkan-drivers xvfb xdotool imagemagick tesseract-ocr \
+            fonts-dejavu python3-pil
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - name: Playwright and its browser
+        run: |
+          npm install --global playwright@1.63.0
+          playwright install --with-deps chromium
+          echo "NODE_PATH=$(npm root --global)" >> "$GITHUB_ENV"
+      - run: sh scripts/build-web.sh
+      - run: cargo build -p lorewright -p lorewright-app
+      - name: The website
+        run: node tests/e2e/web.mjs
+      - name: The desktop app
+        if: ${{ !cancelled() }}
+        run: node tests/e2e/desktop.mjs
+      - name: Keep the pictures when something fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: end-to-end-pictures
+          path: /tmp/lorewright-e2e/*.png
+          retention-days: 14
