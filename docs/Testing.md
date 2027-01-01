@@ -74,6 +74,9 @@ tests don't hard-code where anything is:
 Each suite prints `ok` or `FAIL` per flow and exits non-zero if any failed. Pictures and diffs go to
 `/tmp/lorewright-e2e` (`E2E_OUT` changes it).
 
+`end-to-end.yml` runs both on GitHub each night that `main` has changed, and on a pull request that
+changes these tests. A failed run keeps its pictures for two weeks.
+
 ## Screenshot checks
 
 Key screens are compared with `tests/e2e/baselines/*.png` using ImageMagick's `compare`. A screen
