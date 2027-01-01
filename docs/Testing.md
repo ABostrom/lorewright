@@ -80,8 +80,8 @@ changes these tests. A failed run keeps its pictures for two weeks.
 ## Screenshot checks
 
 Key screens are compared with `tests/e2e/baselines/*.png` using ImageMagick's `compare`. A screen
-passes when at most 1% of its pixels differ by more than 12%, so font smoothing and a blinking
-caret don't fail it, but a moved panel or a missing map does. A failure leaves a `.diff.png`.
+passes when, with both pictures blurred a little, at most 0.5% of its pixels differ by more than 12%.
+So font smoothing and a blinking caret don't fail it, but a moved panel or a missing map does. A failure leaves a `.diff.png`.
 
 After a deliberate change to the look, refresh the baselines and look at them before committing:
 

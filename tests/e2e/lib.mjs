@@ -24,10 +24,11 @@ export function freshVault(name) {
   return dir;
 }
 
-/// Compare a screenshot with its baseline in tests/e2e/baselines. Small differences (font
-/// smoothing, a caret) pass; `--update` takes the new picture as the baseline.
+/// Compare a screenshot with its baseline in tests/e2e/baselines. Both are blurred a little first:
+/// machines draw the edges of letters differently, and that alone can be 2% of a screen's pixels.
+/// `--update` takes the new picture as the baseline.
 /// `tolerance` is the share of pixels that may differ by more than `fuzz`.
-export function matchesBaseline(png, name, { tolerance = 0.01, fuzz = "12%" } = {}) {
+export function matchesBaseline(png, name, { tolerance = 0.005, fuzz = "12%" } = {}) {
   const base = join(here, "baselines", `${name}.png`);
   if (update || !existsSync(base)) {
     mkdirSync(dirname(base), { recursive: true });
@@ -35,10 +36,15 @@ export function matchesBaseline(png, name, { tolerance = 0.01, fuzz = "12%" } = 
     return { ok: true, note: update ? "baseline updated" : "baseline written (first run)" };
   }
   const diff = join(out, `${name}.diff.png`);
+  const soft = [png, base].map((picture, i) => {
+    const to = join(out, `soft-${i}.png`);
+    sh("convert", [picture, "-blur", "0x2", to]);
+    return to;
+  });
   let differing;
   try {
     // `compare` exits 1 when the pictures differ; the count is on stderr either way.
-    execFileSync("compare", ["-metric", "AE", "-fuzz", fuzz, png, base, diff], { stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync("compare", ["-metric", "AE", "-fuzz", fuzz, ...soft, diff], { stdio: ["ignore", "pipe", "pipe"] });
     differing = 0;
   } catch (e) {
     const text = String(e.stderr || "").trim();
@@ -47,10 +53,6 @@ export function matchesBaseline(png, name, { tolerance = 0.01, fuzz = "12%" } = 
   }
   const [w, h] = sh("identify", ["-format", "%w %h", base]).split(" ").map(Number);
   const share = differing / (w * h);
-  if (share > tolerance) for (const b of ["0x1", "0x2"]) { // TEMPORARY: how much is only text edges
-    const [p, q] = [png, base].map((f, i) => { const o = join(out, `soft-${i}.png`); execFileSync("convert", [f, "-blur", b, o]); return o; });
-    try { execFileSync("compare", ["-metric", "AE", "-fuzz", fuzz, p, q, "null:"], { stdio: ["ignore", "pipe", "pipe"] }); console.log("soft 0"); } catch (e) { console.log(`soft ${b}: ${e.stderr}`); }
-  }
   return { ok: share <= tolerance, note: `${(share * 100).toFixed(2)}% of pixels differ (diff: ${diff})` };
 }
 
