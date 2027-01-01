@@ -8,6 +8,7 @@ dock: centre
 on_web: no
 covers:
   - crates/app/src/editor.rs
+  - crates/app/src/editor/files.rs
 verified_at: 41063f88b6a3cfb474625111c105da96c676bedf
 ---
 # Note tabs

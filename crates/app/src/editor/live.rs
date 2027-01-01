@@ -521,7 +521,9 @@ impl NoteEditor {
                     .into_iter()
                     .map(|(from, b)| {
                         let drawn = match (from, &vault) {
-                            (Some((_, note)), Some(v)) => render::prepare(&super::as_answered(&b, v, note)),
+                            (Some((_, note)), Some(v)) => {
+                                render::prepare(&super::preview::as_answered(&b, v, note))
+                            }
                             _ => render::prepare(&b),
                         };
                         (b, (from, drawn))
