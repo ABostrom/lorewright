@@ -47,6 +47,10 @@ export function matchesBaseline(png, name, { tolerance = 0.01, fuzz = "12%" } = 
   }
   const [w, h] = sh("identify", ["-format", "%w %h", base]).split(" ").map(Number);
   const share = differing / (w * h);
+  if (share > tolerance) for (const b of ["0x1", "0x2"]) { // TEMPORARY: how much is only text edges
+    const [p, q] = [png, base].map((f, i) => { const o = join(out, `soft-${i}.png`); execFileSync("convert", [f, "-blur", b, o]); return o; });
+    try { execFileSync("compare", ["-metric", "AE", "-fuzz", fuzz, p, q, "null:"], { stdio: ["ignore", "pipe", "pipe"] }); console.log("soft 0"); } catch (e) { console.log(`soft ${b}: ${e.stderr}`); }
+  }
   return { ok: share <= tolerance, note: `${(share * 100).toFixed(2)}% of pixels differ (diff: ${diff})` };
 }
 

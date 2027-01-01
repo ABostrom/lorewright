@@ -108,7 +108,9 @@ async function waitFor(phrase, ms = 15000, opts = {}) {
     if (at) return at;
     await sleep(400);
   }
-  throw new Error(`"${phrase}" never showed on screen`);
+  const seen = grab(`missing-${phrase.replace(/\W+/g, "-")}`);
+  const words = read(seen, 2, []).map((w) => w.t).join(" ");
+  throw new Error(`"${phrase}" never showed on screen (${seen}), which reads: ${words}`);
 }
 async function clickText(phrase, opts) {
   const at = await waitFor(phrase, 15000, opts);
