@@ -220,8 +220,9 @@ async function moveMillford(picture) {
   const data = join(vault, "maps", "world.json");
   const before = JSON.parse(readFileSync(data, "utf8")).features.Millford.at;
   await clickText("Fit");
-  await clickText("Edit map");
-  await sleep(800);
+  const edit = await waitFor("Edit map");
+  click(edit.x, edit.y);
+  await sleep(1300);
   // A place's name moves with it: drag the name.
   // On the map, not the Outliner's or Details' entries of the same name (dragging the Outliner's
   // would move the file).
@@ -245,7 +246,9 @@ async function moveMillford(picture) {
     await sleep(300);
   }
   assert(after[0] > before[0] && after[1] > before[1], `Millford did not move right and down (${before} -> ${after})`);
-  await clickText("Editing");
+  // The same button, which now says "Editing" on the accent colour: not every machine reads that.
+  click(edit.left + 10, edit.y);
+  await waitFor("Edit map");
 }
 
 await test("moves a place on the map and saves it", () => moveMillford("desktop-map-moved"));
