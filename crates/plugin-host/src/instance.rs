@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime};
 use lorewright_core::{Schema, Vault, ops, snapshot, visibility};
 use lorewright_panel::Around;
 use lorewright_plugin::contract::{self, Problem, Seat};
-use lorewright_plugin::{Needs, Outcome, Terms, Trust, Writer};
+use lorewright_plugin::{Needs, Outcome, Terms, Trust, Writer, manifest};
 use wasmtime::component::{Component, HasSelf, InstancePre, Linker, ResourceTable};
 use wasmtime::{Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
@@ -706,10 +706,16 @@ impl Instance {
                 .filter(|k| k.id != state.id)
                 .map(|k| (k.id.to_string(), k.name.to_string()))
                 .collect(),
-            props: vec![wit::types::Prop {
-                name: "lorewright".into(),
-                value: wit::types::Value::Text(lorewright_plugin::manifest::API.into()),
-            }],
+            props: vec![
+                wit::types::Prop {
+                    name: "lorewright".into(),
+                    value: wit::types::Value::Text(manifest::API.into()),
+                },
+                wit::types::Prop {
+                    name: manifest::CARDS.into(),
+                    value: wit::types::Value::Texts(manifest::cards_out()),
+                },
+            ],
         };
         state.lent = Some(Lent {
             vault: call.vault,

@@ -99,3 +99,51 @@ dirs = "6"
 # The browser download: small over fast.
 [profile.release.package.lorewright-web]
 opt-level = "s"
+
+# What compiles plugins for the sandbox. Unoptimised it takes minutes over them, so tests and debug builds
+# have these optimised; they are built once and cached.
+[profile.dev.package.cranelift-bforest]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.cranelift-bitset]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.cranelift-codegen]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.cranelift-entity]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.cranelift-frontend]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.gimli]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.hashbrown]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.object]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.regalloc2]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.rustc-hash]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.sha2]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.smallvec]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.wasmparser]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.wasmtime-environ]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 3
+debug-assertions = false

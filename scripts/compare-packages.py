@@ -7,8 +7,9 @@
 Each command is one line, as typed after `lorewright`. Without a file they are those in
 scripts/compare-packages.txt. A line starting with `!` may change the vault: it gets a fresh copy, and
 the copies must end the same. With --git the copies keep their history, for the commands that read it.
+scripts/check-packages.sh builds the packages and runs this on the example world, as CI does.
 """
-import argparse, filecmp, os, shlex, shutil, subprocess, sys, tempfile, time
+import argparse, filecmp, os, re, shlex, shutil, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -22,6 +23,17 @@ a.add_argument("--only", default="")
 a.add_argument("--jobs", type=int, default=3)
 a.add_argument("--git", action="store_true")
 a = a.parse_args()
+
+# Without its packages Lorewright runs what is built in, so both sides would be the same thing.
+if not list(a.packages.glob("*/plugin.toml")):
+    sys.exit(f"no packages in {a.packages}: scripts/check-packages.sh builds them")
+
+
+def plain(said):
+    """What is printed, without what is meant to differ: the plugins only a package brings and how many
+    run as packages (`plugins`), and the number a system gives an error, which the sandbox has its own of."""
+    said = re.sub(rb"\(os error \d+\)", b"(os error)", said)
+    return re.sub(rb"(?m)^(off  map-ink |note: \d+ run as packages).*\n", b"", said)
 
 
 def run(vault, line, packages):
@@ -55,7 +67,7 @@ def compare(line, tmp, shared):
             at = (tmp / "work").rename(tmp / f"end{i}") / "vault"
         ends.append((out, took, at))
     (one, t1, v1), (two, t2, v2) = ends
-    wrong = [n for n, x, y in zip(["exit", "output", "errors"], one, two) if x != y]
+    wrong = [n for n, x, y in zip(["exit", "output", "errors"], one, two) if (plain(x) if n != "exit" else x) != (plain(y) if n != "exit" else y)]
     if writes:
         f1, f2 = files(v1), files(v2)
         wrong += [f"file {f}" for f in f1 ^ f2]
@@ -65,7 +77,7 @@ def compare(line, tmp, shared):
     if wrong:
         text.append("       " + ", ".join(wrong[:8]))
         for x, y in zip(one[1:], two[1:]):
-            if x != y:
+            if plain(x) != plain(y):
                 text.append("   built in: " + x[-600:].decode(errors="replace"))
                 text.append("   package:  " + y[-600:].decode(errors="replace"))
     return "\n".join(text), bool(wrong)

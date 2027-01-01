@@ -3,6 +3,7 @@
 
 use lorewright_plugin_kit::core::check::{self, Finding, Rule};
 use lorewright_plugin_kit::core::ops::{Change, Ops};
+use lorewright_plugin_kit::core::render::{self, Card};
 use lorewright_plugin_kit::core::tx::Edit;
 use lorewright_plugin_kit::core::visibility;
 use lorewright_plugin_kit::panel::{
@@ -10,8 +11,8 @@ use lorewright_plugin_kit::panel::{
 };
 use lorewright_plugin_kit::plugin::contract::{Contract, Function, Seat, Use};
 use lorewright_plugin_kit::plugin::{
-    Command, CommandCx, Effect, Hidden, Hides, ImportCx, Imported, Importer, Info, Job, JobCx, Kind, Needs,
-    Picture, Plugin, Terms, Trust,
+    Callout, Command, CommandCx, Effect, Hidden, Hides, ImportCx, Imported, Importer, Info, Job, JobCx, Kind,
+    Needs, Picture, Plugin, Terms, Trust,
 };
 
 lorewright_plugin_kit::export!(TEST);
@@ -112,6 +113,10 @@ impl Plugin for Test {
         })
     }
 
+    fn callouts(&self) -> Vec<Callout> {
+        vec![Callout::new("oath", "Oath", "Something sworn").card(Card::new("sworn", &[]))]
+    }
+
     fn panels(&self) -> Vec<PanelSpec> {
         vec![
             PanelSpec::new("test-plugin.counter", "Test", Dock::Right, &|_, saved| {
@@ -119,7 +124,8 @@ impl Plugin for Test {
                     count: saved.shared.number("count").unwrap_or(0.) as usize,
                 })
             })
-            .icon("flask"),
+            .icon("flask")
+            .block("counter"),
         ]
     }
 }
@@ -186,6 +192,8 @@ fn misbehave(cx: &CommandCx, words: &[String]) -> Result<String, String> {
                 std::hint::black_box(0);
             }
         }
+        // What 2.1 added: how another plugin's callouts are shown.
+        ["card", kind] => Ok(render::card(kind).map_or("plain", |c| c.mark).into()),
         ["env"] => Ok(std::env::vars().map(|(k, _)| k).collect::<Vec<_>>().join(" ")),
         ["write", path] => {
             let done = cx

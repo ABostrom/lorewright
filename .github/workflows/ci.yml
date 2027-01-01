@@ -33,6 +33,9 @@ jobs:
           cargo build -p lorewright
           python3 scripts/manual-commands.py --check
           python3 scripts/manual-examples.py
+      # The tests run Lorewright's own plugins as built in; a release runs them as packages.
+      - name: The built-in plugins do the same as packages
+        run: scripts/check-packages.sh
       - name: Benchmark suite tests (generator, scorer, stats; Lorewright answers exactly)
         run: |
           cargo build -p lorewright

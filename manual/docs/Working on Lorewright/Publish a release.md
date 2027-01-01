@@ -22,6 +22,9 @@ The Linux app and command line tool are built by `scripts/package-linux.sh` on U
 (`.github/workflows/linux.yml`), opened once with `scripts/try-linux-app.sh`, and added to the release
 after the Windows app. The script below doesn't make the Linux app.
 
+Before tagging, see whether plugins can use anything new since the last release. If so, raise the version of
+the plugin interface, as the end of `docs/Packages.md` says.
+
 ## Steps
 
 1. `scripts/release-local.sh --setup` once: MinGW, Wine, .NET and vpk, wasm-bindgen.

@@ -234,6 +234,9 @@ The first runs every command in `scripts/compare-packages.txt` both ways and com
 the exit code and every file written. The second opens each panel both ways, goes from note to note and
 clicks things, and compares everything on show.
 
+`scripts/check-packages.sh` builds the packages and runs the first on the example world. CI does so for
+every pull request, as the tests run the plugins built in and a release runs them as packages.
+
 ## How the interface can grow
 
 `crates/plugin-wire/wit/plugin.wit` is what crosses the boundary. In WIT, adding a field to a record
@@ -268,4 +271,13 @@ drawn in its place.
 Tests hold us to it. Each release's `plugin.wit` is kept in `crates/plugin-wire/tests/kept`, and
 `additions.rs` fails when anything in one has changed. Each release's test plugin is kept, built, in
 `crates/plugin-host/tests/kept`, and `sandbox.rs` runs it. Both tests
-fail until a new release's copies are there. `2.0.0` is the first, so the promise holds from there on.
+fail until a new version's copies are there. `2.0.0` is the first, so the promise holds from there on.
+
+The interface has a version of its own (`API` in `crates/plugin/src/manifest.rs`), which isn't the app's. A
+release that adds anything a plugin can use, in `plugin.wit` or only in the kit, raises its second number:
+an older Lorewright then says it can't run a plugin made for the new one, rather than leaving out what it
+doesn't know. Have the test plugin use what is new, and keep its copy.
+
+| Interface | Added |
+|---|---|
+| 2.1.0 | panels that stand in for code blocks (`PanelSpec::block`), callouts shown as cards and how other plugins' are shown, buttons that mend a finding, pictures with imported notes. Lorewright 2.1.0 has all but the other plugins' cards, and gave its version as 2.0.0 |

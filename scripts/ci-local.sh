@@ -36,6 +36,7 @@ step "cargo clippy --workspace --all-targets -- -D warnings" cargo clippy --work
 step "cargo test --workspace" cargo test --workspace
 step "scripts/check-examples.sh" scripts/check-examples.sh
 step "build the CLI" cargo build -p lorewright
+step "the built-in plugins as packages" scripts/check-packages.sh
 step "the manual's command pages" python3 scripts/manual-commands.py --check
 step "the commands the README and the manual show" python3 scripts/manual-examples.py
 
