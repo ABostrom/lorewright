@@ -5,11 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
 
+use lorewright_core::render::Card;
 use lorewright_core::{Vault, visibility};
 use lorewright_panel::{Driver, Request};
 use lorewright_plugin::contract::{Contract, Function, Problem, Seat};
 use lorewright_plugin::{
-    CommandCx, Disk, Hidden, Hides, ImportCx, Info, JobCx, Kind, Picture, Plugin, Plugins, Settings, Trust,
+    Callout, CommandCx, Disk, Hidden, Hides, ImportCx, Info, JobCx, Kind, Picture, Plugin, Plugins, Settings,
+    Trust,
 };
 use lorewright_plugin_host::{Package, pack};
 
@@ -57,6 +59,9 @@ impl Plugin for Native {
             let mine = lines.filter(|(_, l)| l.starts_with("GM"));
             mine.map(|(i, _)| Hidden::new(i..i + 1, Trust::Shared)).collect()
         })
+    }
+    fn callouts(&self) -> Vec<Callout> {
+        vec![Callout::new("debt", "Debt", "").card(Card::new("owed", &[]))]
     }
     fn contracts(&self) -> Vec<Contract> {
         vec![Contract::new("native.far", "1.2", "").answer(&FAR, |seat, s| {
@@ -132,7 +137,11 @@ fn packages_built_for_older_versions_still_run() {
     let kept = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/kept");
     for e in std::fs::read_dir(&kept).into_iter().flatten().flatten() {
         println!("{}", e.path().display());
-        works(Package::load(&e.path(), true).unwrap());
+        let p = Package::load(&e.path(), true).unwrap();
+        works(p);
+        if p.manifest.api != "2.0.0" {
+            works_since_2_1(p);
+        }
     }
     assert!(
         API.contains('-') || kept.join(API).join("plugin.wasm").is_file(),
@@ -140,6 +149,29 @@ fn packages_built_for_older_versions_still_run() {
         kept.join(API).display()
     );
     works(package!());
+    works_since_2_1(package!());
+}
+
+/// What 2.1 added, which a package built for it has to go on finding.
+fn works_since_2_1(p: &'static Package) {
+    let (dir, v) = vault();
+    let all = Plugins::new(vec![p, &NATIVE]);
+    let installed = all.installed(&Settings::default(), None);
+    installed.with(|| {
+        assert_eq!(run(p, &v, &["card", "oath"]).unwrap(), "sworn", "its own callout");
+        assert_eq!(
+            run(p, &v, &["card", "debt"]).unwrap(),
+            "owed",
+            "another plugin's callout"
+        );
+        assert_eq!(run(p, &v, &["card", "note"]).unwrap(), "plain");
+        assert_eq!(p.panels()[0].block, "counter");
+        let source = dir.path().join("export.txt");
+        std::fs::write(&source, "A door.").unwrap();
+        let options = Default::default();
+        let cx = ImportCx::new(&v, None, &source, &options, "one-note");
+        assert_eq!(p.importers()[0].call(&cx).unwrap()[0].pictures.len(), 2);
+    });
 }
 
 /// Something of each kind of work, both ways across the boundary.

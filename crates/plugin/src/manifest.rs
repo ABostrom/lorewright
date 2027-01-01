@@ -19,7 +19,7 @@ use crate::{Args, Callout, Card, Command, Effect, Handler, Kind, Needs, Plugin, 
 /// The version of the plugin interface this build speaks. It runs plugins built for the same major
 /// version and a minor one no newer than its own; while there is a `-` in it, the interface is still
 /// changing and only the very same one will do.
-pub const API: &str = "2.0.0";
+pub const API: &str = "2.1.0";
 
 fn yes() -> bool {
     true
@@ -297,6 +297,25 @@ impl CardSpec {
             .flag(leak(&self.flag.0), leak(&self.flag.1), self.flag.2)
             .rows(kept(&self.rows))
     }
+}
+
+/// The prop of a call (`context.call` in `plugin.wit`) that tells a package how every running plugin's
+/// callouts are shown, its own or not: a page it writes then shows them as Lorewright does.
+pub const CARDS: &str = "cards";
+
+/// How the running plugins' callouts are shown now, as the texts of [`CARDS`].
+pub fn cards_out() -> Vec<String> {
+    let now = lorewright_core::snapshot::current();
+    let one = |(name, card): &(&str, Card)| serde_json::to_string(&(name, CardSpec::of(card))).ok();
+    now.cards.iter().filter_map(one).collect()
+}
+
+/// What [`cards_out`] wrote. One that can't be read is left out: its callout is shown plainly.
+/// They last as long as the program, so read them only when they have changed.
+pub fn cards_in(texts: &[String]) -> Vec<(&'static str, Card)> {
+    let one = |t: &String| serde_json::from_str::<(String, CardSpec)>(t).ok();
+    let all = texts.iter().filter_map(one);
+    all.map(|(name, spec)| (leak(&name), spec.card())).collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

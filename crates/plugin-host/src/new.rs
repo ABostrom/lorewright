@@ -4,8 +4,8 @@ use std::path::Path;
 
 use lorewright_plugin::manifest::is_id;
 
-/// Where a new plugin gets the kit from, until the kit is on crates.io. It changes to the
-/// release's tag once the interface is frozen; a test says so.
+/// Where a new plugin gets the kit from, until the kit is on crates.io: a release's tag, once the interface
+/// is frozen; a test says so. Not `v2.1.0`, whose kit has what interface 2.1 added and says it is 2.0.
 const KIT: &str = r#"git = "https://github.com/ABostrom/lorewright", tag = "v2.0.0""#;
 
 const FILES: [(&str, &str); 4] = [

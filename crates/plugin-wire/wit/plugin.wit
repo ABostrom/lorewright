@@ -14,7 +14,7 @@
 /// `tests/additions.rs` compares this file with the ones kept from earlier versions.
 ///
 /// Notes are named by their path under the notes folder (`People/Edda Vey.md`), which is unique.
-package lorewright:plugin@2.0.0;
+package lorewright:plugin@2.1.0;
 
 /// Shapes shared by the rest.
 interface types {
@@ -80,6 +80,8 @@ interface context {
         /// Plugins that hide things and aren't on, so nothing cuts what they would: id and name. What
         /// is written for readers who mustn't see everything is checked against `vault.hides` first.
         keepers-off: list<tuple<string, string>>,
+        /// `lorewright`: the version of this interface it runs on. `cards`, from 2.1: how each plugin's
+        /// callouts are shown, each as JSON the kit reads.
         props: list<prop>,
     }
     current: func() -> call;

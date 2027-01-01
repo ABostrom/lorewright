@@ -5,6 +5,7 @@
 | Unit and integration tests | `cargo test --workspace` |
 | Everything CI runs | `scripts/ci-local.sh` (fmt, clippy `-D warnings`, tests, the web build) |
 | The commands the README and manual show | `scripts/manual-examples.py`, on the example world |
+| The built-in plugins as packages, as a release runs them | `scripts/check-packages.sh`, after `cargo build -p lorewright` |
 | Plus the end-to-end tests | `scripts/ci-local.sh --e2e` |
 | Build and publish a release | `scripts/release-local.sh` (below) |
 | Speed | `lorewright check --profile`, and [Performance.md](Performance.md) |

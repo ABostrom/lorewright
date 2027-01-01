@@ -1,0 +1,68 @@
+id = "test-plugin"
+name = "Test"
+version = "2.0.0"
+api = "2.1.0"
+about = "Misbehaves on purpose"
+kind = "tool"
+hides = true
+
+[needs]
+write = ["maps", "exports"]
+
+[[rules]]
+kind = "quick test"
+level = "error"
+
+[[rules]]
+kind = "fatal test"
+level = "error"
+
+[[commands]]
+name = "misbehave"
+about = "<how>"
+effect = "write"
+
+[[jobs]]
+name = "shout"
+about = "Writes a picked file in capitals"
+
+[[importers]]
+name = "one-note"
+about = "A note with a picture"
+
+[[callouts]]
+name = "oath"
+label = "Oath"
+about = "Something sworn"
+colour = "#888888"
+icon = "pencil"
+
+[callouts.card]
+mark = "sworn"
+unwritten = ""
+flag = ["", "", false]
+marks = []
+rows = []
+
+[[contracts]]
+name = "test-plugin.echo"
+version = "1.0"
+about = "Says it back"
+
+[[uses]]
+name = "native.far"
+version = "1.0"
+about = "Says things further off"
+
+[[uses]]
+name = "test-plugin.echo"
+version = "1.0"
+about = "Asks itself, for a loop"
+
+[[panels]]
+role = "test-plugin.counter"
+title = "Test"
+tip = ""
+icon = "flask"
+home = "right"
+block = "counter"

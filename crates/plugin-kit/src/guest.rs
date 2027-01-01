@@ -12,7 +12,7 @@ use lorewright_core::visibility::{Hidden, Hider, Idle, set_idle};
 use lorewright_core::{Note, Schema, Vault, snapshot};
 use lorewright_panel::{Around, Cx, Found, Panel, Taker, Takes};
 use lorewright_plugin::contract::{self, Problem, Seat};
-use lorewright_plugin::manifest::{Manifest, leak};
+use lorewright_plugin::manifest::{CARDS, Manifest, cards_in, leak};
 use lorewright_plugin::{
     ActionCx, Applied, BuildCx, CommandCx, ExportCx, Handler, ImportCx, JobCx, Outcome, Plugin, Plugins,
     Settings, Terms, Trust, Writer,
@@ -58,6 +58,8 @@ struct Here {
     around: Around,
     /// The settings now installed.
     settings: Option<Vec<(String, String)>>,
+    /// How callouts are shown, as it was told when it last installed.
+    cards: Vec<String>,
 }
 
 thread_local! {
@@ -74,6 +76,7 @@ thread_local! {
             props: Vec::new(),
         },
         settings: None,
+        cards: Vec::new(),
         around: Around::default(),
     });
 }
@@ -89,9 +92,11 @@ fn call<T>(reads_vault: bool, f: impl FnOnce(&Here) -> T) -> T {
             }
             h.call = now;
             ops::set_today(Some(h.call.today.clone()));
-            if h.settings.as_ref() != Some(&h.call.settings) {
-                install(&h.call.settings);
+            let cards = cards(&h.call);
+            if h.settings.as_ref() != Some(&h.call.settings) || h.cards != cards {
+                install(&h.call.settings, &cards);
                 h.settings = Some(h.call.settings.clone());
+                h.cards = cards;
             }
             if reads_vault {
                 h.catch_up();
@@ -101,8 +106,18 @@ fn call<T>(reads_vault: bool, f: impl FnOnce(&Here) -> T) -> T {
     })
 }
 
-/// What Lorewright would install, with this plugin the only one there is.
-fn install(settings: &[(String, String)]) {
+/// How every plugin's callouts are shown, as the call says; nothing from a Lorewright before 2.1.
+fn cards(call: &host::context::Call) -> Vec<String> {
+    let told = call.props.iter().find(|p| p.name == CARDS);
+    match told.map(|p| &p.value) {
+        Some(host::types::Value::Texts(t)) => t.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// What Lorewright would install, with this plugin the only one there is but for how the others'
+/// callouts are shown.
+fn install(settings: &[(String, String)], cards: &[String]) {
     contract::set_outside(Box::new(Outside));
     let id = me().info().id;
     let mut on = Settings::default();
@@ -113,6 +128,9 @@ fn install(settings: &[(String, String)]) {
     }
     let mut snapshot = new.into_snapshot();
     snapshot.hiders.push(Arc::new(Others { off: None }));
+    if !cards.is_empty() {
+        snapshot.cards = cards_in(cards);
+    }
     snapshot::install(snapshot);
 }
 
