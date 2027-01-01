@@ -15,7 +15,8 @@ use lorewright_core::{render, snapshot};
 use lorewright_panel_view::callouts::Live;
 use lorewright_panel_view::{Inline, PanelView};
 
-use super::{DRAW_WAIT, NoteEditor};
+use super::NoteEditor;
+use super::preview::DRAW_WAIT;
 use crate::panels;
 
 /// The panels in a note, kept from one draw to the next.

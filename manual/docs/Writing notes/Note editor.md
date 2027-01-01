@@ -12,6 +12,9 @@ commands:
 covers:
   - crates/app/src/editor.rs
   - crates/app/src/editor/live.rs
+  - crates/app/src/editor/marks.rs
+  - crates/app/src/editor/preview.rs
+  - crates/app/src/editor/selection.rs
   - crates/app/src/blocks.rs
   - crates/app/src/complete.rs
   - crates/panel-view/src/wikilinks.rs

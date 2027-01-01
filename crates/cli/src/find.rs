@@ -10,7 +10,8 @@ use lorewright_core::query::{self, PSEUDO, values};
 use lorewright_core::vault::Target;
 use serde_json::{Value as Json, json};
 
-use crate::{Ctx, Res, field_json};
+use crate::read::field_json;
+use crate::{Ctx, Res};
 
 /// What to print of the notes a query finds.
 #[derive(Default)]
